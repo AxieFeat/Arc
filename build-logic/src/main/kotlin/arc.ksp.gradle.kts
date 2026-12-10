@@ -11,10 +11,10 @@ import org.gradle.api.Project
 if(!isKspSkipped()) {
     pluginManager.apply("com.google.devtools.ksp")
 
-    dependencies.add(
-        if (pluginManager.hasPlugin("org.jetbrains.kotlin.multiplatform")) "kspDesktop" else "ksp",
-        project(":arc-annotation-processor")
-    )
+    val kspConfiguration = if (pluginManager.hasPlugin("org.jetbrains.kotlin.multiplatform")) "kspDesktop" else "ksp"
+    configurations.matching { it.name == kspConfiguration }.configureEach {
+        project.dependencies.add(name, project(":arc-annotation-processor"))
+    }
 }
 
 private fun Project.isKspSkipped(): Boolean =
