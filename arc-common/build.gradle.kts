@@ -1,16 +1,21 @@
 plugins {
+    id("arc.multiplatform")
     id("arc.publishing")
     id("arc.detekt")
     id("arc.ksp")
 }
 
-dependencies {
-    api(projects.arcCore)
-    api(libs.bundles.logging)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(projects.arcCore)
+        }
+        desktopMain.dependencies {
+            implementation(libs.fastutil)
+            implementation(libs.oshi)
+            implementation(libs.jspecify)
 
-    lwjgl(libs.lwjgl.lib)
-
-    implementation(libs.fastutil)
-    implementation(libs.oshi)
-    implementation(libs.jspecify)
+            lwjglDesktop(libs.lwjgl.lib)
+        }
+    }
 }

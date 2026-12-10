@@ -1,22 +1,30 @@
 plugins {
+    id("arc.multiplatform")
     id("arc.publishing")
-//    id("arc.detekt") TODO enable detekt, when got stable
+    id("arc.detekt")
     id("arc.ksp")
 }
 
-dependencies {
-    api(projects.arcCommon)
-    implementation(projects.arcGlfw)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(projects.arcCommon)
+        }
+        desktopMain.dependencies {
+            implementation(projects.arcGlfw)
 
-    // Natives of Vulkan exist only for macOS.
-    lwjgl(libs.lwjgl.vulkan, LwjglPlatform.MACOS_ARM64, LwjglPlatform.MACOS)
+            // TODO Remove
+            implementation("org.tinylog:tinylog-api:2.4.1")
+            implementation("org.tinylog:tinylog-impl:2.4.1")
 
-    lwjgl(libs.lwjgl.shaderc)
-    lwjgl(libs.lwjgl.glfw)
-    lwjgl(libs.lwjgl.vma)
-    lwjgl(libs.lwjgl.stb)
-    lwjgl(libs.lwjgl.assimp)
+            // Natives of Vulkan exist only for macOS.
+            lwjglDesktop(libs.lwjgl.vulkan, LwjglPlatform.MACOS_ARM64, LwjglPlatform.MACOS)
 
-    implementation("org.tinylog:tinylog-api:2.4.1")
-    implementation("org.tinylog:tinylog-impl:2.4.1")
+            lwjglDesktop(libs.lwjgl.shaderc)
+            lwjglDesktop(libs.lwjgl.glfw)
+            lwjglDesktop(libs.lwjgl.vma)
+            lwjglDesktop(libs.lwjgl.stb)
+            lwjglDesktop(libs.lwjgl.assimp)
+        }
+    }
 }
