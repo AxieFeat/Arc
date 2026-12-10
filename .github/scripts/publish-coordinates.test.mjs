@@ -8,20 +8,20 @@ test('versions and destinations for primary and feature branches', () => {
     for (const branch of ['main', 'master']) {
         assert.deepEqual(publicationCoordinates({ refType: 'branch', branch, sha }),
             { version: 'c7bd861', channel: 'snapshots', branch });
-        assert.deepEqual(publicationCoordinates({ refType: 'tag', refName: '1.0', branch, sha }),
+        assert.deepEqual(publicationCoordinates({ refType: 'tag', refName: 'v1.0', branch, sha }),
             { version: '1.0', channel: 'releases', branch });
     }
     for (const branch of ['multiplatform', 'feat/multiplatform', 'feat/engine/multiplatform']) {
         assert.deepEqual(publicationCoordinates({ refType: 'branch', branch, sha }),
             { version: 'c7bd861-multiplatform', channel: 'snapshots', branch });
-        assert.deepEqual(publicationCoordinates({ refType: 'tag', refName: '1.0', branch, sha }),
+        assert.deepEqual(publicationCoordinates({ refType: 'tag', refName: 'v1.0', branch, sha }),
             { version: '1.0-multiplatform', channel: 'snapshots', branch });
     }
 });
 
 test('a feature branch ending in main is not a primary branch', () => {
-    assert.equal(publicationCoordinates({ refType: 'tag', refName: '1.0', branch: 'feat/main' }).version, '1.0-main');
-    assert.equal(publicationCoordinates({ refType: 'tag', refName: '1.0', branch: 'feat/main' }).channel, 'snapshots');
+    assert.equal(publicationCoordinates({ refType: 'tag', refName: 'v1.0', branch: 'feat/main' }).version, '1.0-main');
+    assert.equal(publicationCoordinates({ refType: 'tag', refName: 'v1.0', branch: 'feat/main' }).channel, 'snapshots');
 });
 
 test('tag selection prefers the first matching branch tip', () => {
@@ -34,7 +34,10 @@ test('tag selection falls back to the first containing branch', () => {
 });
 
 test('rejects input that would produce unsafe or invalid coordinates', () => {
-    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: 'release/1.0', branch: 'master' }), /Invalid tag/);
-    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: '1.0\nbad', branch: 'master' }), /Invalid tag/);
+    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: '1.0', branch: 'master' }), /Invalid tag/);
+    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: 'V1.0', branch: 'master' }), /Invalid tag/);
+    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: 'v', branch: 'master' }), /Invalid tag/);
+    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: 'release/v1.0', branch: 'master' }), /Invalid tag/);
+    assert.throws(() => publicationCoordinates({ refType: 'tag', refName: 'v1.0\nbad', branch: 'master' }), /Invalid tag/);
     assert.throws(() => publicationCoordinates({ refType: 'branch', branch: 'dev', sha: 'c7bd861' }), /full commit SHA/);
 });

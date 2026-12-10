@@ -20,7 +20,11 @@ export function publicationCoordinates({ refType, refName, branch, sha }) {
     const isPrimary = primaryBranches.has(branch);
     let version;
     if (refType === 'tag') {
-        const tag = checkComponent(refName, 'tag');
+        const rawTag = checkComponent(refName, 'tag');
+        if (!rawTag.startsWith('v') || rawTag.length < 2) {
+            throw new Error(`Invalid tag (must start with "v"): ${JSON.stringify(refName)}`);
+        }
+        const tag = rawTag.slice(1);
         version = isPrimary ? tag : `${tag}-${branchSuffix}`;
     } else {
         if (!/^[0-9a-f]{40,64}$/i.test(sha || '')) throw new Error('A full commit SHA is required');
