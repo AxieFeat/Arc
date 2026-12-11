@@ -26,3 +26,12 @@ dependencies {
     implementation("de.articdive:jnoise-pipeline:4.1.0")
     implementation(libs.fastutil)
 }
+
+// For Panama FFM
+tasks.withType<JavaExec>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+tasks.withType<Test>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}

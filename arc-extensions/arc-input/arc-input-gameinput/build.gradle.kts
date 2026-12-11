@@ -1,0 +1,14 @@
+plugins {
+    id("arc.multiplatform")
+    id("arc.downloader")
+    id("arc.publishing")
+    id("arc.ksp")
+}
+
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            api(projects.arcExtensions.arcInput.arcInputCore)
+        }
+    }
+}

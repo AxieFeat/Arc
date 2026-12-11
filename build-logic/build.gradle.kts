@@ -8,6 +8,7 @@ dependencies {
     implementation(libs.plugin.ksp)
     implementation(libs.plugin.detekt)
     implementation(libs.plugin.multiplatform)
+    implementation(libs.plugin.download)
 }
 
 kotlin {
