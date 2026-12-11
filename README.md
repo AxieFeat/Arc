@@ -40,7 +40,7 @@ Basic "cave-game" on this engine. (You can see code in `arc-demo`)
 - **arc-demo**: Demo applications and examples
 
 ### Requirements
-- JDK 21 or higher
+- JDK 25 or higher
 - Any lang for JVM (Kotlin is very recommended)
 - OpenGL/OpenGLES/Direct3D/Vulkan/Metal compatible graphics card
 
