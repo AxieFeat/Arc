@@ -4,6 +4,8 @@
 
 [English](README.md) | [Русский](README_ru.md)
 
+[Development roadmap (Russian)](docs/roadmap/README.md) · [Vertical slices](docs/roadmap/slices/README.md)
+
 Arc Engine is a flexible 3D/2D game engine designed to be implementation-agnostic, allowing it to work with virtually any technology and platform.
 
 ### Features

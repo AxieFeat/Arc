@@ -54,6 +54,7 @@ extension("profiler", "core", "simple")
 extension("input", "core", "glfw")
 
 project("demo")
+project("samples")
 
 /**
  * Function for including main subprojects.

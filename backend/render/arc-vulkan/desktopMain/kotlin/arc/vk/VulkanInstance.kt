@@ -2,6 +2,8 @@ package arc.vk
 
 import arc.util.pattern.Cleanable
 import arc.vk.util.VkUtils.vkCheck
+import arc.window.WindowException
+import org.lwjgl.PointerBuffer
 import org.lwjgl.glfw.GLFWVulkan
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.EXTDebugUtils.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
@@ -40,10 +42,7 @@ internal class VulkanInstance(validate: Boolean) : Cleanable {
 
     init {
         MemoryStack.stackPush().use { stack ->
-            check(GLFWVulkan.glfwVulkanSupported()) { "Vulkan is not supported by GLFW" }
-            val glfw = checkNotNull(GLFWVulkan.glfwGetRequiredInstanceExtensions()) {
-                "GLFW couldn't find the platform surface extensions"
-            }
+            val glfw = requiredExtensions()
 
             val count = stack.ints(0)
             vkCheck(vkEnumerateInstanceExtensionProperties(null as String?, count, null), "Count instance extensions")
@@ -81,6 +80,20 @@ internal class VulkanInstance(validate: Boolean) : Cleanable {
                     throw failure
                 }
             }
+        }
+    }
+
+    private fun requiredExtensions(): PointerBuffer {
+        try {
+            if (!GLFWVulkan.glfwVulkanSupported()) {
+                throw VulkanUnavailableException("Vulkan is not supported by GLFW")
+            }
+
+            return GLFWVulkan.glfwGetRequiredInstanceExtensions()
+                ?: throw VulkanUnavailableException("GLFW couldn't find the platform surface extensions")
+        } catch (failure: WindowException) {
+            // GLFW can invoke the window error callback instead of returning false.
+            throw VulkanUnavailableException("Vulkan support check failed: ${failure.message}", failure)
         }
     }
 

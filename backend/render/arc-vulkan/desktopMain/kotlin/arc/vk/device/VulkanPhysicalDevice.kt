@@ -1,6 +1,7 @@
 package arc.vk.device
 
 import arc.vk.VulkanInstance
+import arc.vk.VulkanUnavailableException
 import arc.vk.util.VkUtils.asLimit
 import arc.vk.util.VkUtils.vkCheck
 import org.lwjgl.system.MemoryStack
@@ -86,13 +87,14 @@ internal class VulkanPhysicalDevice private constructor(
             MemoryStack.stackPush().use { stack ->
                 val count = stack.ints(0)
                 vkCheck(vkEnumeratePhysicalDevices(instance.vkInstance, count, null), "Count physical devices")
-                check(count[0] > 0) { "No Vulkan devices found" }
+                if (count[0] == 0) throw VulkanUnavailableException("No Vulkan devices found")
 
                 val devices = stack.mallocPointer(count[0])
                 vkCheck(vkEnumeratePhysicalDevices(instance.vkInstance, count, devices), "Get physical devices")
                 return (0 until count[0]).mapNotNull {
                     inspect(VkPhysicalDevice(devices[it], instance.vkInstance), surface)
-                }.maxByOrNull { it.score } ?: error("No Vulkan 1.1 device supports drawing and presenting to this window")
+                }.maxByOrNull { it.score }
+                    ?: throw VulkanUnavailableException("No Vulkan 1.1 device supports drawing and presenting to this window")
             }
         }
 

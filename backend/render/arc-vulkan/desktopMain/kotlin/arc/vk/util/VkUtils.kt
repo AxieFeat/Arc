@@ -1,5 +1,6 @@
 package arc.vk.util
 
+import arc.vk.VulkanUnavailableException
 import org.lwjgl.vulkan.VK10
 
 internal object VkUtils {
@@ -16,7 +17,7 @@ internal object VkUtils {
                 VK10.VK_ERROR_DEVICE_LOST -> "VK_ERROR_DEVICE_LOST"
                 VK10.VK_ERROR_LAYER_NOT_PRESENT -> "VK_ERROR_LAYER_NOT_PRESENT"
                 VK10.VK_ERROR_EXTENSION_NOT_PRESENT -> "VK_ERROR_EXTENSION_NOT_PRESENT"
-                VK10.VK_ERROR_INCOMPATIBLE_DRIVER -> "VK_ERROR_INCOMPATIBLE_DRIVER"
+                VK10.VK_ERROR_INCOMPATIBLE_DRIVER -> throw VulkanUnavailableException("$errMsg: VK_ERROR_INCOMPATIBLE_DRIVER")
                 else -> "VkResult $err"
             }
             throw RuntimeException("$errMsg: $reason")
