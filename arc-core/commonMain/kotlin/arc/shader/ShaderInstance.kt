@@ -23,11 +23,6 @@ import korlibs.math.geom.Vector4F
 interface ShaderInstance : Bindable, Cleanable, ContextResource {
 
     /**
-     * ID of this shader in a render system.
-     */
-    val id: Int
-
-    /**
      * The vertex shader associated with this shader instance.
      */
     val vertex: String

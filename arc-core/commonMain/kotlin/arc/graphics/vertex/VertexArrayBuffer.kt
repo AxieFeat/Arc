@@ -20,11 +20,6 @@ import com.ditchoom.buffer.PlatformBuffer
  */
 interface VertexArrayBuffer : VertexBuffer {
 
-    /**
-     * ID of the vertex attribute binding object in the render system.
-     */
-    val bindingId: Int
-
     @InternalApi
     @TypeFactory
     interface Factory {

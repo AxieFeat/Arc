@@ -215,7 +215,7 @@ internal fun glesToggle(capability: Int, enabled: Boolean) {
 /**
  * One native snapshot per lexical pass. Ordinary draws and state setters never query the driver.
  */
-internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) {
+internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
 
     private val viewport = integers(GL_VIEWPORT, 4)
     private val scissor = integers(GL_SCISSOR_BOX, 4)
@@ -282,7 +282,7 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) {
         }
     }.also { glActiveTexture(activeTexture) }
 
-    fun restore() {
+    override fun close() {
         // Restore object bindings before the state that depends on those objects.
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer)
         glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer)

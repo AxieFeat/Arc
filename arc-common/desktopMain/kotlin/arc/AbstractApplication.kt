@@ -6,6 +6,11 @@ import arc.files.LocationSpace
 import io.github.oshai.kotlinlogging.KLogger
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import java.awt.image.BufferedImage
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import javax.imageio.ImageIO
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -51,6 +56,32 @@ abstract class AbstractApplication : Application {
         logger.info { "Running with Java ${backend.device.java}" }
     }
 
+    /**
+     * The first row in the buffer is the bottom row of the screen.
+     */
+    protected fun saveScreenshot(folder: Path, name: String, width: Int, height: Int, rgba: ByteBuffer) {
+        val file = Path(folder, name)
+        check(!SystemFileSystem.exists(file)) { "Can not take screenshot. File with name '$name' already exists!" }
+
+        val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val offset = (y * width + x) * 4
+                val red = rgba[offset].toInt() and 0xFF
+                val green = rgba[offset + 1].toInt() and 0xFF
+                val blue = rgba[offset + 2].toInt() and 0xFF
+                val alpha = rgba[offset + 3].toInt() and 0xFF
+                row[x] = (alpha shl ALPHA_SHIFT) or (red shl 16) or (green shl 8) or blue
+            }
+            image.setRGB(0, height - y - 1, width, 1, row, 0, width)
+        }
+
+        Files.newOutputStream(java.nio.file.Path.of(file.toString()), StandardOpenOption.CREATE_NEW).buffered().use {
+            check(ImageIO.write(image, "png", it)) { "PNG writer is unavailable" }
+        }
+    }
+
     protected fun printStartedMessage() {
         logger.info { "Application started" }
         logger.info { "Selected platform: ${backend.device.os}" }
@@ -60,5 +91,10 @@ abstract class AbstractApplication : Application {
         initTime?.let { time ->
             logger.info { "Started in ${Clock.System.now().minus(time).inWholeMilliseconds} ms" }
         }
+    }
+
+    companion object {
+
+        private const val ALPHA_SHIFT = 24
     }
 }

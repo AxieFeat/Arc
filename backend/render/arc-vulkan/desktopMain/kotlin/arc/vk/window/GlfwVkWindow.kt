@@ -1,6 +1,7 @@
 package arc.vk.window
 
 import arc.vk.VkApplication
+import arc.vk.util.VkUtils.vkCheck
 import arc.window.Window
 import arc.window.WindowHandler
 import arc.window.glfw.AbstractGlfwWindow
@@ -8,13 +9,11 @@ import io.github.oshai.kotlinlogging.KLogger
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.lwjgl.glfw.GLFW.GLFW_CLIENT_API
 import org.lwjgl.glfw.GLFW.GLFW_NO_API
-import org.lwjgl.glfw.GLFW.glfwPollEvents
 import org.lwjgl.glfw.GLFW.glfwWindowHint
 import org.lwjgl.glfw.GLFWVulkan
 import org.lwjgl.system.MemoryStack
-import org.lwjgl.vulkan.KHRSurface
-import kotlin.properties.Delegates
-import kotlin.use
+import org.lwjgl.vulkan.KHRSurface.vkDestroySurfaceKHR
+import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
 
 internal class GlfwVkWindow(
     name: String,
@@ -26,7 +25,11 @@ internal class GlfwVkWindow(
 
     override val logger: KLogger = KotlinLogging.logger {}
 
-    var surface by Delegates.notNull<Long>()
+    // Vsync is selected by the swapchain present mode.
+    override var isVsync = true
+
+    var surface = VK_NULL_HANDLE
+        private set
 
     init {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API)
@@ -36,22 +39,30 @@ internal class GlfwVkWindow(
         super.create()
 
         MemoryStack.stackPush().use { stack ->
-            val pSurface = stack.mallocLong(1)
-            GLFWVulkan.glfwCreateWindowSurface(
-                VkApplication.physicalDevice.vkPhysicalDevice.instance, handle,
-                null, pSurface
+            val result = stack.mallocLong(1)
+            vkCheck(
+                GLFWVulkan.glfwCreateWindowSurface(VkApplication.instance.vkInstance, handle, null, result),
+                "Create window surface"
             )
-            this.surface = pSurface.get(0)
+            surface = result[0]
         }
     }
 
     override fun close() {
-        super.close()
-        KHRSurface.vkDestroySurfaceKHR(VkApplication.physicalDevice.vkPhysicalDevice.instance, surface, null)
+        // The application owns the swapchain and must release it before the surface.
+        if (surface != VK_NULL_HANDLE && VkApplication.window === this) {
+            VkApplication.close()
+        } else {
+            destroy()
+        }
     }
 
-    fun pollEvents() {
-        glfwPollEvents()
+    fun destroy() {
+        if (surface != VK_NULL_HANDLE) {
+            vkDestroySurfaceKHR(VkApplication.instance.vkInstance, surface, null)
+            surface = VK_NULL_HANDLE
+        }
+        super.close()
     }
 
     object Factory : Window.Factory {

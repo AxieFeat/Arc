@@ -24,7 +24,7 @@ internal class GlVertexBuffer(
     override var size: Int = buffer.remaining(),
 ) : GlContextResource(), VertexBuffer {
 
-    override var id: Int = glGenBuffers()
+    private var id: Int = glGenBuffers()
 
     init {
         try {

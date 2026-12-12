@@ -1,95 +1,414 @@
 package arc.vk.graphics
 
+import arc.graphics.AbstractDrawer
+import arc.graphics.BlendState
+import arc.graphics.ColorWriteMask
+import arc.graphics.CullMode
+import arc.graphics.DepthState
 import arc.graphics.Drawer
 import arc.graphics.EmptyShaderInstance
+import arc.graphics.PixelRect
+import arc.graphics.RasterState
+import arc.graphics.RenderCapabilities
 import arc.graphics.RenderContext
+import arc.graphics.RenderTarget
+import arc.graphics.StencilState
+import arc.graphics.TextureSampler
+import arc.graphics.TextureSampling
+import arc.graphics.requireRaster
+import arc.graphics.vertex.VertexBuffer
 import arc.shader.ShaderInstance
 import arc.texture.EmptyTexture
 import arc.texture.Texture
+import arc.util.pattern.Cleanable
 import arc.vk.VkApplication
+import arc.vk.device.VulkanDevice
+import arc.vk.graphics.vertex.VkVertexBuffer
+import arc.vk.shader.VkShaderInstance
+import arc.vk.shader.VkUniformBuffer
+import arc.vk.texture.VkSampledTexture
+import arc.vk.texture.VkTexture
+import arc.vk.util.VkUtils.vkCheck
+import arc.vk.window.VulkanSwapchain
+import java.nio.ByteBuffer
+import org.lwjgl.vulkan.KHRSwapchain.VK_ERROR_OUT_OF_DATE_KHR
+import org.lwjgl.vulkan.KHRSwapchain.VK_SUBOPTIMAL_KHR
+import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
+import org.lwjgl.vulkan.VK10.vkDeviceWaitIdle
 
-object VkRenderContext : RenderContext {
+internal class VkRenderContext(
+    val device: VulkanDevice,
+    override val resourceGeneration: Long
+) : RenderContext, Cleanable {
+
+    private val window get() = VkApplication.window
+    private val windowDrawable get() = window.width > 0 && window.height > 0 && !window.metrics.minimized
+    private val limits = device.physical.limits
+
+    override val capabilities = RenderCapabilities(
+        scopedPass = true,
+        scissor = true,
+        typedState = true,
+        renderTargets = true,
+        stencilMasks = true,
+        nonSolidFill = device.physical.features.fillModeNonSolid(),
+        logicOperations = device.physical.features.logicOp(),
+        maxTextureUnits = device.physical.maxTextureUnits,
+        maxTextureDimension = minOf(limits.maxImageDimension2D(), limits.maxFramebufferWidth(), limits.maxFramebufferHeight())
+    )
 
     override var shader: ShaderInstance = EmptyShaderInstance
     override var texture: Texture = EmptyTexture
 
-    override val drawer: Drawer = VkDrawer
+    override val drawer: Drawer = object : AbstractDrawer(this) {
+
+        override fun drawVertices(buffer: VertexBuffer) {
+            require(buffer is VkVertexBuffer) { "Vertex buffer belongs to a different backend" }
+            val current = shader as? VkShaderInstance ?: error("Bind a Vulkan shader before drawing")
+            if (canDraw()) encoder.draw(current.program, buffer)
+        }
+    }
+
+    private val encoder = VulkanEncoder(this)
+    private val passes = mutableMapOf<Boolean, VulkanPass>()
+    private val clearPasses = mutableMapOf<Boolean, VulkanPass>()
+    private val frames = mutableListOf<VulkanFrame>()
+    private val scopes = ArrayDeque<Snapshot>()
+    private val linear = lazy { VkTextureSampler(TextureSampling.LINEAR) }
+    private val repeating = lazy { VkTextureSampler(TextureSampling.LINEAR, repeat = true) }
+
+    private var frameIndex = 0
+    private var previous: VulkanFrame? = null
+    private var swapchain: VulkanSwapchain? = null
+    private var invalid = false
+    private var started = false
+    private var screen: VulkanAttachments? = null
+    val frame get() = frames[frameIndex]
+
+    var target: VkRenderTarget? = null
+        private set
+    val attachments: VulkanAttachments
+        get() {
+            target?.checkOpen()
+            return target?.attachments ?: checkNotNull(screen)
+        }
+
+    var state = VulkanState()
+        private set
+    var viewport = PixelRect(0, 0, window.width, window.height)
+        private set
+    var scissor: PixelRect? = null
+        private set
+    val clearValue = FloatArray(4)
+    val textureUnits = 0 until capabilities.maxTextureUnits
+    private val textures = mutableMapOf<Int, VkSampledTexture>()
+    private val samplers = mutableMapOf<Int, VkTextureSampler>()
+    var vertexBuffer: VkVertexBuffer? = null
+    var uniformBuffer: VkUniformBuffer? = null
+
+    fun initialize() {
+        repeat(FRAMES_IN_FLIGHT) { frames.add(VulkanFrame(device)) }
+    }
+
+    fun pass(depth: Boolean) = passes.getOrPut(depth) { VulkanPass(device, depth) }
+
+    fun clearPass(depth: Boolean) = clearPasses.getOrPut(depth) { VulkanPass(device, depth, clear = true) }
+
+    fun endPass() = encoder.endPass()
+
+    private fun canDraw(): Boolean {
+        device.checkThread()
+        check(started) { "Call beginFrame() before drawing" }
+        return screen != null
+    }
+
+    override fun beginFrame() {
+        device.checkThread()
+        check(!started) { "A frame is already in progress" }
+        window.pollEvents()
+        if (!windowDrawable) {
+            // No new submissions will retire resources while the window is minimized.
+            if (device.retirement != null) {
+                frames.forEach { it.waitForFrame() }
+                device.retirement = null
+            }
+            window.waitEvents(MINIMIZED_WAIT)
+            started = true
+            return
+        }
+
+        frame.waitForFrame()
+        val chain = acquire()
+        started = true
+        if (chain == null) return
+
+        screen = frame.begin(chain, pass(true))
+        encoder.reset()
+        resetViewport()
+        clear(depth = true)
+    }
+
+    private fun acquire(): VulkanSwapchain? {
+        var chain = swapchain
+        while (windowDrawable) {
+            if (invalid || chain == null || !chain.matches(window)) {
+                if (chain != null) vkCheck(vkDeviceWaitIdle(device.handle), "Wait for swapchain resize")
+                val replacement = VulkanSwapchain(device, window, chain?.handle ?: VK_NULL_HANDLE)
+                chain?.cleanup()
+                chain = replacement
+                swapchain = replacement
+                invalid = false
+            }
+
+            when (val result = chain.acquire(frame.available)) {
+                VK_ERROR_OUT_OF_DATE_KHR -> {
+                    invalid = true
+                    window.pollEvents()
+                    continue
+                }
+                VK_SUBOPTIMAL_KHR -> {
+                    invalid = true
+                }
+                else -> {
+                    vkCheck(result, "Acquire swapchain image")
+                }
+            }
+            return chain
+        }
+        return null
+    }
+
+    override fun endFrame() {
+        device.checkThread()
+        check(started) { "No frame is in progress" }
+        check(scopes.isEmpty()) { "Close all scoped passes before ending a frame" }
+
+        if (screen != null) {
+            endPass()
+            val chain = checkNotNull(swapchain)
+            frame.submit(chain)
+            previous = frame
+            frameIndex = (frameIndex + 1) % frames.size
+
+            when (val result = chain.present()) {
+                VK_ERROR_OUT_OF_DATE_KHR, VK_SUBOPTIMAL_KHR -> invalid = true
+                else -> vkCheck(result, "Present frame")
+            }
+        }
+
+        shader = EmptyShaderInstance
+        texture = EmptyTexture
+        target = null
+        screen = null
+        started = false
+    }
+
+    fun readPixels(save: (Int, Int, ByteBuffer) -> Unit) {
+        device.checkThread()
+        checkNotNull(previous) { "Present a frame before taking a screenshot" }.readPixels(save)
+    }
+
+    override fun beginScopedPass(textureUnits: Set<Int>?): AutoCloseable {
+        device.checkThread()
+        require(textureUnits == null || textureUnits.all { it in this.textureUnits }) { "Invalid texture unit" }
+        return Snapshot().also { scopes.addLast(it) }
+    }
+
+    fun isBound(resource: VkRenderTarget): Boolean {
+        return target === resource || scopes.any { it.savedTarget === resource }
+    }
 
     override fun bindShader(shader: ShaderInstance) {
-        this.shader = shader
+        device.checkThread()
+        require(shader === EmptyShaderInstance || shader is VkShaderInstance) { "Shader belongs to a different backend" }
         shader.bind()
+        this.shader = shader
     }
 
     override fun bindTexture(texture: Texture) {
+        device.checkThread()
+        require(texture === EmptyTexture || texture is VkSampledTexture) { "Texture belongs to a different backend" }
         texture.bind()
         this.texture = texture
     }
 
-    override fun beginFrame() {
-        VkApplication.window.pollEvents()
-        resetViewport()
+    override fun bindTexture(texture: Texture?, unit: Int) {
+        device.checkThread()
+        require(unit in textureUnits) { "Invalid texture unit $unit" }
+        require(texture == null || texture is VkSampledTexture) { "Texture belongs to a different backend" }
+        if (unit == 0) {
+            bindTexture(texture ?: EmptyTexture)
+        } else if (texture == null) {
+            textures.remove(unit)
+        } else {
+            textures[unit] = texture
+        }
     }
 
-    override fun endFrame() {
-        shader.unbind()
-        shader = EmptyShaderInstance
-        texture.unbind()
-        texture = EmptyTexture
+    fun texture(unit: Int): VkSampledTexture {
+        val selected = if (unit == 0) texture as? VkSampledTexture else textures[unit]
+        return checkNotNull(selected) { "No texture bound to unit $unit" }
     }
 
-    override fun enableDepthTest() {
+    override fun createRgbaTexture(width: Int, height: Int, rgba: ByteArray): Texture {
+        device.checkThread()
+        return VkTexture(width, height, ByteBuffer.wrap(rgba), repeat = false)
     }
 
-    override fun disableDepthTest() {
+    override fun createSampler(sampling: TextureSampling): TextureSampler {
+        device.checkThread()
+        return VkTextureSampler(sampling)
     }
 
-    override fun enableCull() {
+    override fun bindSampler(sampler: TextureSampler?, unit: Int) {
+        device.checkThread()
+        require(unit in textureUnits) { "Invalid texture unit $unit" }
+        require(sampler == null || sampler is VkTextureSampler) { "Sampler belongs to a different backend" }
+        sampler?.checkOpen()
+        if (sampler == null) samplers.remove(unit) else samplers[unit] = sampler
     }
 
-    override fun disableCull() {
+    fun sampler(unit: Int, repeat: Boolean): VkTextureSampler {
+        val sampler = samplers[unit] ?: if (repeat) repeating.value else linear.value
+        sampler.checkOpen()
+        return sampler
     }
 
-    override fun enableBlend() {
+    override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget {
+        device.checkThread()
+        return VkRenderTarget(width, height, depthStencil)
     }
 
-    override fun disableBlend() {
-    }
-
-    override fun colorMask(red: Boolean, green: Boolean, blue: Boolean, alpha: Boolean) {
-    }
-
-    override fun depthMask(value: Boolean) {
-    }
-
-    override fun setViewport(x: Int, y: Int, width: Int, height: Int) {
-    }
-
-    override fun resetViewport() {
+    override fun bindTarget(target: RenderTarget?) {
+        device.checkThread()
+        require(target == null || target is VkRenderTarget) { "Target belongs to a different backend" }
+        target?.checkOpen()
+        if (this.target !== target) endPass()
+        this.target = target
     }
 
     override fun clearColor(red: Float, green: Float, blue: Float, alpha: Float) {
+        clearValue[0] = red
+        clearValue[1] = green
+        clearValue[2] = blue
+        clearValue[3] = alpha
     }
 
-    override fun clear(mask: Int) {
+    override fun clear(color: Boolean, depth: Boolean, stencil: Boolean) {
+        if (canDraw()) encoder.clear(color, depth, stencil)
     }
 
-    override fun enableTexture2D() {
+    override fun setViewport(x: Int, y: Int, width: Int, height: Int) {
+        require(width <= limits.maxViewportDimensions(0) && height <= limits.maxViewportDimensions(1))
+        require(minOf(x, y) >= limits.viewportBoundsRange(0) && maxOf(x.toLong() + width, y.toLong() + height) <= limits.viewportBoundsRange(1))
+        viewport = PixelRect(x, y, width, height)
     }
 
-    override fun disableTexture2D() {
+    override fun resetViewport() {
+        viewport = screen?.bounds ?: PixelRect(0, 0, window.width, window.height)
     }
 
-    override fun blendEquation(mode: Int) {
+    override fun setScissor(rectangle: PixelRect?) {
+        scissor = rectangle
     }
 
-    override fun blendFuncSeparate(
-        sourceFactor: Int,
-        destFactor: Int,
-        sourceFactorAlpha: Int,
-        destFactorAlpha: Int
-    ) {
+    override fun setBlend(state: BlendState) {
+        this.state = this.state.copy(blend = state)
     }
 
-    override fun blendFunc(sourceFactor: Int, destFactor: Int) {
+    override fun setDepth(state: DepthState) {
+        this.state = this.state.copy(depth = state)
+    }
+
+    override fun setCull(mode: CullMode) {
+        state = state.copy(cull = mode)
+    }
+
+    override fun setRaster(state: RasterState) {
+        capabilities.requireRaster(state)
+        this.state = this.state.copy(raster = state)
+    }
+
+    override fun setStencil(state: StencilState) {
+        this.state = this.state.copy(stencil = state)
+    }
+
+    override fun setColorWrite(mask: ColorWriteMask) {
+        state = state.copy(mask = mask)
+    }
+
+    override fun colorMask(red: Boolean, green: Boolean, blue: Boolean, alpha: Boolean) {
+        setColorWrite(ColorWriteMask(red, green, blue, alpha))
+    }
+
+    override fun depthMask(value: Boolean) = setDepth(state.depth.copy(writeEnabled = value))
+
+    override fun enableDepthTest() = setDepth(state.depth.copy(testEnabled = true))
+
+    override fun disableDepthTest() = setDepth(state.depth.copy(testEnabled = false))
+
+    override fun enableCull() = setCull(CullMode.BACK)
+
+    override fun disableCull() = setCull(CullMode.NONE)
+
+    override fun enableBlend() = setBlend(state.blend.copy(enabled = true))
+
+    override fun disableBlend() = setBlend(state.blend.copy(enabled = false))
+
+    override fun cleanup() {
+        device.checkThread()
+        vkDeviceWaitIdle(device.handle)
+        device.retirement = null
+        frames.forEach { it.cleanup() }
+        device.releaseResources()
+        encoder.cleanup()
+        passes.values.forEach { it.cleanup() }
+        clearPasses.values.forEach { it.cleanup() }
+        swapchain?.cleanup()
+    }
+
+    private inner class Snapshot : AutoCloseable {
+
+        val savedTarget = target
+        private val savedState = state
+        private val savedViewport = viewport
+        private val savedScissor = scissor
+        private val savedShader = shader
+        private val savedTexture = texture
+        private val savedTextures = textures.toMap()
+        private val savedSamplers = samplers.toMap()
+        private val savedVertex = vertexBuffer
+        private val savedUniform = uniformBuffer
+        private val savedColor = clearValue.copyOf()
+        private var closed = false
+
+        override fun close() {
+            if (closed) return
+
+            device.checkThread()
+            check(scopes.lastOrNull() === this) { "Render passes must close in reverse creation order" }
+            scopes.removeLast()
+            closed = true
+
+            bindTarget(savedTarget)
+            state = savedState
+            viewport = savedViewport
+            scissor = savedScissor
+            shader = savedShader
+            texture = savedTexture
+            textures.clear()
+            textures.putAll(savedTextures)
+            samplers.clear()
+            samplers.putAll(savedSamplers)
+            vertexBuffer = savedVertex
+            uniformBuffer = savedUniform
+            savedColor.copyInto(clearValue)
+        }
+    }
+
+    companion object {
+
+        private const val MINIMIZED_WAIT = 0.05
+        private const val FRAMES_IN_FLIGHT = 2
     }
 }

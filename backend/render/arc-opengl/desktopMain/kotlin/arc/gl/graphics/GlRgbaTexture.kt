@@ -1,6 +1,6 @@
 package arc.gl.graphics
 
-import arc.texture.Texture
+import arc.gl.texture.GlTextureBinding
 import org.lwjgl.opengl.GL11.GL_LINEAR
 import org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE
 import org.lwjgl.opengl.GL11.GL_RGBA
@@ -29,10 +29,9 @@ import org.lwjgl.opengl.GL15.glBindBuffer
 import org.lwjgl.opengl.GL21.GL_PIXEL_UNPACK_BUFFER
 import org.lwjgl.system.MemoryUtil
 
-internal class GlRgbaTexture(width: Int, height: Int, rgba: ByteArray) : GlContextResource(), Texture {
+internal class GlRgbaTexture(width: Int, height: Int, rgba: ByteArray) : GlContextResource(), GlTextureBinding {
 
-    override var id = 0
-        private set
+    private var id = 0
 
     init {
         require(width > 0 && height > 0 && Math.multiplyExact(Math.multiplyExact(width, height), 4) == rgba.size) {
@@ -68,16 +67,10 @@ internal class GlRgbaTexture(width: Int, height: Int, rgba: ByteArray) : GlConte
         }
     }
 
-    override fun bind() {
+    override fun checkedId(): Int {
         requireCurrentContext()
         check(id != 0) { "RGBA texture is closed" }
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, id)
-    }
-
-    override fun unbind() {
-        requireCurrentContext()
-        glBindTexture(GL_TEXTURE_2D, 0)
+        return id
     }
 
     override fun cleanup() {

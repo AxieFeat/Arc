@@ -1,5 +1,6 @@
 package arc.gles.graphics
 
+import arc.gles.texture.GlesTextureBinding
 import arc.graphics.RenderTarget
 import arc.texture.Texture
 import org.lwjgl.opengles.GLES20.GL_LINEAR
@@ -58,41 +59,15 @@ internal class GlesRenderTarget(
     private var closed = false
     private val owner = Thread.currentThread()
 
-    override val colorTexture: Texture = object : Texture {
+    override val colorTexture: Texture = object : GlesTextureBinding {
         override val resourceGeneration get() = this@GlesRenderTarget.resourceGeneration
-        override val id: Int
-            get() {
-                checkOpen()
-                return texture
-            }
 
-        override fun bind() {
+        override fun checkedId(): Int {
             checkOpen()
-            glActiveTexture(GL_TEXTURE0)
-            glBindTexture(GL_TEXTURE_2D, texture)
-        }
-
-        override fun unbind() {
-            checkOpen()
-            glBindTexture(GL_TEXTURE_2D, 0)
+            return texture
         }
 
         // A borrowed attachment view never destroys its owning target.
-        private fun attachColorTexture(width: Int, height: Int, texture: Int) {
-            glTexImage2D(
-                GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,
-                GL_RGBA, GL_UNSIGNED_BYTE, 0L
-            )
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-            glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
-                GL_TEXTURE_2D, texture, 0
-            )
-        }
-
         override fun cleanup() = Unit
     }
 

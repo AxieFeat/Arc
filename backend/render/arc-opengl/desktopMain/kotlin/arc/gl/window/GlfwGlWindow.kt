@@ -28,11 +28,6 @@ internal class GlfwGlWindow(
         GLFW.glfwMakeContextCurrent(handle)
     }
 
-    fun pollEvents() {
-        GLFW.glfwPollEvents()
-        events.drainAutomatically()
-    }
-
     fun swapBuffers() {
         GLFW.glfwSwapBuffers(handle)
     }

@@ -1,8 +1,8 @@
 package arc.demo
 
 import arc.ArcObjectProvider
-import arc.gles.OpenGLES
 import arc.audio.AlAudioExtension
+import arc.display.SimpleDisplayExtension
 import arc.font.SimpleFontExtension
 import arc.gl.OpenGL
 import arc.input.GlfwInputExtension
@@ -19,7 +19,7 @@ fun main() {
         "opengl" -> OpenGL.preload()
         "vulkan" -> Vulkan.preload()
 
-        else -> OpenGL.preload()
+        else -> Vulkan.preload()
     }
 
     val provider = ArcObjectProvider
@@ -29,6 +29,7 @@ fun main() {
     AlAudioExtension.bootstrap(provider)
     SimpleModelExtension.bootstrap(provider)
     SimpleFontExtension.bootstrap(provider)
+    SimpleDisplayExtension.bootstrap(provider)
 
     VoxelGame.start()
 }

@@ -22,11 +22,6 @@ import com.ditchoom.buffer.PlatformBuffer
 interface VertexBuffer : Bindable, Cleanable, ContextResource {
 
     /**
-     * ID of this buffer in a Render system.
-     */
-    val id: Int
-
-    /**
      * Vertex format of this buffer.
      */
     val format: VertexFormat

@@ -100,11 +100,6 @@ import kotlin.jvm.JvmStatic
 interface UniformBuffer : Cleanable, Bindable, ContextResource {
 
     /**
-     * ID of this buffer in a render system.
-     */
-    val id: Int
-
-    /**
      * Max size of this uniform buffer in bytes.
      */
     val size: Int

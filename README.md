@@ -27,7 +27,7 @@ Basic "cave-game" on this engine. (You can see code in `arc-demo`)
 - **arc-extra**: Extra utilities and helpers for engine usage
 - **arc-opengl**: OpenGL-based engine implementation
 - **arc-opengles**: OpenGLES-based engine implementation. In fact created for Google ANGLE.
-- **arc-vulkan**: Vulkan-based engine implementation
+- **[arc-vulkan](backend/render/arc-vulkan/README.md)**: Vulkan-based engine implementation
 - **arc-extensions**: Various engine extensions
   - **arc-audio**: Audio system with OpenAL implementation
   - **arc-display**: Virtual displays system
@@ -114,13 +114,13 @@ Here's a simple example that renders a colored triangle:
 
 fun main() {
     // Bootstrap the implementations
-    ArcFactoryProvider.install()
-    ArcFactoryProvider.bootstrap()
+    ArcObjectProvider.install()
+    ArcObjectProvider.bootstrap()
 
-    // Preload OpenGL
+    // Choose one backend. Use Vulkan.preload() for Vulkan.
     OpenGL.preload()
 
-    // Find application in current context (OpenGL implementation)
+    // Find the application in the current context
     val application: Application = Application.find()
     application.init()
 
@@ -144,6 +144,10 @@ fun main() {
         // End frame
         renderContext.endFrame()
     }
+
+    buffer.cleanup()
+    shader.cleanup()
+    application.close()
 }
 
 private fun getShaderInstance(): ShaderInstance {
@@ -182,7 +186,7 @@ private fun getShaderInstance(): ShaderInstance {
 }
 
 private fun createBuffer(application: Application): VertexBuffer {
-    val buffer: DrawBuffer = application.renderSystem.drawer.begin(
+    val buffer: DrawBuffer = application.renderContext.drawer.begin(
         DrawerMode.TRIANGLES,
         VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
@@ -194,7 +198,7 @@ private fun createBuffer(application: Application): VertexBuffer {
     buffer.addVertex(-0.5f, -0.5f, 0f).setColor(Color.RED)
     buffer.addVertex(0.5f, -0.5f, 0f).setColor(Color.GREEN)
 
-    return buffer.build()
+    return buffer.use { it.build() }
 }
 ```
 

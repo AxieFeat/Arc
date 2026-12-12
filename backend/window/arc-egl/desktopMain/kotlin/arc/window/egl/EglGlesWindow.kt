@@ -36,7 +36,6 @@ import org.lwjgl.egl.EGL13.EGL_OPENGL_ES2_BIT
 import org.lwjgl.egl.EGL14.EGL_DEFAULT_DISPLAY
 import org.lwjgl.glfw.GLFW.GLFW_CLIENT_API
 import org.lwjgl.glfw.GLFW.GLFW_NO_API
-import org.lwjgl.glfw.GLFW.glfwPollEvents
 import org.lwjgl.glfw.GLFW.glfwWindowHint
 import org.lwjgl.glfw.GLFWNativeCocoa.glfwGetCocoaWindow
 import org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window
@@ -156,10 +155,6 @@ class EglGlesWindow(
         logger.info { "EGL window has been closed" }
 
         super.close()
-    }
-
-    fun pollEvents() {
-        glfwPollEvents()
     }
 
     fun swapBuffers() {

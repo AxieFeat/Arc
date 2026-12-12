@@ -27,9 +27,7 @@ object MainMenuScreen : Screen("main-menu") {
 
     init {
         camera.fov = 65f
-        camera.zNear = 0.0001f
-        camera.zFar = 10000000000000000000000000000000000f
-        camera.position = Vector3F(0f, 0f, 0f)
+        camera.position = Vector3F(0f, 0f, 3f)
         camera.update()
 
         application.renderContext.enableCull()

@@ -1,6 +1,6 @@
 package arc.gles.graphics
 
-import arc.texture.Texture
+import arc.gles.texture.GlesTextureBinding
 import org.lwjgl.opengles.GLES20.GL_LINEAR
 import org.lwjgl.opengles.GLES20.GL_MAX_TEXTURE_SIZE
 import org.lwjgl.opengles.GLES20.GL_RGBA
@@ -29,10 +29,9 @@ import org.lwjgl.opengles.GLES30.glActiveTexture
 import org.lwjgl.opengles.GLES30.glBindBuffer
 import org.lwjgl.system.MemoryUtil
 
-internal class GlesRgbaTexture(width: Int, height: Int, rgba: ByteArray) : GlesContextResource(), Texture {
+internal class GlesRgbaTexture(width: Int, height: Int, rgba: ByteArray) : GlesContextResource(), GlesTextureBinding {
 
-    override var id = 0
-        private set
+    private var id = 0
 
     init {
         require(width > 0 && height > 0 && Math.multiplyExact(Math.multiplyExact(width, height), 4) == rgba.size) {
@@ -68,16 +67,10 @@ internal class GlesRgbaTexture(width: Int, height: Int, rgba: ByteArray) : GlesC
         }
     }
 
-    override fun bind() {
+    override fun checkedId(): Int {
         requireCurrentContext()
         check(id != 0) { "RGBA texture is closed" }
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, id)
-    }
-
-    override fun unbind() {
-        requireCurrentContext()
-        glBindTexture(GL_TEXTURE_2D, 0)
+        return id
     }
 
     override fun cleanup() {

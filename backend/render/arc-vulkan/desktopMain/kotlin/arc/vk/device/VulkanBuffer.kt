@@ -1,0 +1,82 @@
+package arc.vk.device
+
+import arc.util.pattern.Cleanable
+import arc.vk.util.VkUtils.vkCheck
+import java.nio.ByteBuffer
+import org.lwjgl.system.MemoryStack
+import org.lwjgl.system.MemoryUtil
+import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
+import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
+import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_MAPPED_BIT
+import org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE
+import org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_HOST
+import org.lwjgl.util.vma.Vma.vmaCreateBuffer
+import org.lwjgl.util.vma.Vma.vmaDestroyBuffer
+import org.lwjgl.util.vma.Vma.vmaFlushAllocation
+import org.lwjgl.util.vma.Vma.vmaInvalidateAllocation
+import org.lwjgl.util.vma.VmaAllocationCreateInfo
+import org.lwjgl.util.vma.VmaAllocationInfo
+import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT
+import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+import org.lwjgl.vulkan.VK10.VK_SHARING_MODE_EXCLUSIVE
+import org.lwjgl.vulkan.VkBufferCreateInfo
+
+/**
+ * Persistently mapped storage. VMA prefers device-local memory for vertex and uniform data
+ * when the device exposes a host-visible heap.
+ */
+internal class VulkanBuffer(
+    private val device: VulkanDevice,
+    val size: Int,
+    usage: Int
+) : Cleanable {
+
+    val handle: Long
+    val mapped: ByteBuffer
+    private val allocation: Long
+
+    init {
+        require(size > 0) { "Buffer size must be positive" }
+        device.checkThread()
+
+        MemoryStack.stackPush().use { stack ->
+            val info = VkBufferCreateInfo.calloc(stack).`sType$Default`()
+                .size(size.toLong())
+                .usage(usage)
+                .sharingMode(VK_SHARING_MODE_EXCLUSIVE)
+
+            val read = usage == VK_BUFFER_USAGE_TRANSFER_DST_BIT
+            val access = if (read) VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT else VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
+            val host = read || usage == VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+            val memory = VmaAllocationCreateInfo.calloc(stack)
+                .usage(if (host) VMA_MEMORY_USAGE_AUTO_PREFER_HOST else VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE)
+                .flags(VMA_ALLOCATION_CREATE_MAPPED_BIT or access)
+
+            val buffer = stack.mallocLong(1)
+            val block = stack.mallocPointer(1)
+            val details = VmaAllocationInfo.calloc(stack)
+            vkCheck(vmaCreateBuffer(device.allocator, info, memory, buffer, block, details), "Allocate $size byte buffer")
+            handle = buffer[0]
+            allocation = block[0]
+            mapped = MemoryUtil.memByteBuffer(details.pMappedData(), size)
+        }
+    }
+
+    fun write(data: ByteBuffer, bytes: Int = data.remaining()) {
+        require(bytes <= size && bytes <= data.remaining())
+        mapped.put(0, data, data.position(), bytes)
+        flush(bytes)
+    }
+
+    fun flush(bytes: Int) {
+        vmaFlushAllocation(device.allocator, allocation, 0, bytes.toLong())
+    }
+
+    fun invalidate() {
+        vmaInvalidateAllocation(device.allocator, allocation, 0, size.toLong())
+    }
+
+    override fun cleanup() {
+        vmaDestroyBuffer(device.allocator, handle, allocation)
+    }
+}

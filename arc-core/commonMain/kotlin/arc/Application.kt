@@ -14,16 +14,10 @@ import kotlinx.io.files.Path
  * Sample of initializing application:
  * ```kotlin
  * // Preload factories.
- * ArcFactoryProvider.install()
- * ArcFactoryProvider.bootstrap()
+ * ArcObjectProvider.install()
+ * ArcObjectProvider.bootstrap()
  *
- * // Select implementation by property.
- * when(System.getProperty("arc.application")) {
- *     "opengl" -> OpenGL.preload()
- *     "vulkan" -> Vulkan.preload()
- *
- *     else -> OpenGL.preload() // Fallback to GL if property not correct.
- * }
+ * // Preload the selected rendering backend here.
  *
  * // Now we can find our application.
  * val application = Application.find()

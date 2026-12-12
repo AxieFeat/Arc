@@ -15,7 +15,7 @@ internal fun drawBufferSample() {
 
     // Now we can create buffer via render system drawer.
     val buffer: DrawBuffer = application.renderContext.drawer.begin(
-        mode = DrawerMode.TRIANGLES, // We recommend using TRIANGLES. Also, do NOT use QUADS, it's deprecated.
+        mode = DrawerMode.TRIANGLES,
         format = VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
             .add(VertexFormatElement.COLOR)

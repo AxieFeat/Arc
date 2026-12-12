@@ -54,7 +54,7 @@ internal class GlesShaderInstance(
     override val settings: ShaderSettings
 ) : GlesContextResource(), ShaderInstance {
 
-    override var id = 0
+    private var id = 0
     private var vertexShaderId = 0
     private var fragmentShaderId = 0
 
@@ -189,7 +189,8 @@ internal class GlesShaderInstance(
 
     override fun uploadUniformBuffer(name: String, buffer: UniformBuffer) {
         requireCurrentContext()
-        check(buffer.resourceGeneration == 0L || buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
+        require(buffer is GlesUniformBuffer && buffer.id != 0) { "Invalid uniform buffer" }
+        check(buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
         val blockIndex = glGetUniformBlockIndex(id, name)
         if (blockIndex != GL_INVALID_INDEX) {
             glUniformBlockBinding(id, blockIndex, 0)

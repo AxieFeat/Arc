@@ -16,6 +16,7 @@ kotlin {
             implementation(libs.jspecify)
 
             lwjglDesktop(libs.lwjgl.lib)
+            lwjglDesktop(libs.lwjgl.stb)
         }
     }
 }

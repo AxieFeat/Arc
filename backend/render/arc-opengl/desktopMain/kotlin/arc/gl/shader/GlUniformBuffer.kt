@@ -18,7 +18,7 @@ import org.lwjgl.system.MemoryUtil
 
 internal class GlUniformBuffer(override val size: Int) : GlContextResource(), UniformBuffer {
 
-    override var id = 0
+    var id = 0
         private set
     private val cachedBuffer = MemoryUtil.memAlloc(size.also { require(it >= 0) { "Uniform buffer size must be nonnegative" } })
     private var closed = false

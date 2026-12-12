@@ -30,7 +30,9 @@ interface TextureAtlas : Texture {
      *
      * @return Pair of U and V coords.
      */
-    fun uv(x: Int, y: Int): Pair<Float, Float>
+    fun uv(x: Int, y: Int): Pair<Float, Float> {
+        return x / width.toFloat() to y / height.toFloat()
+    }
 
     companion object {
 

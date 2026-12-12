@@ -51,10 +51,8 @@ internal class SimpleVertexFormat(
     }
 
     override fun getElementOffset(usage: VertexUsage): Int {
-        for (element in elements) {
-            if (element.usage == usage) {
-                return element.count
-            }
+        for (index in elements.indices) {
+            if (elements[index].usage == usage) return getOffset(index)
         }
         throw IllegalArgumentException("VertexUsage $usage not found in format")
     }

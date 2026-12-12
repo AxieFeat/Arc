@@ -2,17 +2,18 @@ package arc.gl
 
 import arc.Application
 import arc.ArcObjectProvider
+import arc.gl.graphics.GlRenderContext
 import arc.gl.graphics.vertex.GlVertexArrayBuffer
 import arc.gl.graphics.vertex.GlVertexBuffer
-import arc.gl.shader.GlFrameBuffer
 import arc.gl.shader.GlShaderInstance
 import arc.gl.shader.GlUniformBuffer
-import arc.gl.texture.GlTextureLoader
+import arc.gl.texture.GlTextureAtlas
 import arc.gl.window.GlfwGlWindow
 import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexBuffer
 import arc.shader.FrameBuffer
 import arc.shader.ShaderInstance
+import arc.shader.SimpleFrameBuffer
 import arc.shader.UniformBuffer
 import arc.texture.TextureAtlasLoader
 import arc.texture.TextureLoader
@@ -30,13 +31,13 @@ internal object GlFactoryProvider {
 
             provider.register<Window.Factory>(GlfwGlWindow.Factory)
 
-            provider.register<TextureLoader.Factory>(GlTextureLoader.Factory, overwrite)
-            provider.register<TextureAtlasLoader.Factory>(GlTextureLoader.Factory, overwrite)
+            provider.register<TextureLoader.Factory>(GlTextureAtlas.factory, overwrite)
+            provider.register<TextureAtlasLoader.Factory>(GlTextureAtlas.factory, overwrite)
 
             provider.register<VertexBuffer.Factory>(GlVertexBuffer.Factory, overwrite)
             provider.register<VertexArrayBuffer.Factory>(GlVertexArrayBuffer.Factory, overwrite)
 
-            provider.register<FrameBuffer.Factory>(GlFrameBuffer.Factory, overwrite)
+            provider.register<FrameBuffer.Factory>(SimpleFrameBuffer.Factory { GlRenderContext }, overwrite)
             provider.register<ShaderInstance.Factory>(GlShaderInstance.Factory, overwrite)
             provider.register<UniformBuffer.Factory>(GlUniformBuffer.Factory, overwrite)
         } catch (e: IllegalStateException) {

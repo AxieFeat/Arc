@@ -37,6 +37,7 @@ import org.lwjgl.glfw.GLFW.glfwGetFramebufferSize
 import org.lwjgl.glfw.GLFW.glfwGetTime
 import org.lwjgl.glfw.GLFW.glfwHideWindow
 import org.lwjgl.glfw.GLFW.glfwInit
+import org.lwjgl.glfw.GLFW.glfwPollEvents
 import org.lwjgl.glfw.GLFW.glfwSetClipboardString
 import org.lwjgl.glfw.GLFW.glfwSetCursorEnterCallback
 import org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback
@@ -51,6 +52,7 @@ import org.lwjgl.glfw.GLFW.glfwSetWindowTitle
 import org.lwjgl.glfw.GLFW.glfwShowWindow
 import org.lwjgl.glfw.GLFW.glfwSwapInterval
 import org.lwjgl.glfw.GLFW.glfwTerminate
+import org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout
 import org.lwjgl.glfw.GLFW.glfwWindowHint
 import org.lwjgl.glfw.GLFW.glfwWindowShouldClose
 import org.lwjgl.glfw.GLFWErrorCallback
@@ -241,13 +243,27 @@ abstract class AbstractGlfwWindow(
         cursors.clear()
         logger.info { "Closing GLFW window" }
 
-        Callbacks.glfwFreeCallbacks(handle)
-        this.defaultErrorCallback.close()
-        glfwDestroyWindow(handle)
+        if (handle != MemoryUtil.NULL) {
+            Callbacks.glfwFreeCallbacks(handle)
+            glfwDestroyWindow(handle)
+            logger.debug { "Destroyed GLFW window $handle" }
+            handle = MemoryUtil.NULL
+        }
+        glfwSetErrorCallback(null)
+        defaultErrorCallback.close()
         glfwTerminate()
 
-        logger.debug { "Destroyed GLFW window $handle" }
         logger.info { "GLFW window has been closed" }
+    }
+
+    fun pollEvents() {
+        glfwPollEvents()
+        events.drainAutomatically()
+    }
+
+    fun waitEvents(timeout: Double) {
+        glfwWaitEventsTimeout(timeout)
+        events.drainAutomatically()
     }
 
     override fun shouldClose(): Boolean {
@@ -313,18 +329,6 @@ abstract class AbstractGlfwWindow(
         events.enqueue(MetricsEvent(metrics, events.nextSequence(), System.nanoTime(), handle))
     }
 
-    private fun keyAction(action: Int) = when (action) {
-        GLFW.GLFW_PRESS -> KeyAction.PRESS
-        GLFW.GLFW_REPEAT -> KeyAction.REPEAT
-        else -> KeyAction.RELEASE
-    }
-
-    private fun modifiers(mods: Int) = KeyModifiers(
-        mods and GLFW.GLFW_MOD_SHIFT != 0, mods and GLFW.GLFW_MOD_CONTROL != 0, mods and GLFW.GLFW_MOD_ALT != 0, mods and GLFW.GLFW_MOD_SUPER != 0
-    )
-
-    private fun symbol(key: Int) = KEY_SYMBOLS[key] ?: KeySymbol.UNKNOWN
-
     companion object {
 
         private val KEY_SYMBOLS = mapOf(
@@ -348,6 +352,18 @@ abstract class AbstractGlfwWindow(
             GLFW.GLFW_KEY_Y to KeySymbol.Y,
             GLFW.GLFW_KEY_Z to KeySymbol.Z,
         )
+
+        private fun keyAction(action: Int) = when (action) {
+            GLFW.GLFW_PRESS -> KeyAction.PRESS
+            GLFW.GLFW_REPEAT -> KeyAction.REPEAT
+            else -> KeyAction.RELEASE
+        }
+
+        private fun modifiers(mods: Int) = KeyModifiers(
+            mods and GLFW.GLFW_MOD_SHIFT != 0, mods and GLFW.GLFW_MOD_CONTROL != 0, mods and GLFW.GLFW_MOD_ALT != 0, mods and GLFW.GLFW_MOD_SUPER != 0
+        )
+
+        private fun symbol(key: Int) = KEY_SYMBOLS[key] ?: KeySymbol.UNKNOWN
 
         @JvmStatic
         private fun bootCrash(code: Int, text: Long) {

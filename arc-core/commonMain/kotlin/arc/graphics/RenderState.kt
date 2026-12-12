@@ -9,6 +9,12 @@ package arc.graphics
  * @property renderTargets Supports owned offscreen color attachments.
  * @property stencilMasks Supports exact clipping through stencil operations.
  * @property maxTextureDimension Maximum texture side in pixels, or null when unknown.
+ * @property nonSolidFill Supports line and point polygon modes.
+ * @property logicOperations Supports color logic operations.
+ * @property maxTextureUnits Number of individually addressable texture units.
+ * @property sampleCoverage Supports toggling sample coverage.
+ * @property sampleMask Supports toggling sample masks.
+ * @property maxClipDistances Number of independently enabled shader clip distances.
  */
 data class RenderCapabilities(
     val scopedPass: Boolean = false,
@@ -17,6 +23,12 @@ data class RenderCapabilities(
     val renderTargets: Boolean = false,
     val stencilMasks: Boolean = false,
     val maxTextureDimension: Int? = null,
+    val nonSolidFill: Boolean = false,
+    val logicOperations: Boolean = false,
+    val maxTextureUnits: Int = 1,
+    val sampleCoverage: Boolean = false,
+    val sampleMask: Boolean = false,
+    val maxClipDistances: Int = 0,
 )
 
 /**
@@ -28,6 +40,11 @@ data class RenderCapabilities(
  * @property height Nonnegative vertical extent.
  */
 data class PixelRect(val x: Int, val y: Int, val width: Int, val height: Int) {
+
+    /**
+     * True when the rectangle covers no pixels.
+     */
+    val isEmpty: Boolean get() = width == 0 || height == 0
 
     init {
         require(width >= 0 && height >= 0) { "Pixel rectangle dimensions must be nonnegative" }

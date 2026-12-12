@@ -1,22 +1,22 @@
-package arc.gles.shader
+package arc.shader
 
-import arc.gles.graphics.GlesRenderContext
 import arc.graphics.DrawBuffer
 import arc.graphics.DrawerMode
+import arc.graphics.RenderContext
 import arc.graphics.TextureSampling
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
-import arc.shader.FrameBuffer
-import org.lwjgl.opengles.GLES20.GL_COLOR_BUFFER_BIT
-import org.lwjgl.opengles.GLES20.GL_DEPTH_BUFFER_BIT
-import org.lwjgl.opengles.GLES20.glClear
 
 /**
  * Legacy facade backed by the scoped target contract. render composites without clearing the destination.
  */
-internal class GlesFrameBuffer(width: Int, height: Int, override val isUseDepth: Boolean) : FrameBuffer {
+class SimpleFrameBuffer(
+    private val context: RenderContext,
+    width: Int,
+    height: Int,
+    override val isUseDepth: Boolean
+) : FrameBuffer {
 
-    private val context = GlesRenderContext
     private val target = context.createRenderTarget(width, height, isUseDepth)
     private val sampler = lazy { context.createSampler(TextureSampling.LINEAR) }
     private val geometry = lazy {
@@ -83,7 +83,7 @@ internal class GlesFrameBuffer(width: Int, height: Int, override val isUseDepth:
 
     override fun clear() {
         checkOpen()
-        glClear(GL_COLOR_BUFFER_BIT or if (isUseDepth) GL_DEPTH_BUFFER_BIT else 0)
+        context.clear(depth = isUseDepth)
     }
 
     override fun cleanup() {
@@ -99,8 +99,10 @@ internal class GlesFrameBuffer(width: Int, height: Int, override val isUseDepth:
         check(context.resourceGeneration == target.resourceGeneration) { "Framebuffer belongs to a stale or missing context" }
     }
 
-    object Factory : FrameBuffer.Factory {
+    class Factory(private val context: () -> RenderContext) : FrameBuffer.Factory {
 
-        override fun create(width: Int, height: Int, useDepth: Boolean): FrameBuffer = GlesFrameBuffer(width, height, useDepth)
+        override fun create(width: Int, height: Int, useDepth: Boolean): FrameBuffer {
+            return SimpleFrameBuffer(context(), width, height, useDepth)
+        }
     }
 }

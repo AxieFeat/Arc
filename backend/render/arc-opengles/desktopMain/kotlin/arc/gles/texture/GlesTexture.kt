@@ -1,29 +1,33 @@
 package arc.gles.texture
 
 import arc.gles.graphics.GlesContextResource
+import arc.gles.graphics.GlesRenderContext
 import arc.texture.Texture
-import org.lwjgl.opengles.GLES20.GL_TEXTURE0
-import org.lwjgl.opengles.GLES20.GL_TEXTURE_2D
-import org.lwjgl.opengles.GLES20.glActiveTexture
-import org.lwjgl.opengles.GLES20.glBindTexture
 import org.lwjgl.opengles.GLES20.glDeleteTextures
 import org.lwjgl.opengles.GLES20.glGenTextures
 
-internal open class GlesTexture : GlesContextResource(), Texture {
+internal interface GlesTextureBinding : Texture {
 
-    final override var id: Int = glGenTextures()
-        private set
+    fun checkedId(): Int
 
     override fun bind() {
-        requireCurrentContext()
-        check(id != 0) { "Texture is closed" }
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, id)
+        GlesRenderContext.bindTexture(this, 0)
     }
 
     override fun unbind() {
+        GlesRenderContext.bindTexture(null, 0)
+    }
+}
+
+internal open class GlesTexture : GlesContextResource(), GlesTextureBinding {
+
+    var id: Int = glGenTextures()
+        private set
+
+    override fun checkedId(): Int {
         requireCurrentContext()
-        glBindTexture(GL_TEXTURE_2D, 0)
+        check(id != 0) { "Texture is closed" }
+        return id
     }
 
     override fun cleanup() {

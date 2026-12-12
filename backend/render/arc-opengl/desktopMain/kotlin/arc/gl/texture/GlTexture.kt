@@ -1,29 +1,33 @@
 package arc.gl.texture
 
 import arc.gl.graphics.GlContextResource
+import arc.gl.graphics.GlRenderContext
 import arc.texture.Texture
-import org.lwjgl.opengl.GL11.GL_TEXTURE_2D
-import org.lwjgl.opengl.GL11.glBindTexture
 import org.lwjgl.opengl.GL11.glDeleteTextures
 import org.lwjgl.opengl.GL11.glGenTextures
-import org.lwjgl.opengl.GL13.GL_TEXTURE0
-import org.lwjgl.opengl.GL13.glActiveTexture
 
-internal open class GlTexture : GlContextResource(), Texture {
+internal interface GlTextureBinding : Texture {
 
-    final override var id: Int = glGenTextures()
-        private set
+    fun checkedId(): Int
 
     override fun bind() {
-        requireCurrentContext()
-        check(id != 0) { "Texture is closed" }
-        glActiveTexture(GL_TEXTURE0)
-        glBindTexture(GL_TEXTURE_2D, id)
+        GlRenderContext.bindTexture(this, 0)
     }
 
     override fun unbind() {
+        GlRenderContext.bindTexture(null, 0)
+    }
+}
+
+internal open class GlTexture : GlContextResource(), GlTextureBinding {
+
+    var id: Int = glGenTextures()
+        private set
+
+    override fun checkedId(): Int {
         requireCurrentContext()
-        glBindTexture(GL_TEXTURE_2D, 0)
+        check(id != 0) { "Texture is closed" }
+        return id
     }
 
     override fun cleanup() {

@@ -36,7 +36,7 @@ object FaultyTerminalScreen : Screen("faulty-terminal") {
             in vec2 vUv;
 
             uniform float iTime;
-            uniform vec3  iResolution;
+            uniform vec2  iResolution;
             uniform float uScale;
 
             uniform vec2  uGridMul;

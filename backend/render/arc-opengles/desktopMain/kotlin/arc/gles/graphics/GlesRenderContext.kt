@@ -1,22 +1,22 @@
 package arc.gles.graphics
 
 import arc.gles.GlesApplication
+import arc.gles.texture.GlesTextureBinding
+import arc.graphics.AbstractDrawer
+import arc.graphics.AbstractImmediateRenderContext
 import arc.graphics.BlendState
-import arc.graphics.ColorWriteMask
 import arc.graphics.CullMode
 import arc.graphics.DepthState
 import arc.graphics.Drawer
-import arc.graphics.EmptyShaderInstance
 import arc.graphics.PixelRect
-import arc.graphics.PolygonMode
 import arc.graphics.RasterState
 import arc.graphics.RenderCapabilities
-import arc.graphics.RenderContext
 import arc.graphics.RenderTarget
 import arc.graphics.StencilState
 import arc.graphics.TextureSampler
 import arc.graphics.TextureSampling
-import arc.shader.ShaderInstance
+import arc.graphics.requireRaster
+import arc.graphics.vertex.VertexBuffer
 import arc.texture.EmptyTexture
 import arc.texture.Texture
 import org.lwjgl.opengles.GLES.getCapabilities
@@ -34,9 +34,10 @@ import org.lwjgl.opengles.GLES20.GL_SAMPLE_COVERAGE
 import org.lwjgl.opengles.GLES20.GL_SCISSOR_TEST
 import org.lwjgl.opengles.GLES20.GL_STENCIL_BUFFER_BIT
 import org.lwjgl.opengles.GLES20.GL_STENCIL_TEST
+import org.lwjgl.opengles.GLES20.GL_TEXTURE0
 import org.lwjgl.opengles.GLES20.GL_TEXTURE_2D
-import org.lwjgl.opengles.GLES20.glBlendEquation
-import org.lwjgl.opengles.GLES20.glBlendFunc
+import org.lwjgl.opengles.GLES20.glActiveTexture
+import org.lwjgl.opengles.GLES20.glBindTexture
 import org.lwjgl.opengles.GLES20.glBlendFuncSeparate
 import org.lwjgl.opengles.GLES20.glClear
 import org.lwjgl.opengles.GLES20.glClearColor
@@ -62,90 +63,30 @@ import org.lwjgl.opengles.GLES30.glBindSampler
 import org.lwjgl.opengles.GLES30.glBlendEquationSeparate
 import org.lwjgl.opengles.GLES31.GL_SAMPLE_MASK
 
-internal object GlesRenderContext : RenderContext {
+internal object GlesRenderContext : AbstractImmediateRenderContext() {
 
     override val resourceGeneration get() = GlesContextIdentity.current()
 
-    private var capabilityGeneration = 0L
-    private var maximumTextureDimension: Int? = null
-    override val capabilities: RenderCapabilities
-        get() {
-            val generation = resourceGeneration
-            if (generation != capabilityGeneration) {
-                capabilityGeneration = generation
-                maximumTextureDimension = if (generation == 0L) null else glGetInteger(GL_MAX_TEXTURE_SIZE)
-            }
-            return RenderCapabilities(
-                scopedPass = true, scissor = true, typedState = true, renderTargets = true, stencilMasks = true,
-                maxTextureDimension = maximumTextureDimension,
-            )
-        }
-    private val passes = ArrayDeque<AutoCloseable>()
-    private var textureUnitGeneration = 0L
-    private var textureUnitCount = 0
-    private val textureUnitLimit: Int
-        get() {
-            val generation = resourceGeneration
-            check(generation != 0L) { "A graphics context must be current" }
-            if (generation != textureUnitGeneration) {
-                textureUnitCount = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS)
-                textureUnitGeneration = generation
-            }
-            return textureUnitCount
-        }
+    override val drawer: Drawer = object : AbstractDrawer(this) {
 
-    private var bindingsGeneration = 0L
-    private var currentShader: ShaderInstance = EmptyShaderInstance
-    private var currentTexture: Texture = EmptyTexture
-
-    override var shader: ShaderInstance
-        get() {
-            synchronizeBindings()
-            return currentShader
+        override fun drawVertices(buffer: VertexBuffer) {
+            GlesVertexUploader.draw(buffer)
         }
-        set(value) {
-            synchronizeBindings()
-            currentShader = value
-        }
-    override var texture: Texture
-        get() {
-            synchronizeBindings()
-            return currentTexture
-        }
-        set(value) {
-            synchronizeBindings()
-            currentTexture = value
-        }
-
-    override val drawer: Drawer = GlesDrawer
-
-    override fun beginScopedPass(textureUnits: Set<Int>?): AutoCloseable {
-        val owner = Thread.currentThread()
-        val generation = resourceGeneration
-        check(generation != 0L) { "A graphics context must be current before opening a render pass" }
-        val savedShader = shader
-        val savedTexture = texture
-        val state = GlesRenderStateSnapshot(textureUnits)
-        var closed = false
-        val pass = object : AutoCloseable {
-            override fun close() {
-                if (closed) return
-                check(Thread.currentThread() === owner) { "A render pass must close on its creating thread" }
-                check(passes.lastOrNull() === this) { "Render passes must close in reverse creation order" }
-                try {
-                    check(resourceGeneration == generation) { "The graphics context changed inside an open render pass; its snapshot was discarded" }
-                    state.restore()
-                    shader = savedShader
-                    texture = savedTexture
-                } finally {
-                    passes.removeLast()
-                    closed = true
-                }
-            }
-        }
-        passes.addLast(pass)
-        return pass
     }
+
+    override fun queryCapabilities() = RenderCapabilities(
+        scopedPass = true,
+        scissor = true,
+        typedState = true,
+        renderTargets = true,
+        stencilMasks = true,
+        maxTextureDimension = glGetInteger(GL_MAX_TEXTURE_SIZE),
+        maxTextureUnits = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS),
+        sampleCoverage = true,
+        sampleMask = getCapabilities().GLES31,
+    )
+
+    override fun captureState(textureUnits: Set<Int>?): AutoCloseable = GlesRenderStateSnapshot(textureUnits)
 
     override fun setScissor(rectangle: PixelRect?) {
         glesToggle(GL_SCISSOR_TEST, rectangle != null)
@@ -153,15 +94,13 @@ internal object GlesRenderContext : RenderContext {
     }
 
     override fun setRaster(state: RasterState) {
-        require(state.polygonMode == PolygonMode.FILL && !state.logicOperation && state.clipDistances.isEmpty()) {
-            "GLES raster state supports filled polygons without color logic operations or user clip distances"
-        }
-        val supportsMask = getCapabilities().GLES31
-        require(!state.sampleMask || supportsMask) { "Sample masks require GLES 3.1" }
+        val supported = capabilities
+        supported.requireRaster(state)
+
         glesToggle(GL_RASTERIZER_DISCARD, state.discard)
         glesToggle(GL_SAMPLE_ALPHA_TO_COVERAGE, state.alphaToCoverage)
         glesToggle(GL_SAMPLE_COVERAGE, state.sampleCoverage)
-        if (supportsMask) glesToggle(GL_SAMPLE_MASK, state.sampleMask)
+        if (supported.sampleMask) glesToggle(GL_SAMPLE_MASK, state.sampleMask)
     }
 
     override fun setBlend(state: BlendState) {
@@ -191,8 +130,6 @@ internal object GlesRenderContext : RenderContext {
         )
     }
 
-    override fun setColorWrite(mask: ColorWriteMask) = colorMask(mask.red, mask.green, mask.blue, mask.alpha)
-
     override fun setStencil(state: StencilState) {
         glesToggle(GL_STENCIL_TEST, state.enabled)
         glStencilFunc(state.comparison.glesValue(), state.reference, state.compareMask)
@@ -209,7 +146,7 @@ internal object GlesRenderContext : RenderContext {
 
     override fun bindSampler(sampler: TextureSampler?, unit: Int) {
         require(sampler == null || sampler is GlesTextureSampler) { "Sampler belongs to a different backend" }
-        require(unit in 0 until textureUnitLimit) { "Invalid texture unit $unit" }
+        require(unit in 0 until capabilities.maxTextureUnits) { "Invalid texture unit $unit" }
         glBindSampler(unit, sampler?.checkedId() ?: 0)
     }
 
@@ -219,47 +156,25 @@ internal object GlesRenderContext : RenderContext {
         else target.bind()
     }
 
-    override fun clearTarget(red: Float, green: Float, blue: Float, alpha: Float, depth: Boolean, stencil: Boolean) {
-        clearColor(red, green, blue, alpha)
-        if (depth) glClearDepthf(1f)
-        if (stencil) glClearStencil(0)
-        glClear(
-            GL_COLOR_BUFFER_BIT or (if (depth) GL_DEPTH_BUFFER_BIT else 0) or
-                    (if (stencil) GL_STENCIL_BUFFER_BIT else 0)
-        )
-    }
+    override fun bindTexture(texture: Texture?, unit: Int) {
+        require(unit in 0 until capabilities.maxTextureUnits) { "Invalid texture unit $unit" }
+        require(texture == null || texture is GlesTextureBinding) { "Texture belongs to a different backend" }
+        val id = texture?.checkedId() ?: 0
 
-    private fun synchronizeBindings() {
-        val generation = resourceGeneration
-        if (generation != bindingsGeneration) {
-            bindingsGeneration = generation
-            currentShader = EmptyShaderInstance
-            currentTexture = EmptyTexture
-        }
-    }
-
-    override fun bindShader(shader: ShaderInstance) {
-        this.shader = shader
-        shader.bind()
-    }
-
-    override fun bindTexture(texture: Texture) {
-        texture.bind()
-        this.texture = texture
+        glActiveTexture(GL_TEXTURE0 + unit)
+        glBindTexture(GL_TEXTURE_2D, id)
+        if (unit == 0) this.texture = texture ?: EmptyTexture else glActiveTexture(GL_TEXTURE0)
     }
 
     override fun beginFrame() {
         GlesApplication.window.pollEvents()
 
-        clear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+        clear(depth = true)
         resetViewport()
     }
 
     override fun endFrame() {
-        shader.unbind()
-        shader = EmptyShaderInstance
-        texture.unbind()
-        texture = EmptyTexture
+        resetBindings()
         GlesApplication.window.swapBuffers()
     }
 
@@ -307,27 +222,13 @@ internal object GlesRenderContext : RenderContext {
         glClearColor(red, green, blue, alpha)
     }
 
-    override fun clear(mask: Int) {
+    override fun clear(color: Boolean, depth: Boolean, stencil: Boolean) {
+        if (depth) glClearDepthf(1f)
+        if (stencil) glClearStencil(0)
+
+        var mask = if (color) GL_COLOR_BUFFER_BIT else 0
+        if (depth) mask = mask or GL_DEPTH_BUFFER_BIT
+        if (stencil) mask = mask or GL_STENCIL_BUFFER_BIT
         glClear(mask)
-    }
-
-    override fun enableTexture2D() {
-        glEnable(GL_TEXTURE_2D)
-    }
-
-    override fun disableTexture2D() {
-        glDisable(GL_TEXTURE_2D)
-    }
-
-    override fun blendEquation(mode: Int) {
-        glBlendEquation(mode)
-    }
-
-    override fun blendFuncSeparate(sourceFactor: Int, destFactor: Int, sourceFactorAlpha: Int, destFactorAlpha: Int) {
-        glBlendFuncSeparate(sourceFactor, destFactor, sourceFactorAlpha, destFactorAlpha)
-    }
-
-    override fun blendFunc(sourceFactor: Int, destFactor: Int) {
-        glBlendFunc(sourceFactor, destFactor)
     }
 }

@@ -1,13 +1,24 @@
 package arc.gles.texture
 
+import arc.texture.NativeTextureLoader
 import arc.texture.TextureAtlas
 
-internal class GlesTextureAtlas : GlesTexture(), TextureAtlas {
+internal class GlesTextureAtlas(
+    override val width: Int,
+    override val height: Int
+) : GlesTexture(), TextureAtlas {
 
-    override var width: Int = -1
-    override var height: Int = -1
+    companion object {
 
-    override fun uv(x: Int, y: Int): Pair<Float, Float> {
-        return x / width.toFloat() to y / height.toFloat()
+        val factory = NativeTextureLoader.Factory { width, height, pixels ->
+            val texture = GlesTextureAtlas(width, height)
+            try {
+                TextureUtil.loadRGB(texture.id, width, height, pixels)
+                texture
+            } catch (failure: Throwable) {
+                texture.cleanup()
+                throw failure
+            }
+        }
     }
 }

@@ -14,14 +14,6 @@ class CubeEntity(
     vertexFormat: VertexFormat,
 ) {
 
-    private val texCoords = listOf(
-        Pair(1, 1),
-        Pair(1, 1),
-        Pair(1, 1),
-        Pair(1, 1),
-        Pair(2, 1),
-        Pair(1, 2)
-    )
     private val positions = floatArrayOf(
         -0.5f, -0.5f, 0.5f, 0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0.5f, -0.5f, 0.5f, 0.5f,
         -0.5f, -0.5f, -0.5f, 0.5f, -0.5f, -0.5f, 0.5f, 0.5f, -0.5f, -0.5f, 0.5f, -0.5f
@@ -37,40 +29,40 @@ class CubeEntity(
 
     private var cubeMatrix = Matrix4()
 
-    private val buffer = application.renderContext.drawer.begin(DrawerMode.TRIANGLES, vertexFormat, 200).also {
-        val vertexMatrix = cubeMatrix
+    private val vertexBuffer = application.renderContext.drawer.begin(DrawerMode.TRIANGLES, vertexFormat, 200).use { buffer ->
         for (i in indices.indices step 6) {
-            val (row, col) = texCoords[i / 6]
+            val face = i / 6
+            val order = uvPattern[if (face < 4) 0 else 1]
 
-            // TODO fix for new atlas.
-//            val uv = floatArrayOf(
-//                atlas.u(row - 1, col - 1), atlas.v(row - 1, col - 1),
-//                atlas.u(row - 1, col), atlas.v(row - 1, col - 1),
-//                atlas.u(row - 1, col), atlas.v(row, col - 1),
-//                atlas.u(row - 1, col - 1), atlas.v(row, col - 1)
-//            )
-            val order = uvPattern[if (i / 6 < 4) 0 else 1]
+            // The grass atlas contains sides and dirt on the first row, grass on the second.
+            val left = if (face == 5) 0.5f else 0f
+            val top = if (face == 4) 0.5f else 0f
+            val insetU = 0.5f / atlas.width
+            val insetV = 0.5f / atlas.height
+            val u0 = left + insetU
+            val v0 = top + insetV
+            val u1 = left + 0.5f - insetU
+            val v1 = top + 0.5f - insetV
+            val uv = floatArrayOf(u0, v0, u1, v0, u1, v1, u0, v1)
 
             repeat(6) { j ->
-                it.addVertex(
-                    vertexMatrix,
+                buffer.addVertex(
                     positions[indices[i + j] * 3],
                     positions[indices[i + j] * 3 + 1],
                     positions[indices[i + j] * 3 + 2]
-                )
-//                    .setTexture(uv[order[j] * 2], uv[order[j] * 2 + 1]) // TODO
+                ).setTexture(uv[order[j] * 2], uv[order[j] * 2 + 1])
             }
         }
-    }
 
-    private var vertexBuffer = buffer.build()
+        buffer.build()
+    }
 
     fun render(shader: ShaderInstance) {
         shader.bind()
         atlas.bind()
 
         application.renderContext.enableDepthTest()
-        application.renderContext.drawer.draw(vertexBuffer)
+        application.renderContext.drawer.draw(cubeMatrix, vertexBuffer)
         application.renderContext.disableDepthTest()
 
         atlas.unbind()

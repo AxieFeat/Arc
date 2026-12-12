@@ -10,7 +10,7 @@ dependencies {
     implementation(projects.arcVulkan)
 
     implementation(projects.arcExtensions.arcProfiler.arcProfilerSimple)
-    implementation(projects.arcExtensions.arcDisplay.arcDisplayOpengl)
+    implementation(projects.arcExtensions.arcDisplay.arcDisplayCommon)
     implementation(projects.arcExtensions.arcAudio.arcAudioOpenal)
     implementation(projects.arcExtensions.arcModel.arcModelSimple)
     implementation(projects.arcExtensions.arcFont.arcFontSimple)
@@ -25,4 +25,16 @@ dependencies {
 
     implementation("de.articdive:jnoise-pipeline:4.1.0")
     implementation(libs.fastutil)
+}
+
+tasks.register<JavaExec>("runDemo") {
+    group = "application"
+    description = "Run Arc with the selected rendering backend"
+
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("arc.demo.MainKt")
+
+    systemProperty("arc.application", providers.gradleProperty("arc.application").getOrElse("opengl"))
+    systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
+    providers.gradleProperty("arc.demo.frames").orNull?.let { systemProperty("arc.demo.frames", it) }
 }

@@ -2,12 +2,9 @@ package arc.demo
 
 import arc.Application
 import arc.audio.SoundEngine
-import arc.demo.screen.FaultyTerminalScreen
-import arc.demo.screen.FractalScreen
 import arc.demo.screen.Screen
 import arc.demo.screen.TerrainScreen
 import arc.demo.shader.ShaderContainer
-import arc.graphics.vertex.VertexFormat
 import arc.input.GlfwInputEngine
 import arc.window.WindowHandler
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -23,45 +20,50 @@ object VoxelGame : WindowHandler {
 
     fun start() {
         application.init()
-        soundEngine.start()
+        try {
+            val frames = System.getProperty("arc.demo.frames")?.toInt()
+            if (frames != null) {
+                require(frames > 0) { "Frame count must be positive" }
+                application.window.isHidden = true
+            }
 
-        GlfwInputEngine.hook(application.window)
+            soundEngine.start()
+            try {
+                GlfwInputEngine.hook(application.window)
+                loadShaders()
 
-        loadShaders()
+                // Set window handler to this instance.
+                application.window.handler = this
 
-        // Set window handler to this instance.
-        application.window.handler = this
+                screen = TerrainScreen
 
-        // Demo with julia fractal.
-        screen = TerrainScreen
-
-        // Demo with minecraft-like game.
-//        setScreen(FaultyTerminalScreen)
-
-//        val asset = classpath("arc/sound/pigstep.ogg").asFileAsset()
-//        val sound = SoundLoader.of(SoundFormat.OGG).load(asset)
+//                val asset = classpath("arc/sound/pigstep.ogg").asFileAsset()
+//                val sound = SoundLoader.of(SoundFormat.OGG).load(asset)
 //
-//        sound.play(volume = 0.3f, loop = true)
+//                sound.play(volume = 0.3f, loop = true)
 
-        loop()
-
-        // Close application after exit from loop.
-        soundEngine.stop()
-        application.close()
+                loop(frames)
+            } finally {
+                soundEngine.stop()
+            }
+        } finally {
+            application.close()
+        }
 
         exitProcess(0)
     }
 
-    // Infinity game loop.
-    private fun loop() {
+    private fun loop(frames: Int?) {
         val renderSystem = application.renderContext
 
-        while (!application.window.shouldClose()) {
+        var remaining = frames
+        while (!application.window.shouldClose() && remaining != 0) {
             renderSystem.beginFrame()
 
             screen?.render() // Render our scene.
 
             renderSystem.endFrame()
+            if (remaining != null) remaining--
         }
     }
 
@@ -69,8 +71,7 @@ object VoxelGame : WindowHandler {
         logger.info { "Loading shaders..." }
 
         val start = System.currentTimeMillis()
-        ShaderContainer
-        VertexFormat
+        ShaderContainer.positionTexColor
 
         logger.info { "Shaders loaded in ${System.currentTimeMillis() - start} ms" }
     }

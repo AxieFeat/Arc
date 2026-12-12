@@ -27,7 +27,7 @@ Arc Engine - это гибкий 3D/2D игровой движок, разраб
 - **arc-extra**: Дополнительные утилиты для использования движка
 - **arc-opengl**: Реализация движка на основе OpenGL
 - **arc-opengles**: Реализация движка на основе OpenGLES. Фактически, создано для Google ANGLE.
-- **arc-vulkan**: Реализация движка на основе Vulkan
+- **[arc-vulkan](backend/render/arc-vulkan/README.md)**: Реализация движка на основе Vulkan
 - **arc-extensions**: Различные расширения движка
   - **arc-audio**: Звуковой движок с реализацией на OpenAL
   - **arc-display**: Виртуальные экраны
@@ -113,15 +113,15 @@ dependencies {
 
 fun main() {
     // Инициализация реализаций
-    ArcFactoryProvider.install()
-    ArcFactoryProvider.bootstrap()
+    ArcObjectProvider.install()
+    ArcObjectProvider.bootstrap()
 
-    // Предзагрузка OpenGL
+    // Выберите один бэкенд. Для Vulkan используйте Vulkan.preload().
     OpenGL.preload()
 
-    // Найти приложение в текущем контексте (реализация OpenGL)
+    // Найти приложение в текущем контексте
     val application: Application = Application.find()
-    application.init(Configuration.create())
+    application.init()
 
     // Получить шейдер и скомпилировать его
     val shader: ShaderInstance = getShaderInstance()
@@ -143,6 +143,10 @@ fun main() {
         // Завершить кадр
         renderContext.endFrame()
     }
+
+    buffer.cleanup()
+    shader.cleanup()
+    application.close()
 }
 
 private fun getShaderInstance(): ShaderInstance {
@@ -181,7 +185,7 @@ private fun getShaderInstance(): ShaderInstance {
 }
 
 private fun createBuffer(application: Application): VertexBuffer {
-    val buffer: DrawBuffer = application.renderSystem.drawer.begin(
+    val buffer: DrawBuffer = application.renderContext.drawer.begin(
         DrawerMode.TRIANGLES,
         VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
@@ -193,7 +197,7 @@ private fun createBuffer(application: Application): VertexBuffer {
     buffer.addVertex(-0.5f, -0.5f, 0f).setColor(Color.RED)
     buffer.addVertex(0.5f, -0.5f, 0f).setColor(Color.GREEN)
 
-    return buffer.build()
+    return buffer.use { it.build() }
 }
 ```
 

@@ -24,7 +24,7 @@ interface RenderContext {
     val shader: ShaderInstance
 
     /**
-     * Texture in the current context.
+     * Texture bound to unit zero in the current context.
      */
     val texture: Texture
 
@@ -34,11 +34,10 @@ interface RenderContext {
     val drawer: Drawer
 
     /**
-     * Saves the current native graphics state without clearing or presenting. Close in LIFO order on the same thread.
-     * Restores target, viewport/scissor, pipeline, textures/samplers, vertex/buffer bindings and raster state even
-     * after drawing throws. Raw graphics work belongs inside this scope; native state is sampled once at entry.
-     * Null [textureUnits] captures all units. Supplying a set reduces driver queries and declares every texture
-     * unit the pass may modify; the previously active unit is also preserved. Arc texture binding uses unit zero.
+     * Saves the current rendering state without clearing or presenting. Close in LIFO order on the same thread.
+     * Restores target, viewport, scissor, pipeline, texture and buffer bindings even after drawing throws.
+     * Null [textureUnits] captures all units. Otherwise pass every unit that may be modified in this scope.
+     * A texture bound without an explicit unit uses unit zero.
      */
     fun beginScopedPass(textureUnits: Set<Int>? = null): AutoCloseable = unsupportedRenderOperation("Scoped render passes")
 
@@ -106,8 +105,10 @@ interface RenderContext {
     /**
      * Explicitly clears the bound target, respecting scissor/write masks. Requested depth/stencil values are 1/0.
      */
-    fun clearTarget(red: Float, green: Float, blue: Float, alpha: Float, depth: Boolean = false, stencil: Boolean = false): Unit =
-        unsupportedRenderOperation("Typed target clear")
+    fun clearTarget(red: Float, green: Float, blue: Float, alpha: Float, depth: Boolean = false, stencil: Boolean = false) {
+        clearColor(red, green, blue, alpha)
+        clear(true, depth, stencil)
+    }
 
     /**
      * Bind specific shader in current context.
@@ -122,6 +123,14 @@ interface RenderContext {
      * @param texture Texture to bind.
      */
     fun bindTexture(texture: Texture)
+
+    /**
+     * Binds a texture to the specified sampler unit. Null removes the binding.
+     */
+    fun bindTexture(texture: Texture?, unit: Int) {
+        if (unit != 0) unsupportedRenderOperation("Additional texture units")
+        if (texture == null) this.texture.unbind() else bindTexture(texture)
+    }
 
     /**
      * Initializes a new rendering frame by preparing the rendering system.
@@ -206,45 +215,10 @@ interface RenderContext {
     fun clearColor(red: Float, green: Float, blue: Float, alpha: Float)
 
     /**
-     * Clears the specified buffers in the rendering context.
-     *
-     * @param mask A bitfield indicating which buffers to clear. For example, it can include color, depth, or stencil buffers.
+     * Clears the selected attachments using the current clear color, depth 1 and stencil 0.
+     * Scissor and write masks apply to all requested attachments.
      */
-    fun clear(mask: Int)
-
-    /**
-     * Enables 2D texture rendering in the rendering system.
-     */
-    fun enableTexture2D()
-
-    /**
-     * Disables 2D texture rendering in the rendering system.
-     */
-    fun disableTexture2D()
-
-    /**
-     * Configures the blending equation to determine how source and destination colors
-     * are combined during a blending operation.
-     */
-    fun blendEquation(mode: Int)
-
-    /**
-     * Configures separate blending factors for color and alpha components during blending operations.
-     *
-     * @param sourceFactor The source factor for the color components.
-     * @param destFactor The destination factor for the color components.
-     * @param sourceFactorAlpha The source factor for the alpha components.
-     * @param destFactorAlpha The destination factor for the alpha components.
-     */
-    fun blendFuncSeparate(sourceFactor: Int, destFactor: Int, sourceFactorAlpha: Int, destFactorAlpha: Int)
-
-    /**
-     * Configures the blending factors for source and destination colors during a blending operation.
-     *
-     * @param sourceFactor The source factor determines how the source color is scaled in the blending equation.
-     * @param destFactor The destination factor determines how the destination color is scaled in the blending equation.
-     */
-    fun blendFunc(sourceFactor: Int, destFactor: Int)
+    fun clear(color: Boolean = true, depth: Boolean = false, stencil: Boolean = false)
 }
 
 private fun unsupportedRenderOperation(operation: String): Nothing =
