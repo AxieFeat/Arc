@@ -4,6 +4,12 @@ plugins {
     id("arc.ksp")
 }
 
+arc {
+    targets {
+        desktop()
+    }
+}
+
 kotlin {
     sourceSets {
         commonMain.dependencies {

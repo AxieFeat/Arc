@@ -1,5 +1,5 @@
 plugins {
-    id("arc.base")
+    id("arc.kotlin")
 }
 
 dependencies {

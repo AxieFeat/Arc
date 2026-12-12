@@ -12,7 +12,7 @@ dependencies {
 
 kotlin {
     jvmToolchain(
-        rootProject.findProperty("javaVersion").toString().toIntOrNull()
-            ?: throw IllegalStateException("Java version not specified")
+        rootProject.findProperty("jvmVersion").toString().toIntOrNull()
+            ?: throw IllegalStateException("JVM version not specified")
     )
 }

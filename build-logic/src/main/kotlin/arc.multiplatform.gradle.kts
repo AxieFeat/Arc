@@ -1,49 +1,24 @@
-import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import arc.gradle.extensions.ArcExtension
+import arc.gradle.extensions.ArcTargetsExtension
+import org.gradle.kotlin.dsl.create
+import org.gradle.kotlin.dsl.getByType
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
 plugins {
+    id("arc.base")
     kotlin("multiplatform")
 }
 
-val hasCommonSources = hasKotlinSources("commonMain")
-val hasSharedIosSources = hasCommonSources ||
-    listOf("nativeMain", "appleMain", "iosMain").any { hasKotlinSources(it) }
+val arc = extensions.getByType<ArcExtension>()
+val kotlin = extensions.getByType<KotlinMultiplatformExtension>()
 
-if (hasCommonSources || hasKotlinSources("androidMain")) {
-    pluginManager.apply("com.android.kotlin.multiplatform.library")
-}
+arc.extensions.create<ArcTargetsExtension>(
+    "targets",
+    kotlin
+)
 
 kotlin {
-    jvmToolchain(
-        rootProject.findProperty("javaVersion").toString().toIntOrNull()
-            ?: throw IllegalStateException("Java version not specified")
-    )
-
-    if (hasCommonSources || hasKotlinSources("desktopMain")) {
-        jvm("desktop")
-    }
-
-    targets.withType<KotlinMultiplatformAndroidLibraryTarget>().configureEach {
-        // Autogeneration namespace via gradle project path
-        // :arc-core -> arc.engine.arc_core
-        // :arc-extensions:arc-model:arc-model-core -> arc.engine.arc_extensions.arc_model.arc_model_core
-        // ...etc
-        namespace = "arc.engine." + project.path
-            .removePrefix(":")
-            .replace(':', '.')
-            .replace('-', '_')
-        compileSdk = 36
-        minSdk = 24
-    }
-
-    if (hasSharedIosSources || hasKotlinSources("iosArm64Main")) {
-        iosArm64()
-    }
-    if (hasSharedIosSources || hasKotlinSources("iosSimulatorArm64Main")) {
-        iosSimulatorArm64()
-    }
-    if (hasSharedIosSources || hasKotlinSources("iosX64Main")) {
-        iosX64()
-    }
+    jvmToolchain(arc.jvmVersion.get())
 
     sourceSets {
 
@@ -53,6 +28,3 @@ kotlin {
         }
     }
 }
-
-private fun Project.hasKotlinSources(sourceSetName: String): Boolean =
-    !fileTree("$sourceSetName/kotlin") { include("**/*.kt") }.isEmpty

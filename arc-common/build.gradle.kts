@@ -5,12 +5,18 @@ plugins {
     id("arc.ksp")
 }
 
+arc {
+    targets {
+        desktop()
+    }
+}
+
 kotlin {
     sourceSets {
         commonMain.dependencies {
             api(projects.arcCore)
         }
-        desktopMain.dependencies {
+        named("desktopMain") {
             implementation(libs.fastutil)
             implementation(libs.oshi)
             implementation(libs.jspecify)

@@ -1,20 +1,33 @@
-import org.gradle.api.Project
+import arc.gradle.extensions.ArcExtension
+import arc.gradle.extensions.ArcPublishingExtension
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.kotlin.dsl.create
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+
+val arc = extensions.getByType<ArcExtension>()
+val arcExtensions = arc.extensions
+
+val publishing = arcExtensions.create<ArcPublishingExtension>(
+    "publishing"
+)
+
+publishing.enabled.convention(true)
+publishing.snapshots.convention(true)
+publishing.releases.convention(true)
+
+// TODO Implement snapshots and releases configuration
 
 /**
  * Convention plugin for publishing library modules to GitHub Packages.
  *
  * The workflow provides PUBLISHING_VERSION and PUBLISHING_CHANNEL, along with credentials.
  * For local publishing, -PpublishingVersion, -Preposilite.channel, -Pgpr.user and -Pgpr.key can be used.
- *
- * It will be skipped, if `skipPublishing` property is set to "true".
  */
-if (!isPublishingSkipped()) {
+if (publishing.enabled.get()) {
     if (!pluginManager.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
         pluginManager.apply("arc.base")
     }
@@ -101,9 +114,6 @@ if (!isPublishingSkipped()) {
         }
     }
 }
-
-private fun Project.isPublishingSkipped(): Boolean =
-    findProperty("skipPublishing")?.toString()?.equals("true", ignoreCase = true) == true
 
 private fun shortGitCommitHash(workingDir: File): String? {
     return try {
