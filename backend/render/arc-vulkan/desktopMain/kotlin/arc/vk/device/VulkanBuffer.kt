@@ -5,6 +5,7 @@ import arc.vk.util.VkUtils.vkCheck
 import java.nio.ByteBuffer
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.system.MemoryUtil
+import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT
 import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT
 import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
 import org.lwjgl.util.vma.Vma.VMA_ALLOCATION_CREATE_MAPPED_BIT
@@ -28,11 +29,14 @@ import org.lwjgl.vulkan.VkBufferCreateInfo
 internal class VulkanBuffer(
     private val device: VulkanDevice,
     val size: Int,
-    usage: Int
+    usage: Int,
+    allowStaging: Boolean = false
 ) : Cleanable {
 
     val handle: Long
-    val mapped: ByteBuffer
+    private val mapping: ByteBuffer?
+    val mapped get() = checkNotNull(mapping)
+    val hostVisible get() = mapping != null
     private val allocation: Long
 
     init {
@@ -48,9 +52,10 @@ internal class VulkanBuffer(
             val read = usage == VK_BUFFER_USAGE_TRANSFER_DST_BIT
             val access = if (read) VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT else VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT
             val host = read || usage == VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+            val transfer = if (allowStaging) VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT else 0
             val memory = VmaAllocationCreateInfo.calloc(stack)
                 .usage(if (host) VMA_MEMORY_USAGE_AUTO_PREFER_HOST else VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE)
-                .flags(VMA_ALLOCATION_CREATE_MAPPED_BIT or access)
+                .flags(VMA_ALLOCATION_CREATE_MAPPED_BIT or access or transfer)
 
             val buffer = stack.mallocLong(1)
             val block = stack.mallocPointer(1)
@@ -58,14 +63,14 @@ internal class VulkanBuffer(
             vkCheck(vmaCreateBuffer(device.allocator, info, memory, buffer, block, details), "Allocate $size byte buffer")
             handle = buffer[0]
             allocation = block[0]
-            mapped = MemoryUtil.memByteBuffer(details.pMappedData(), size)
+            mapping = MemoryUtil.memByteBufferSafe(details.pMappedData(), size)
         }
     }
 
-    fun write(data: ByteBuffer, bytes: Int = data.remaining()) {
-        require(bytes <= size && bytes <= data.remaining())
-        mapped.put(0, data, data.position(), bytes)
-        flush(bytes)
+    fun write(data: ByteBuffer, bytes: Int = data.remaining(), offset: Int = 0) {
+        require(offset >= 0 && bytes <= size - offset && bytes <= data.remaining())
+        mapped.put(offset, data, data.position(), bytes)
+        vmaFlushAllocation(device.allocator, allocation, offset.toLong(), bytes.toLong())
     }
 
     fun flush(bytes: Int) {

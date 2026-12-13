@@ -10,6 +10,8 @@ import arc.asset.SimpleRuntimeAsset
 import arc.graphics.Camera
 import arc.graphics.DrawBuffer
 import arc.graphics.KorlibsCamera
+import arc.graphics.vertex.InstanceBuffer
+import arc.graphics.vertex.PackedInstanceBuffer
 import arc.graphics.vertex.SimpleVertexFormat
 import arc.graphics.vertex.SimpleVertexFormatElement
 import arc.graphics.vertex.VertexFormat
@@ -78,6 +80,7 @@ object ArcObjectProvider : ObjectProvider {
 
         register<VertexFormat.Builder>({ SimpleVertexFormat.Builder() })
         register<VertexFormatElement.Factory>(SimpleVertexFormatElement.Factory)
+        register<InstanceBuffer.Factory>(PackedInstanceBuffer.Factory)
         register<DrawBuffer.Factory>(defaults.drawBuffer)
         register<ShaderSettings.Factory>(SimpleShaderSettings.Factory)
 

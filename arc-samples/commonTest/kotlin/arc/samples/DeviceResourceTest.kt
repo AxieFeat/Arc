@@ -1,9 +1,6 @@
 package arc.samples
 
 import arc.graphics.DeviceResource
-import arc.graphics.RenderContext
-import arc.shader.ShaderInstance
-import arc.texture.Texture
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -14,7 +11,7 @@ class DeviceResourceTest {
 
     @Test
     fun keepsOnlyCompatibleResources() {
-        val context = Context()
+        val context = TestRenderContext()
         var closed = 0
         val resource = DeviceResource { _, scope -> scope.own(AutoCloseable { closed++ }) }
         val first = resource.get(context)
@@ -28,7 +25,7 @@ class DeviceResourceTest {
         assertEquals(1, closed)
 
         // Different contexts can have the same numeric generation.
-        assertNotSame(next, resource.get(Context(context.resourceGeneration)))
+        assertNotSame(next, resource.get(TestRenderContext(context.resourceGeneration)))
         assertEquals(2, closed)
         resource.close()
         resource.close()
@@ -38,7 +35,7 @@ class DeviceResourceTest {
 
     @Test
     fun rollsBackFailedBuild() {
-        val context = Context()
+        val context = TestRenderContext()
         val released = mutableListOf<Int>()
         var attempt = 0
         val resource = DeviceResource { _, scope ->
@@ -58,7 +55,7 @@ class DeviceResourceTest {
 
     @Test
     fun retriesAfterRecursiveBuild() {
-        val context = Context()
+        val context = TestRenderContext()
         var closed = 0
         var recursive = true
         lateinit var resource: DeviceResource<Unit>
@@ -79,7 +76,7 @@ class DeviceResourceTest {
 
     @Test
     fun rejectsCloseDuringBuild() {
-        val context = Context()
+        val context = TestRenderContext()
         var closed = 0
         lateinit var resource: DeviceResource<Unit>
         resource = DeviceResource { _, scope ->
@@ -88,30 +85,5 @@ class DeviceResourceTest {
         }
         assertFailsWith<IllegalStateException> { resource.get(context) }
         assertEquals(1, closed)
-    }
-
-    private class Context(override var resourceGeneration: Long = 1L) : RenderContext {
-
-        override var surfaceGeneration = 1L
-        override val shader get() = error("Unexpected shader access")
-        override val texture get() = error("Unexpected texture access")
-        override val drawer get() = error("Unexpected drawer access")
-
-        override fun bindShader(shader: ShaderInstance) = Unit
-        override fun bindTexture(texture: Texture) = Unit
-        override fun beginFrame() = Unit
-        override fun endFrame() = Unit
-        override fun enableDepthTest() = Unit
-        override fun disableDepthTest() = Unit
-        override fun enableCull() = Unit
-        override fun disableCull() = Unit
-        override fun enableBlend() = Unit
-        override fun disableBlend() = Unit
-        override fun colorMask(red: Boolean, green: Boolean, blue: Boolean, alpha: Boolean) = Unit
-        override fun depthMask(value: Boolean) = Unit
-        override fun setViewport(x: Int, y: Int, width: Int, height: Int) = Unit
-        override fun resetViewport() = Unit
-        override fun clearColor(red: Float, green: Float, blue: Float, alpha: Float) = Unit
-        override fun clear(color: Boolean, depth: Boolean, stencil: Boolean) = Unit
     }
 }

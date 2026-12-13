@@ -1,6 +1,7 @@
 package arc.vk.shader
 
 import arc.graphics.DrawerMode
+import arc.graphics.GraphicsStatistics
 import arc.util.pattern.Cleanable
 import arc.vk.device.VulkanDevice
 import arc.vk.graphics.VulkanPass
@@ -161,7 +162,13 @@ internal class VulkanProgram(
         }
     }
 
-    fun pipeline(pass: VulkanPass, vertices: VulkanVertexLayout, mode: DrawerMode, state: VulkanState): Long {
+    fun pipeline(
+        pass: VulkanPass,
+        vertices: VulkanVertexLayout,
+        mode: DrawerMode,
+        state: VulkanState,
+        statistics: GraphicsStatistics? = null
+    ): Long {
         // Consecutive draws usually differ only in their buffers, textures and uniforms.
         lastKey?.let {
             val sameInput = it.mode == mode && it.vertices == vertices
@@ -170,7 +177,7 @@ internal class VulkanProgram(
 
         val key = VulkanPipelineKey(pass, vertices, mode, state.pipelineState())
         lastPipeline = pipelines.getOrPut(key) {
-            VulkanPipeline.create(device, key, vertex, fragment, layout)
+            VulkanPipeline.create(device, key, vertex, fragment, layout).also { statistics?.recordGeometryCacheMiss() }
         }
         lastKey = key
         return lastPipeline

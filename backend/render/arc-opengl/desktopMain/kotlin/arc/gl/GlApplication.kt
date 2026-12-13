@@ -52,6 +52,7 @@ internal object GlApplication : DriverApplication<ContextWindow>(ContextWindow::
 
         _renderSystem = GlRenderContext
         lifetime.defer { _renderSystem = null }
+        lifetime.defer { GlRenderContext.releaseDevice() }
     }
 
     override fun captureFrame(): RgbaImage {

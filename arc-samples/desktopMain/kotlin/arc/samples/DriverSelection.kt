@@ -5,6 +5,7 @@ import arc.Arc
 import arc.ArcRuntime
 import arc.DriverConfiguration
 import arc.gl.OpenGL
+import arc.gles.OpenGLES
 import arc.graphics.FeaturePolicy
 import arc.graphics.GraphicsDriver
 import arc.shader.ShaderInstance
@@ -34,9 +35,13 @@ internal fun configureDesktop(backend: String, defaultWindow: String) {
         register(defaultWindowDriver(if (window == "auto") defaultWindow else window))
         register(Vulkan)
         register(OpenGL)
+        if (defaultWindow == "sdl") register(OpenGLES)
 
         window(window)
         graphics(backend)
+        val policy = if (java.lang.Boolean.getBoolean("arc.sample.compatible")) FeaturePolicy.DISABLED else FeaturePolicy.AUTO
+        feature("indices", policy) { it.geometry.indexed }
+        feature("instancing", policy) { it.geometry.instancing }
     }
 }
 

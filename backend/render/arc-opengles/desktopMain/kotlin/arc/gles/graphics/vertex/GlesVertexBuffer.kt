@@ -1,6 +1,7 @@
 package arc.gles.graphics.vertex
 
 import arc.gles.graphics.GlesContextResource
+import arc.gles.graphics.GlesRenderContext
 import arc.graphics.DrawerMode
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexFormat
@@ -24,7 +25,8 @@ internal class GlesVertexBuffer(
     override var size: Int = buffer.remaining(),
 ) : GlesContextResource(), VertexBuffer {
 
-    private var id: Int = glGenBuffers()
+    var id: Int = glGenBuffers()
+        private set
 
     init {
         try {
@@ -72,7 +74,10 @@ internal class GlesVertexBuffer(
 
     override fun cleanup() {
         if (id >= 0) {
-            if (isCurrentContext()) glDeleteBuffers(id)
+            if (isCurrentContext()) {
+                GlesRenderContext.invalidate(id)
+                glDeleteBuffers(id)
+            }
             id = -1
         }
     }

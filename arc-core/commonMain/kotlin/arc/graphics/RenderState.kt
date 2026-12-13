@@ -15,6 +15,8 @@ package arc.graphics
  * @property sampleCoverage Supports toggling sample coverage.
  * @property sampleMask Supports toggling sample masks.
  * @property maxClipDistances Number of independently enabled shader clip distances.
+ * @property geometry Enabled buffer and vertex input operations.
+ * @property textures Supported image uses for the current device.
  */
 data class RenderCapabilities(
     val scopedPass: Boolean = false,
@@ -29,6 +31,8 @@ data class RenderCapabilities(
     val sampleCoverage: Boolean = false,
     val sampleMask: Boolean = false,
     val maxClipDistances: Int = 0,
+    val geometry: GeometryCapabilities = GeometryCapabilities(),
+    val textures: TextureCapabilities = TextureCapabilities(),
 )
 
 /**

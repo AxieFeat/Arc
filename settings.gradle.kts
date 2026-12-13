@@ -54,6 +54,7 @@ render("vulkan")
 
 // Window backends
 window("glfw")
+window("egl-common")
 window("egl")
 window("sdl")
 

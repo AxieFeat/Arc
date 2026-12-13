@@ -1,5 +1,6 @@
 package arc.graphics
 
+import arc.graphics.vertex.Mesh
 import arc.math.AABB
 import arc.model.Model
 import arc.model.cube.Cube
@@ -48,6 +49,8 @@ internal data class SimpleModelHandler(
 
         return@run result
     }
+
+    override val meshes by lazy { modelSections.map { Mesh(it.buffer) } }
 
     override fun tick(delta: Float) {
         modelSections.forEach { it.tick(delta) }

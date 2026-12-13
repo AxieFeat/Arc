@@ -9,6 +9,16 @@ import arc.texture.Texture
  */
 abstract class AbstractImmediateRenderContext : RenderContext {
 
+    private var currentDevice: ImmediateGraphicsDevice? = null
+
+    final override val device: ImmediateGraphicsDevice
+        get() {
+            val generation = resourceGeneration
+            check(generation != 0L) { "A graphics context must be current" }
+            return currentDevice?.takeIf { it.resourceGeneration == generation }
+                ?: createDevice().also { currentDevice = it }
+        }
+
     private val passes = ArrayDeque<AutoCloseable>()
     private var capabilityGeneration = 0L
     private var cachedCapabilities = RenderCapabilities(maxTextureUnits = 0)
@@ -45,6 +55,17 @@ abstract class AbstractImmediateRenderContext : RenderContext {
             synchronizeBindings()
             currentTexture = value
         }
+
+    protected abstract fun createDevice(): ImmediateGraphicsDevice
+
+    fun invalidate(id: Int) {
+        currentDevice?.takeIf { it.resourceGeneration == resourceGeneration }?.invalidate(id)
+    }
+
+    fun releaseDevice() {
+        currentDevice?.takeIf { it.resourceGeneration == resourceGeneration }?.close()
+        currentDevice = null
+    }
 
     protected abstract fun queryCapabilities(): RenderCapabilities
 

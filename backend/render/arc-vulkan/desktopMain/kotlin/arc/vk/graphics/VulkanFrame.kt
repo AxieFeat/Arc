@@ -17,6 +17,7 @@ import org.lwjgl.vulkan.VK10.VK_COMMAND_POOL_CREATE_TRANSIENT_BIT
 import org.lwjgl.vulkan.VK10.VK_FENCE_CREATE_SIGNALED_BIT
 import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
 import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
+import org.lwjgl.vulkan.VK10.VK_TIMEOUT
 import org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_HOST_BIT
 import org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT
 import org.lwjgl.vulkan.VK10.vkAllocateCommandBuffers
@@ -48,6 +49,7 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
     private var pool = VK_NULL_HANDLE
     private var fence = VK_NULL_HANDLE
     private var serial = 0L
+    private var submitted = 0L
     private val retired = mutableListOf<() -> Unit>()
 
     val descriptors = VulkanDescriptors(device)
@@ -87,6 +89,20 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
         val pointer = stack.mallocPointer(1)
         vkCheck(vkAllocateCommandBuffers(device.handle, info, pointer), "Allocate command buffer")
         return VkCommandBuffer(pointer[0], device.handle)
+    }
+
+    fun complete(ticket: Long, wait: Boolean): Boolean {
+        if (ticket <= device.completed) return true
+        if (ticket > submitted) {
+            check(!wait) { "Submit the frame before reading the buffer" }
+            return false
+        }
+
+        val result = vkWaitForFences(device.handle, fence, true, if (wait) -1L else 0L)
+        if (result == VK_TIMEOUT) return false
+        vkCheck(result, "Wait for readback")
+        device.completed = maxOf(device.completed, submitted)
+        return true
     }
 
     fun waitForFrame() {
@@ -130,6 +146,7 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
 
             vkCheck(vkResetFences(device.handle, fence), "Reset frame fence")
             vkCheck(vkQueueSubmit(device.graphics, submit, fence), "Submit frame")
+            submitted = serial
         }
     }
 

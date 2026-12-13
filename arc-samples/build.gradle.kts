@@ -16,6 +16,9 @@ kotlin {
         desktopMain.dependencies {
             runtimeOnly(projects.arcGlfw)
             implementation(projects.arcOpengl)
+            compileOnly(projects.arcOpengles)
+            compileOnly(projects.arcSdl)
+            compileOnly(libs.lwjgl.sdl)
             implementation(projects.arcVulkan)
             implementation(libs.kotlinx.coroutines)
         }
@@ -61,13 +64,15 @@ val sdlClasspath = configurations.create("sdlRuntimeClasspath") {
         attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
         attribute(KotlinPlatformType.attribute, KotlinPlatformType.jvm)
     }
+    exclude(module = "arc-egl")
     exclude(module = "arc-glfw")
     exclude(module = "lwjgl-glfw")
 }
 dependencies.add(sdlClasspath.name, projects.arcExtensions.arcInput.arcInputSdl)
+dependencies.add(sdlClasspath.name, projects.arcOpengles)
 val sdlRuntime = sdlClasspath.forHost()
 val sampleId = providers.gradleProperty("arc.sample").getOrElse("S01")
-val defaultWindow = if (sampleId == "S06") "sdl" else "glfw"
+val defaultWindow = if (sampleId >= "S06") "sdl" else "glfw"
 val windowId = providers.gradleProperty("arc.window").getOrElse(defaultWindow)
 val useSdl = windowId == "sdl" || (windowId == "auto" && defaultWindow == "sdl")
 
@@ -139,14 +144,15 @@ val checkSdlDependencies = tasks.register("checkSdlDependencies") {
     }
 }
 
-fun JavaExec.configureSample(backend: String) {
-    dependsOn(if (useSdl) checkSdlDependencies else checkSampleDependencies)
+fun JavaExec.configureSample(backend: String, sample: String = sampleId, window: String = windowId) {
+    val sdl = window == "sdl" || (window == "auto" && sample >= "S06")
+    dependsOn(if (sdl) checkSdlDependencies else checkSampleDependencies)
     doFirst {
         checkNotNull(natives) { "Unsupported desktop platform $os $arch" }
     }
 
     val libraries = when {
-        useSdl -> sdlRuntime
+        sdl -> sdlRuntime
         sampleId == "S05" || sampleId == "S06" -> inputRuntime
         else -> runtime
     }
@@ -155,10 +161,16 @@ fun JavaExec.configureSample(backend: String) {
 
     if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 
-    systemProperty("arc.sample", sampleId)
+    if (sdl && os.startsWith("Windows") && backend in setOf("opengles", "auto")) {
+        systemProperty("org.lwjgl.librarypath", rootProject.file("natives").absolutePath)
+        systemProperty("java.library.path", rootProject.file("natives").absolutePath)
+    }
+
+    systemProperty("arc.sample", sample)
+    systemProperty("arc.sample.compatible", providers.gradleProperty("arc.sample.compatible").getOrElse("false"))
     systemProperty("arc.sample.seed", providers.gradleProperty("arc.sample.seed").getOrElse("0"))
     systemProperty("arc.sample.output", layout.buildDirectory.dir("reports/samples").get().asFile)
-    systemProperty("arc.window", windowId)
+    systemProperty("arc.window", window)
     systemProperty("arc.application", backend)
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
 }
@@ -197,13 +209,21 @@ val verifySdl = tasks.register<JavaExec>("verifySdl") {
     if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 }
 
+val verifyOpenGLES = tasks.register<JavaExec>("verifyOpenGLES") {
+    group = "verification"
+    configureSample("opengles")
+}
+
 tasks.register<JavaExec>("verifyDesktop") {
     group = "verification"
     description = "Verify the selected desktop window and its supported graphics backends"
     if (useSdl) {
         dependsOn(verifySdl, "desktopTest")
-        configureSample("opengl")
-        return@register
+        if (sampleId < "S07") {
+            configureSample("opengl")
+            return@register
+        }
+        dependsOn(verifyOpenGLES)
     }
 
     dependsOn(verifyOpenGL, "desktopTest")
@@ -211,4 +231,31 @@ tasks.register<JavaExec>("verifyDesktop") {
     configureSample("vulkan")
     systemProperty("arc.sample.optional", true)
     systemProperty("arc.vulkan.test", providers.gradleProperty("arc.vulkan.test").getOrElse("true"))
+}
+
+// Run every scenario in a fresh JVM. No graphics or window state survives between drivers.
+val geometryChecks = listOf("S07", "S08", "S09", "S10").flatMap { sample ->
+    listOf("opengl", "opengles", "vulkan").map { backend ->
+        tasks.register<JavaExec>("verify$sample${backend.replaceFirstChar { it.uppercase() }}") {
+            configureSample(backend, sample, "sdl")
+            systemProperty("arc.sample.compatible", false)
+        }
+    }
+}
+
+val compatibilityChecks = listOf("S09", "S10").map { sample ->
+    tasks.register<JavaExec>("verify${sample}Compatible") {
+        configureSample("opengl", sample, "sdl")
+        systemProperty("arc.sample.compatible", true)
+    }
+}
+
+val verifySdlAuto = tasks.register<JavaExec>("verifySdlAuto") {
+    configureSample("auto", "S07", "auto")
+}
+
+tasks.register("verifyGeometry") {
+    group = "verification"
+    description = "Run S07-S10 on GL, GLES and Vulkan with the SDL host, including AUTO and compatibility profiles"
+    dependsOn("desktopTest", verifySdl, verifySdlAuto, geometryChecks, compatibilityChecks)
 }

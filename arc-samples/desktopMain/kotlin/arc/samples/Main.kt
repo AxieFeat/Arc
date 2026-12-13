@@ -2,6 +2,7 @@ package arc.samples
 
 import arc.Application
 import arc.gl.OpenGL
+import arc.graphics.PngSink
 import arc.vk.Vulkan
 import arc.vk.VulkanUnavailableException
 import kotlinx.coroutines.runBlocking
@@ -21,7 +22,7 @@ fun main() = runBlocking {
     val sample = System.getProperty("arc.sample", "S01")
     val backend = System.getProperty("arc.application", OPENGL)
     val seed = System.getProperty("arc.sample.seed", "0").toInt()
-    require(sample in setOf("S01", "S02", "S03", "S04", "S05", "S06")) { "Unknown sample '$sample'" }
+    require(sample in setOf("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10")) { "Unknown sample '$sample'" }
     require(backend.isNotEmpty() && backend.all { it.isLetterOrDigit() || it == '-' }) { "Invalid backend '$backend'" }
 
     // Keep every result, including failed frames, separate from previous runs.
@@ -70,18 +71,9 @@ private suspend fun runSample(sample: String, backend: String, frame: ControlFra
         report["backend"] = application.backend.name
         if (sample == "S04") application.verifyDrivers(report)
 
-        val device = application.backend.device
-        report["os"] = device.os.name
-        report["gpu"] = if (device.gpu.isEmpty()) "unknown" else device.usedGpu.name
-        report["version"] = application.backend.version
-        report["window"] = application.window.backend.name
-        report["windowVersion"] = application.window.backend.version
+        application.recordProfile(report)
 
-        when (sample) {
-            "S03" -> application.runRecovery(frame, directory, report)
-            "S05", "S06" -> application.runCamera(frame, directory, report, interactive)
-            else -> application.runControlFrame(frame, sample, directory, report)
-        }
+        application.renderSample(sample, frame, directory, report, interactive)
     } finally {
         application.close()
     }
@@ -89,11 +81,50 @@ private suspend fun runSample(sample: String, backend: String, frame: ControlFra
     report[STATUS] = "PASSED"
 }
 
+private fun Application.recordProfile(report: Properties) {
+    val device = backend.device
+    report["os"] = device.os.name
+    report["gpu"] = if (device.gpu.isEmpty()) "unknown" else device.usedGpu.name
+    report["version"] = backend.version
+    report["window"] = window.backend.name
+    report["windowVersion"] = window.backend.version
+}
+
+private suspend fun Application.renderSample(
+    sample: String,
+    frame: ControlFrame,
+    directory: File,
+    report: Properties,
+    interactive: Boolean
+) {
+    when (sample) {
+        "S07" -> runSurfaceCycles(frame, directory, report)
+        "S08", "S09", "S10" -> runGeometry(sample, directory, report)
+        "S03" -> runRecovery(frame, directory, report)
+        "S05", "S06" -> runCamera(frame, directory, report, interactive)
+        else -> runControlFrame(frame, sample, directory, report)
+    }
+}
+
+private fun Application.runGeometry(sample: String, directory: File, report: Properties) {
+    val output = Path(directory.absolutePath)
+    GeometrySample(this, backend.name == "opengles") { name, image -> PngSink.write(image, output, "$name.png") }.use {
+        when (sample) {
+            "S08" -> it.mutableGeometry()
+            "S09" -> it.indexedCube()
+            "S10" -> it.instancedForest()
+            else -> error("Unknown geometry sample $sample")
+        }
+        report.putAll(it.report)
+    }
+}
+
 private fun startApplication(sample: String, backend: String, report: Properties): Application {
+    val host = if (System.getProperty("arc.window") == "glfw") "glfw" else "sdl"
     val application = createApplication {
         when {
             sample == "S04" -> configureDrivers(backend, report)
-            sample == "S06" || System.getProperty("arc.window") == "sdl" -> configureDesktop(backend, "sdl")
+            sample >= "S06" || System.getProperty("arc.window") == "sdl" -> configureDesktop(backend, host)
             sample == "S05" -> configureDesktop(backend, "glfw")
             backend == OPENGL -> OpenGL.preload()
             backend == VULKAN -> Vulkan.preload()
@@ -123,7 +154,7 @@ private suspend fun Application.runControlFrame(frame: ControlFrame, sample: Str
     }
 }
 
-private fun ControlFrame.capture(application: Application, directory: File, name: String, report: Properties) {
+internal fun ControlFrame.capture(application: Application, directory: File, name: String, report: Properties) {
     application.screenshot(Path(directory.absolutePath), name)
 
     val image = checkNotNull(ImageIO.read(File(directory, name))) { "Cannot read $name" }

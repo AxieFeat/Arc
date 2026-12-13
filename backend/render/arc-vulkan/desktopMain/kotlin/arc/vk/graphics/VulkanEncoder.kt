@@ -4,6 +4,10 @@ import arc.graphics.ColorWriteMask
 import arc.graphics.CompareFunction
 import arc.graphics.DepthState
 import arc.graphics.DrawerMode
+import arc.graphics.GeometryDraw
+import arc.graphics.vertex.IndexType
+import arc.graphics.vertex.VertexBufferView
+import arc.graphics.vertex.VertexLayout
 import arc.graphics.PixelRect
 import arc.graphics.StencilOperation
 import arc.graphics.StencilState
@@ -23,6 +27,10 @@ import org.lwjgl.vulkan.VK10.VK_STENCIL_FACE_FRONT_AND_BACK
 import org.lwjgl.vulkan.VK10.vkCmdBindPipeline
 import org.lwjgl.vulkan.VK10.vkCmdBindVertexBuffers
 import org.lwjgl.vulkan.VK10.vkCmdClearAttachments
+import org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16
+import org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT32
+import org.lwjgl.vulkan.VK10.vkCmdBindIndexBuffer
+import org.lwjgl.vulkan.VK10.vkCmdDrawIndexed
 import org.lwjgl.vulkan.VK10.vkCmdDraw
 import org.lwjgl.vulkan.VK10.vkCmdEndRenderPass
 import org.lwjgl.vulkan.VK10.vkCmdSetScissor
@@ -46,8 +54,9 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     private var viewport: PixelRect? = null
     private var scissor: PixelRect? = null
     private var stencil: StencilState? = null
+    private val layouts = mutableMapOf<VertexLayout, VulkanVertexLayout>()
     private val maskedClear = lazy {
-        VulkanProgram(context.device, VulkanShaderSource(CLEAR_VERTEX, CLEAR_FRAGMENT, context.device.physical.limits.maxPushConstantsSize()))
+        VulkanProgram(context.gpu, VulkanShaderSource(CLEAR_VERTEX, CLEAR_FRAGMENT, context.gpu.physical.limits.maxPushConstantsSize()))
     }
 
     fun reset() {
@@ -90,6 +99,54 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
                 vertexBuffer = handle
             }
             vkCmdDraw(command, buffer.vertices, 1, 0, 0)
+        }
+    }
+
+    fun draw(program: VulkanProgram, draw: GeometryDraw) {
+        val target = context.attachments
+        val area = context.viewport
+        val clip = target.clip
+        if (area.isEmpty || clip.isEmpty) return
+
+        MemoryStack.stackPush().use { stack ->
+            val layout = layouts.getOrPut(draw.layout) { VulkanVertexLayout(draw.layout) }
+            val next = program.pipeline(target.pass, layout, draw.mesh.mode, context.state, context.device.statistics)
+            val handles = stack.mallocLong(layout.bindings.size)
+            val offsets = stack.callocLong(layout.bindings.size)
+            draw.mesh.vertices.forEachIndexed { index, buffer ->
+                when (buffer) {
+                    is VertexBufferView -> {
+                        handles.put(index, (buffer.range.buffer as VkGraphicsBuffer).useHandle())
+                        offsets.put(index, buffer.range.offset)
+                    }
+                    is VkVertexBuffer -> {
+                        handles.put(index, buffer.useHandle())
+                    }
+                    else -> {
+                        error("Foreign vertex buffer")
+                    }
+                }
+            }
+            draw.instances?.let {
+                handles.put(draw.mesh.vertices.size, (it.range.buffer as VkGraphicsBuffer).useHandle())
+                offsets.put(draw.mesh.vertices.size, it.range.offset)
+            }
+            val indices = draw.mesh.indices
+            val indexBuffer = (indices?.range?.buffer as? VkGraphicsBuffer)?.useHandle()
+
+            bindPipeline(stack, next, program)
+            setDynamicState(stack, area, clip, context.state.stencil)
+            vkCmdBindVertexBuffers(command, 0, handles, offsets)
+            vertexBuffer = VK_NULL_HANDLE
+            if (indices != null) {
+                val type = if (indices.type == IndexType.UINT16) VK_INDEX_TYPE_UINT16 else VK_INDEX_TYPE_UINT32
+                vkCmdBindIndexBuffer(command, checkNotNull(indexBuffer), indices.range.offset, type)
+                val first = indices.firstIndex + draw.section.first
+                vkCmdDrawIndexed(command, draw.section.count, draw.count, first, indices.baseVertex, draw.firstInstance)
+            } else {
+                vkCmdDraw(command, draw.section.count, draw.count, draw.section.first, draw.firstInstance)
+            }
+            context.device.statistics.recordDraw(draw.count)
         }
     }
 
@@ -149,18 +206,13 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
         }
 
         // A full clear at pass entry avoids reading the previous color and depth contents.
-        if (canClearOnLoad(target, clip, clearColor, clearDepth, stencilMask)) {
+        if (target.canClearOnLoad(active, clip, clearColor, clearDepth, stencilMask)) {
             target.begin(command, context.clearPass(target.pass.depth), context.clearValue)
             active = target
         } else {
             beginPass(target)
             clearAttachments(clip, clearColor, clearDepth, stencilMask)
         }
-    }
-
-    private fun canClearOnLoad(target: VulkanAttachments, clip: PixelRect, color: Boolean, depth: Boolean, stencil: Int): Boolean {
-        if (active != null || clip != target.bounds || !color) return false
-        return (depth || !target.pass.depth) && stencil == 0
     }
 
     private fun clearAttachments(clip: PixelRect, clearColor: Boolean, clearDepth: Boolean, stencilMask: Int) {
@@ -223,4 +275,15 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             }
         """
     }
+}
+
+private fun VulkanAttachments.canClearOnLoad(
+    active: VulkanAttachments?,
+    clip: PixelRect,
+    color: Boolean,
+    depth: Boolean,
+    stencilMask: Int
+): Boolean {
+    if (active != null || clip != bounds || !color) return false
+    return (depth || !pass.depth) && stencilMask == 0
 }

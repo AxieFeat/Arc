@@ -19,9 +19,9 @@ import arc.shader.ShaderInstance
 /**
  * Upload the static scene once. All draws must finish before the block returns.
  */
-internal inline fun ControlFrame.withScene(context: RenderContext, camera: Camera? = null, block: (draw: () -> Unit) -> Unit) {
+internal inline fun ControlFrame.withScene(context: RenderContext, camera: Camera? = null, es: Boolean = false, block: (draw: () -> Unit) -> Unit) {
     val image = RgbaImage(ControlFrame.WIDTH, ControlFrame.HEIGHT, texture())
-    DeviceResource(describeScene(image, camera)).use { scene ->
+    DeviceResource(describeScene(image, camera, es)).use { scene ->
         block(scene.get(context)::draw)
     }
 }
@@ -40,9 +40,9 @@ internal suspend fun ControlFrame.loadScene(source: AssetSource, decoder: ImageD
     return describeScene(RgbaImage(image.width, image.height, rotated))
 }
 
-private fun ControlFrame.describeScene(image: RgbaImage, camera: Camera? = null) = ResourceDescriptor { context, resources ->
-    val vertex = vertexShader(camera != null).trimIndent().asRuntimeAsset()
-    val fragment = FRAGMENT_SHADER.trimIndent().asRuntimeAsset()
+private fun ControlFrame.describeScene(image: RgbaImage, camera: Camera? = null, es: Boolean = false) = ResourceDescriptor { context, resources ->
+    val vertex = vertexShader(camera != null).sampleShader(es)
+    val fragment = FRAGMENT_SHADER.sampleShader(es)
     val shader = resources.own(ShaderInstance.of(vertex, fragment))
     shader.compileShaders()
 
@@ -80,6 +80,10 @@ internal fun ControlFrame.createVertices(drawer: Drawer): VertexBuffer {
         buffer.buildArray()
     }
 }
+
+internal fun String.sampleShader(es: Boolean) = trimIndent().let {
+    if (es) it.replace("#version 410", "#version 300 es\nprecision highp float;") else it
+}.asRuntimeAsset()
 
 private fun vertexShader(projected: Boolean) = """
     #version 410

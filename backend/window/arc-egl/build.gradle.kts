@@ -8,8 +8,9 @@ plugins {
 kotlin {
     sourceSets {
         desktopMain.dependencies {
-            api(projects.arcGlfw)
+            implementation(projects.arcEglCommon)
             implementation(libs.lwjgl.egl)
+            api(projects.arcGlfw)
 
             lwjglDesktop(libs.lwjgl.glfw)
         }

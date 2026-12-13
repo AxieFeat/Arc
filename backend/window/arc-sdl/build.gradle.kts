@@ -11,6 +11,7 @@ kotlin {
             api(projects.arcCommon)
         }
         desktopMain.dependencies {
+            implementation(projects.arcEglCommon)
             lwjglDesktop(libs.lwjgl.sdl)
         }
         desktopTest.dependencies {

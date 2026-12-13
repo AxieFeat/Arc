@@ -9,6 +9,11 @@ import arc.texture.Texture
 interface RenderContext {
 
     /**
+     * Resource factory for the current lifetime of the graphics context.
+     */
+    val device: GraphicsDevice get() = unsupportedRenderOperation("Graphics device")
+
+    /**
      * Current native-context generation, or zero when no tracked context is current.
      */
     val resourceGeneration: Long get() = 0L

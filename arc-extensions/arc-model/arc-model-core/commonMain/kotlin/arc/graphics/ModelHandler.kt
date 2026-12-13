@@ -4,6 +4,7 @@ import kotlin.jvm.JvmStatic
 import arc.Application
 import arc.Arc.single
 import arc.annotations.TypeFactory
+import arc.graphics.vertex.Mesh
 import arc.math.AABB
 import arc.model.Model
 import arc.shader.ShaderInstance
@@ -30,6 +31,11 @@ interface ModelHandler : Cleanable {
      * Bounding box of this model.
      */
     val aabb: AABB
+
+    /**
+     * Borrowed local geometry in model section order. Valid until the handler is released.
+     */
+    val meshes: List<Mesh> get() = emptyList()
 
     /**
      * Tick animation. Call it before [render].

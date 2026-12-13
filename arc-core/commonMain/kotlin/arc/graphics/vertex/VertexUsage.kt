@@ -18,5 +18,6 @@ enum class VertexUsage(
     NORMAL("Normal"),
     COLOR("Vertex Color"),
     UV("UV"),
-    PADDING("Padding");
+    PADDING("Padding"),
+    GENERIC("Generic");
 }

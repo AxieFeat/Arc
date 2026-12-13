@@ -16,7 +16,7 @@ internal suspend fun Application.runCamera(frame: ControlFrame, directory: File,
     val scene = CameraScene(window.width, window.height)
     report["interactive"] = interactive.toString()
 
-    frame.withScene(renderContext, scene.camera) { draw ->
+    frame.withScene(renderContext, scene.camera, es = backend.name == "opengles") { draw ->
         if (interactive) {
             runInteractive(scene, draw)
         } else {
@@ -76,14 +76,7 @@ private fun Application.verifyCamera(scene: CameraScene, draw: () -> Unit, direc
 }
 
 private fun Application.renderCamera(draw: () -> Unit, output: Path, name: String): RgbaImage {
-    renderContext.beginFrame()
-    try {
-        draw()
-    } finally {
-        renderContext.endFrame()
-    }
-
-    val image = captureFrame()
+    val image = renderAndCapture(backend.name == "opengles", draw = draw)
     PngSink.write(image, output, name)
     check(image.width == window.width && image.height == window.height)
     val triangle = ControlFrame.TRIANGLE_COLOR or 0xFF000000.toInt()

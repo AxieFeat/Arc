@@ -18,7 +18,7 @@ internal class GlesVertexArrayBuffer(
     vertices: Int,
 ) : GlesContextResource(), VertexArrayBuffer {
 
-    private val data = GlesVertexBuffer(mode, format, buffer, vertices)
+    val data = GlesVertexBuffer(mode, format, buffer, vertices)
     override val size get() = data.size
     override val vertices get() = data.vertices
     private var bindingId = glGenVertexArrays()

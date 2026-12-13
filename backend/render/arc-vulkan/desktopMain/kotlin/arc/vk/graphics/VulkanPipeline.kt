@@ -75,6 +75,7 @@ import org.lwjgl.vulkan.VK10.VK_STENCIL_OP_INVERT
 import org.lwjgl.vulkan.VK10.VK_STENCIL_OP_KEEP
 import org.lwjgl.vulkan.VK10.VK_STENCIL_OP_REPLACE
 import org.lwjgl.vulkan.VK10.VK_STENCIL_OP_ZERO
+import org.lwjgl.vulkan.VK10.VK_VERTEX_INPUT_RATE_INSTANCE
 import org.lwjgl.vulkan.VK10.VK_VERTEX_INPUT_RATE_VERTEX
 import org.lwjgl.vulkan.VK10.vkCreateGraphicsPipelines
 import org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties
@@ -198,7 +199,11 @@ internal object VulkanPipeline {
         val info = VkPipelineVertexInputStateCreateInfo.calloc(stack).`sType$Default`()
         if (layout.attributes.isEmpty()) return info
 
-        val binding = VkVertexInputBindingDescription.calloc(1, stack).stride(layout.stride).inputRate(VK_VERTEX_INPUT_RATE_VERTEX)
+        val binding = VkVertexInputBindingDescription.calloc(layout.bindings.size, stack)
+        layout.bindings.forEachIndexed { index, stream ->
+            val rate = if (stream.instanced) VK_VERTEX_INPUT_RATE_INSTANCE else VK_VERTEX_INPUT_RATE_VERTEX
+            binding[index].binding(index).stride(stream.stride).inputRate(rate)
+        }
         val attributes = VkVertexInputAttributeDescription.calloc(layout.attributes.size, stack)
         val properties = VkFormatProperties.calloc(stack)
 
@@ -207,7 +212,7 @@ internal object VulkanPipeline {
             require(properties.bufferFeatures() and VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT != 0) {
                 "Unsupported vertex format at location ${attribute.location}"
             }
-            attributes[index].location(attribute.location).format(attribute.format).offset(attribute.offset)
+            attributes[index].binding(attribute.binding).location(attribute.location).format(attribute.format).offset(attribute.offset)
         }
         return info.pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes)
     }

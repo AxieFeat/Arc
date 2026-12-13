@@ -8,11 +8,13 @@ import arc.graphics.BlendState
 import arc.graphics.CullMode
 import arc.graphics.DepthState
 import arc.graphics.Drawer
+import arc.graphics.GeometryDraw
 import arc.graphics.PixelRect
 import arc.graphics.RasterState
 import arc.graphics.RenderCapabilities
 import arc.graphics.RenderTarget
 import arc.graphics.StencilState
+import arc.graphics.TextureCapabilities
 import arc.graphics.TextureSampler
 import arc.graphics.TextureSampling
 import arc.graphics.requireRaster
@@ -69,12 +71,19 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
 
     override val drawer: Drawer = object : AbstractDrawer(this) {
 
+        override fun drawGeometry(draw: GeometryDraw) = device.draw(draw)
+
         override fun drawVertices(buffer: VertexBuffer) {
             GlesVertexUploader.draw(buffer)
+            device.statistics.recordDraw(1)
         }
     }
 
+    override fun createDevice() = GlesGraphicsDevice()
+
     override fun queryCapabilities() = RenderCapabilities(
+        textures = TextureCapabilities(rgba8 = true, targets = true),
+        geometry = GlesGraphicsDevice.limits(),
         scopedPass = true,
         scissor = true,
         typedState = true,
@@ -138,11 +147,13 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
     }
 
     override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget =
-        GlesRenderTarget(width, height, depthStencil)
+        device.createRenderTarget(width, height, depthStencil)
 
-    override fun createSampler(sampling: TextureSampling): TextureSampler = GlesTextureSampler(sampling)
+    override fun createSampler(sampling: TextureSampling): TextureSampler =
+        device.createSampler(sampling)
 
-    override fun createRgbaTexture(width: Int, height: Int, rgba: ByteArray): Texture = GlesRgbaTexture(width, height, rgba)
+    override fun createRgbaTexture(width: Int, height: Int, rgba: ByteArray): Texture =
+        device.createRgbaTexture(width, height, rgba)
 
     override fun bindSampler(sampler: TextureSampler?, unit: Int) {
         require(sampler == null || sampler is GlesTextureSampler) { "Sampler belongs to a different backend" }

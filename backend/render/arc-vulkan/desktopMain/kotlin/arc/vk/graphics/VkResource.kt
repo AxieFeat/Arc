@@ -7,7 +7,7 @@ import arc.vk.VkApplication
 internal abstract class VkResource : ContextResource, Cleanable {
 
     protected val context = VkApplication.renderContext
-    protected val device = context.device
+    protected val device = context.gpu
     final override val resourceGeneration = context.resourceGeneration
 
     private var closed = false

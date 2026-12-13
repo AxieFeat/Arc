@@ -54,6 +54,7 @@ internal object GlesApplication : DriverApplication<ContextWindow>(ContextWindow
 
         _renderSystem = GlesRenderContext
         lifetime.defer { _renderSystem = null }
+        lifetime.defer { GlesRenderContext.releaseDevice() }
     }
 
     override fun captureFrame(): RgbaImage {

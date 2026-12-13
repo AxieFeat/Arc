@@ -7,12 +7,15 @@ import arc.graphics.CullMode
 import arc.graphics.DepthState
 import arc.graphics.Drawer
 import arc.graphics.EmptyShaderInstance
+import arc.graphics.GeometryCapabilities
+import arc.graphics.GeometryDraw
 import arc.graphics.PixelRect
 import arc.graphics.RasterState
 import arc.graphics.RenderCapabilities
 import arc.graphics.RenderContext
 import arc.graphics.RenderTarget
 import arc.graphics.StencilState
+import arc.graphics.TextureCapabilities
 import arc.graphics.TextureSampler
 import arc.graphics.TextureSampling
 import arc.graphics.requireRaster
@@ -27,7 +30,7 @@ import arc.vk.graphics.vertex.VkVertexBuffer
 import arc.vk.shader.VkShaderInstance
 import arc.vk.shader.VkUniformBuffer
 import arc.vk.texture.VkSampledTexture
-import arc.vk.texture.VkTexture
+import arc.vk.util.VkUtils.asLimit
 import arc.vk.util.VkUtils.vkCheck
 import arc.vk.window.VulkanSwapchain
 import java.nio.ByteBuffer
@@ -37,27 +40,43 @@ import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
 import org.lwjgl.vulkan.VK10.vkDeviceWaitIdle
 
 internal class VkRenderContext(
-    val device: VulkanDevice,
+    val gpu: VulkanDevice,
     override val resourceGeneration: Long
 ) : RenderContext, Cleanable {
 
     private val window get() = VkApplication.window
     private val windowDrawable get() = window.metrics.drawable
-    private val limits = device.physical.limits
+    private val limits = gpu.physical.limits
+    override val device = VkGraphicsDevice(this)
 
     override var surfaceGeneration = 0L
         private set
 
     override val capabilities = RenderCapabilities(
+        textures = TextureCapabilities(rgba8 = true, targets = true),
+        geometry = GeometryCapabilities(
+            maxBufferSize = Int.MAX_VALUE.toLong(),
+            maxVertexBindings = limits.maxVertexInputBindings().asLimit(),
+            maxVertexAttributes = limits.maxVertexInputAttributes().asLimit(),
+            maxVertexStride = limits.maxVertexInputBindingStride().asLimit(),
+            maxAttributeOffset = limits.maxVertexInputAttributeOffset().asLimit(),
+            indexed = true,
+            instancing = true,
+            baseVertex = true,
+            firstInstance = true,
+            readback = true
+        ),
         scopedPass = true,
         scissor = true,
         typedState = true,
         renderTargets = true,
         stencilMasks = true,
-        nonSolidFill = device.physical.features.fillModeNonSolid(),
-        logicOperations = device.physical.features.logicOp(),
-        maxTextureUnits = device.physical.maxTextureUnits,
-        maxTextureDimension = minOf(limits.maxImageDimension2D(), limits.maxFramebufferWidth(), limits.maxFramebufferHeight())
+        nonSolidFill = gpu.physical.features.fillModeNonSolid(),
+        logicOperations = gpu.physical.features.logicOp(),
+        maxTextureUnits = gpu.physical.maxTextureUnits,
+        maxTextureDimension = minOf(
+            limits.maxImageDimension2D().asLimit(), limits.maxFramebufferWidth().asLimit(), limits.maxFramebufferHeight().asLimit()
+        )
     )
 
     override var shader: ShaderInstance = EmptyShaderInstance
@@ -65,10 +84,18 @@ internal class VkRenderContext(
 
     override val drawer: Drawer = object : AbstractDrawer(this) {
 
+        override fun drawGeometry(draw: GeometryDraw) {
+            val current = shader as? VkShaderInstance ?: error("Bind a Vulkan shader before drawing")
+            if (canDraw()) encoder.draw(current.program, draw)
+        }
+
         override fun drawVertices(buffer: VertexBuffer) {
             require(buffer is VkVertexBuffer) { "Vertex buffer belongs to a different backend" }
             val current = shader as? VkShaderInstance ?: error("Bind a Vulkan shader before drawing")
-            if (canDraw()) encoder.draw(current.program, buffer)
+            if (canDraw()) {
+                encoder.draw(current.program, buffer)
+                device.statistics.recordDraw(1)
+            }
         }
     }
 
@@ -86,6 +113,13 @@ internal class VkRenderContext(
     private var invalid = false
     private var started = false
     private var screen: VulkanAttachments? = null
+    val transferFrame: VulkanFrame
+        get() {
+            check(canDraw()) { "A drawable frame is required for buffer copies" }
+            endPass()
+            return frame
+        }
+
     val frame get() = frames[frameIndex]
 
     var target: VkRenderTarget? = null
@@ -110,30 +144,30 @@ internal class VkRenderContext(
     var uniformBuffer: VkUniformBuffer? = null
 
     fun initialize() {
-        repeat(FRAMES_IN_FLIGHT) { frames.add(VulkanFrame(device)) }
+        repeat(FRAMES_IN_FLIGHT) { frames.add(VulkanFrame(gpu)) }
     }
 
-    fun pass(depth: Boolean) = passes.getOrPut(depth) { VulkanPass(device, depth) }
+    fun pass(depth: Boolean) = passes.getOrPut(depth) { VulkanPass(gpu, depth) }
 
-    fun clearPass(depth: Boolean) = clearPasses.getOrPut(depth) { VulkanPass(device, depth, clear = true) }
+    fun clearPass(depth: Boolean) = clearPasses.getOrPut(depth) { VulkanPass(gpu, depth, clear = true) }
 
     fun endPass() = encoder.endPass()
 
     private fun canDraw(): Boolean {
-        device.checkThread()
+        gpu.checkThread()
         check(started) { "Call beginFrame() before drawing" }
         return screen != null
     }
 
     override fun beginFrame() {
-        device.checkThread()
+        gpu.checkThread()
         check(!started) { "A frame is already in progress" }
         window.pollEvents()
         if (!windowDrawable) {
             // No new submissions will retire resources while the window is minimized.
-            if (device.retirement != null) {
+            if (gpu.retirement != null) {
                 frames.forEach { it.waitForFrame() }
-                device.retirement = null
+                gpu.retirement = null
             }
             window.waitEvents()
             if (!windowDrawable) {
@@ -154,12 +188,12 @@ internal class VkRenderContext(
     }
 
     override fun releaseSurface() {
-        device.checkThread()
+        gpu.checkThread()
         check(!started) { "Finish the frame before releasing the surface" }
         if (VkApplication.surface == VK_NULL_HANDLE) return
 
         if (swapchain != null) {
-            vkCheck(vkDeviceWaitIdle(device.handle), "Wait for presentation before releasing the surface")
+            vkCheck(vkDeviceWaitIdle(gpu.handle), "Wait for presentation before releasing the surface")
             swapchain?.cleanup()
             swapchain = null
         }
@@ -171,9 +205,9 @@ internal class VkRenderContext(
         var chain = swapchain
         while (windowDrawable) {
             if (invalid || chain == null || !chain.matches(window)) {
-                if (chain != null) vkCheck(vkDeviceWaitIdle(device.handle), "Wait for swapchain resize")
+                if (chain != null) vkCheck(vkDeviceWaitIdle(gpu.handle), "Wait for swapchain resize")
                 if (VkApplication.surface == VK_NULL_HANDLE) VkApplication.createSurface()
-                val replacement = VulkanSwapchain(device, window, VkApplication.surface, chain?.handle ?: VK_NULL_HANDLE)
+                val replacement = VulkanSwapchain(gpu, window, VkApplication.surface, chain?.handle ?: VK_NULL_HANDLE)
                 chain?.cleanup()
                 chain = replacement
                 swapchain = replacement
@@ -200,7 +234,7 @@ internal class VkRenderContext(
     }
 
     override fun endFrame() {
-        device.checkThread()
+        gpu.checkThread()
         check(started) { "No frame is in progress" }
         check(scopes.isEmpty()) { "Close all scoped passes before ending a frame" }
 
@@ -225,12 +259,12 @@ internal class VkRenderContext(
     }
 
     fun readPixels(save: (Int, Int, ByteBuffer) -> Unit) {
-        device.checkThread()
+        gpu.checkThread()
         checkNotNull(previous) { "Present a frame before taking a screenshot" }.readPixels(save)
     }
 
     override fun beginScopedPass(textureUnits: Set<Int>?): AutoCloseable {
-        device.checkThread()
+        gpu.checkThread()
         require(textureUnits == null || textureUnits.all { it in this.textureUnits }) { "Invalid texture unit" }
         return Snapshot().also { scopes.addLast(it) }
     }
@@ -240,21 +274,21 @@ internal class VkRenderContext(
     }
 
     override fun bindShader(shader: ShaderInstance) {
-        device.checkThread()
+        gpu.checkThread()
         require(shader === EmptyShaderInstance || shader is VkShaderInstance) { "Shader belongs to a different backend" }
         shader.bind()
         this.shader = shader
     }
 
     override fun bindTexture(texture: Texture) {
-        device.checkThread()
+        gpu.checkThread()
         require(texture === EmptyTexture || texture is VkSampledTexture) { "Texture belongs to a different backend" }
         texture.bind()
         this.texture = texture
     }
 
     override fun bindTexture(texture: Texture?, unit: Int) {
-        device.checkThread()
+        gpu.checkThread()
         require(unit in textureUnits) { "Invalid texture unit $unit" }
         require(texture == null || texture is VkSampledTexture) { "Texture belongs to a different backend" }
         if (unit == 0) {
@@ -271,18 +305,14 @@ internal class VkRenderContext(
         return checkNotNull(selected) { "No texture bound to unit $unit" }
     }
 
-    override fun createRgbaTexture(width: Int, height: Int, rgba: ByteArray): Texture {
-        device.checkThread()
-        return VkTexture(width, height, ByteBuffer.wrap(rgba), repeat = false)
-    }
+    override fun createRgbaTexture(width: Int, height: Int, rgba: ByteArray): Texture =
+        device.createRgbaTexture(width, height, rgba)
 
-    override fun createSampler(sampling: TextureSampling): TextureSampler {
-        device.checkThread()
-        return VkTextureSampler(sampling)
-    }
+    override fun createSampler(sampling: TextureSampling): TextureSampler =
+        device.createSampler(sampling)
 
     override fun bindSampler(sampler: TextureSampler?, unit: Int) {
-        device.checkThread()
+        gpu.checkThread()
         require(unit in textureUnits) { "Invalid texture unit $unit" }
         require(sampler == null || sampler is VkTextureSampler) { "Sampler belongs to a different backend" }
         sampler?.checkOpen()
@@ -295,13 +325,11 @@ internal class VkRenderContext(
         return sampler
     }
 
-    override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget {
-        device.checkThread()
-        return VkRenderTarget(width, height, depthStencil)
-    }
+    override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget =
+        device.createRenderTarget(width, height, depthStencil)
 
     override fun bindTarget(target: RenderTarget?) {
-        device.checkThread()
+        gpu.checkThread()
         require(target == null || target is VkRenderTarget) { "Target belongs to a different backend" }
         target?.checkOpen()
         if (this.target !== target) endPass()
@@ -377,11 +405,11 @@ internal class VkRenderContext(
     override fun disableBlend() = setBlend(state.blend.copy(enabled = false))
 
     override fun cleanup() {
-        device.checkThread()
-        vkDeviceWaitIdle(device.handle)
-        device.retirement = null
+        gpu.checkThread()
+        vkDeviceWaitIdle(gpu.handle)
+        gpu.retirement = null
         frames.forEach { it.cleanup() }
-        device.releaseResources()
+        gpu.releaseResources()
         encoder.cleanup()
         passes.values.forEach { it.cleanup() }
         clearPasses.values.forEach { it.cleanup() }
@@ -406,7 +434,7 @@ internal class VkRenderContext(
         override fun close() {
             if (closed) return
 
-            device.checkThread()
+            gpu.checkThread()
             check(scopes.lastOrNull() === this) { "Render passes must close in reverse creation order" }
             scopes.removeLast()
             closed = true
