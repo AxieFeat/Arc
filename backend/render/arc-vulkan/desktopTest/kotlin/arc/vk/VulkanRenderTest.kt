@@ -17,10 +17,12 @@ import arc.graphics.TextureSampling
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.graphics.vertex.VertexUsage
+import arc.input.KeyCode
 import arc.shader.FrameBuffer
 import arc.shader.ShaderInstance
 import arc.shader.UniformBuffer
 import arc.texture.TextureAtlas
+import arc.window.FocusEvent
 import arc.window.KeyAction
 import arc.window.KeyModifiers
 import arc.window.KeySymbol
@@ -146,9 +148,11 @@ class VulkanRenderTest {
         val window = application.window
         val events = window.events
         val context = application.renderContext
+        // The test window is hidden. Simulate focus before injecting gameplay input.
+        events.enqueue(FocusEvent(true, events.nextSequence(), System.nanoTime(), window.handle))
         val motion = PointerMotion(12.0, 8.0, events.nextSequence(), System.nanoTime(), window.handle)
         val press = KeyboardEvent(
-            KeySymbol.UNKNOWN, 'W'.code, 0, KeyAction.PRESS, KeyModifiers(), events.nextSequence(), System.nanoTime(), window.handle
+            KeySymbol.UNKNOWN, KeyCode.KEY_W.id, 0, KeyAction.PRESS, KeyModifiers(), events.nextSequence(), System.nanoTime(), window.handle
         )
 
         var moves = 0
@@ -158,6 +162,7 @@ class VulkanRenderTest {
         }.use {
             events.enqueue(motion)
             events.enqueue(press)
+            window.resize(384, 256)
             context.beginFrame()
             assertEquals(1, moves)
             assertTrue(events.gameplayKeyDown(press.physicalCode))

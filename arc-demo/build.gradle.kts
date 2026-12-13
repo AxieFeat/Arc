@@ -15,7 +15,7 @@ dependencies {
     implementation(projects.arcExtensions.arcAudio.arcAudioOpenal)
     implementation(projects.arcExtensions.arcModel.arcModelSimple)
     implementation(projects.arcExtensions.arcFont.arcFontSimple)
-    implementation(projects.arcExtensions.arcInput.arcInputGlfw)
+    implementation(projects.arcExtensions.arcInput.arcInputCommon)
 
     // YOU MUSTN'T IMPLEMENT LWJGL IN REAL PROJECT, IT'S ONLY FOR TESTING FEATURES
     lwjgl(libs.lwjgl.lib)

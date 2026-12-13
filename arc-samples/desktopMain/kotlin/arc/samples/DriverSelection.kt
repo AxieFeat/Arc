@@ -22,6 +22,19 @@ import arc.window.WindowHandler
 import arc.window.glfw.GLFW
 import java.util.Properties
 
+internal fun configureCamera(backend: String) {
+    val window = System.getProperty("arc.window", "glfw")
+
+    ArcRuntime.configure {
+        register(GLFW)
+        register(Vulkan)
+        register(OpenGL)
+
+        window(window)
+        graphics(backend)
+    }
+}
+
 internal fun configureDrivers(backend: String, report: Properties) {
     val window = System.getProperty("arc.window", "glfw")
     report["requestedWindow"] = window

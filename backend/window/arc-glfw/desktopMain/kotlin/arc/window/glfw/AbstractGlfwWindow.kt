@@ -1,10 +1,11 @@
 package arc.window.glfw
 
+import arc.input.KeyCode
+import arc.input.KeyType
 import arc.window.CursorShape
 import arc.window.FocusEvent
 import arc.window.KeyAction
 import arc.window.KeyModifiers
-import arc.window.KeySymbol
 import arc.window.KeyboardEvent
 import arc.window.MetricsEvent
 import arc.window.PointerBoundary
@@ -18,6 +19,7 @@ import arc.window.WindowEvents
 import arc.window.WindowException
 import arc.window.WindowHandler
 import arc.window.WindowMetrics
+import arc.window.resetPointer
 import io.github.oshai.kotlinlogging.KLogger
 import korlibs.math.geom.Vector2I
 import org.lwjgl.glfw.Callbacks
@@ -68,6 +70,7 @@ abstract class AbstractGlfwWindow(
     override val backend: WindowBackend
         get() = GlfwWindowBackend
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override var handle: Long = 0
     override var position: Vector2I = Vector2I(0, 0)
     override var isFocus: Boolean = true
@@ -135,6 +138,7 @@ abstract class AbstractGlfwWindow(
     override var isShowCursor: Boolean = true
         set(value) {
             if (handle != MemoryUtil.NULL && value != field) {
+                events.resetPointer()
                 glfwSetInputMode(handle, GLFW_CURSOR, if (value) GLFW_CURSOR_NORMAL else GLFW_CURSOR_DISABLED)
             }
 
@@ -219,13 +223,20 @@ abstract class AbstractGlfwWindow(
         GLFW.glfwSetWindowContentScaleCallback(handle) { _, _, _ -> refreshMetrics() }
         GLFW.glfwSetWindowIconifyCallback(handle) { _, _ -> refreshMetrics() }
         GLFW.glfwSetKeyCallback(handle) { _, key, scan, action, mods ->
+            val name = if (key == GLFW.GLFW_KEY_UNKNOWN) null else GLFW.glfwGetKeyName(key, scan)
             events.enqueue(
-                KeyboardEvent(symbol(key), key, scan, keyAction(action), modifiers(mods), events.nextSequence(), System.nanoTime(), handle)
+                KeyboardEvent(
+                    GlfwKeys.symbol(key, name), GlfwKeys.key(key).id, scan, keyAction(action), modifiers(mods),
+                    events.nextSequence(), System.nanoTime(), handle, name
+                )
             )
         }
         GLFW.glfwSetMouseButtonCallback(handle) { _, button, action, mods ->
             events.enqueue(
-                PointerButton(button, keyAction(action), cursorX, cursorY, modifiers(mods), events.nextSequence(), System.nanoTime(), handle)
+                PointerButton(
+                    GlfwKeys.button(button).id, keyAction(action), cursorX, cursorY, modifiers(mods),
+                    events.nextSequence(), System.nanoTime(), handle
+                )
             )
         }
         GLFW.glfwSetCharCallback(handle) { _, codepoint ->
@@ -236,8 +247,9 @@ abstract class AbstractGlfwWindow(
     override fun close() {
         if (closed) return
         closed = true
-        events.close()
-        if (!initialized) return
+
+        val result = runCatching { events.close() }
+        if (!initialized) return result.getOrThrow()
 
         try {
             cursors.values.forEach(GLFW::glfwDestroyCursor)
@@ -256,11 +268,23 @@ abstract class AbstractGlfwWindow(
         }
 
         logger.info { "GLFW window has been closed" }
+        result.getOrThrow()
     }
 
     override fun pollEvents() {
         glfwPollEvents()
         events.drainAutomatically()
+    }
+
+    override fun isPhysicallyPressed(key: KeyCode): Boolean {
+        val token = GlfwKeys.token(key)
+        if (closed || handle == MemoryUtil.NULL || token == GLFW.GLFW_KEY_UNKNOWN) return false
+
+        return when (key.keyType) {
+            KeyType.KEY -> GLFW.glfwGetKey(handle, token) == GLFW.GLFW_PRESS
+            KeyType.MOUSE -> GLFW.glfwGetMouseButton(handle, token) == GLFW.GLFW_PRESS
+            KeyType.UNKNOWN -> false
+        }
     }
 
     fun waitEvents(timeout: Double) {
@@ -329,28 +353,6 @@ abstract class AbstractGlfwWindow(
 
     companion object {
 
-        private val KEY_SYMBOLS = mapOf(
-            GLFW.GLFW_KEY_TAB to KeySymbol.TAB,
-            GLFW.GLFW_KEY_ENTER to KeySymbol.ENTER,
-            GLFW.GLFW_KEY_KP_ENTER to KeySymbol.ENTER,
-            GLFW.GLFW_KEY_SPACE to KeySymbol.SPACE,
-            GLFW.GLFW_KEY_ESCAPE to KeySymbol.ESCAPE,
-            GLFW.GLFW_KEY_LEFT to KeySymbol.LEFT,
-            GLFW.GLFW_KEY_RIGHT to KeySymbol.RIGHT,
-            GLFW.GLFW_KEY_UP to KeySymbol.UP,
-            GLFW.GLFW_KEY_DOWN to KeySymbol.DOWN,
-            GLFW.GLFW_KEY_HOME to KeySymbol.HOME,
-            GLFW.GLFW_KEY_END to KeySymbol.END,
-            GLFW.GLFW_KEY_BACKSPACE to KeySymbol.BACKSPACE,
-            GLFW.GLFW_KEY_DELETE to KeySymbol.DELETE,
-            GLFW.GLFW_KEY_A to KeySymbol.A,
-            GLFW.GLFW_KEY_C to KeySymbol.C,
-            GLFW.GLFW_KEY_V to KeySymbol.V,
-            GLFW.GLFW_KEY_X to KeySymbol.X,
-            GLFW.GLFW_KEY_Y to KeySymbol.Y,
-            GLFW.GLFW_KEY_Z to KeySymbol.Z,
-        )
-
         private fun keyAction(action: Int) = when (action) {
             GLFW.GLFW_PRESS -> KeyAction.PRESS
             GLFW.GLFW_REPEAT -> KeyAction.REPEAT
@@ -360,7 +362,5 @@ abstract class AbstractGlfwWindow(
         private fun modifiers(mods: Int) = KeyModifiers(
             mods and GLFW.GLFW_MOD_SHIFT != 0, mods and GLFW.GLFW_MOD_CONTROL != 0, mods and GLFW.GLFW_MOD_ALT != 0, mods and GLFW.GLFW_MOD_SUPER != 0
         )
-
-        private fun symbol(key: Int) = KEY_SYMBOLS[key] ?: KeySymbol.UNKNOWN
     }
 }

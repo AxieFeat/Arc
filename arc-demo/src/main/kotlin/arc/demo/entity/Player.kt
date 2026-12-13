@@ -1,12 +1,13 @@
 package arc.demo.entity
 
 import arc.demo.VoxelGame
-import arc.demo.input.CameraControlBind
 import arc.demo.screen.TerrainScreen.breakBlock
 import arc.demo.screen.TerrainScreen.placeBlock
 import arc.demo.world.World
 import arc.demo.world.chunk.Chunk
 import arc.graphics.Camera
+import arc.input.CameraControls
+import arc.input.InputEngine
 import arc.input.KeyCode
 import arc.input.keyboard
 import arc.input.mouse
@@ -37,6 +38,10 @@ class Player(
     var memoryDistance = 32
 
     var fly = false
+
+    private val controls = CameraControls(InputEngine.find()) { captured ->
+        VoxelGame.application.window.isShowCursor = !captured
+    }
 
     private val sensitivity = 0.15f
     private var speed = 0f
@@ -122,14 +127,8 @@ class Player(
         currentFov += (targetFov - currentFov) * min(1f, fovLerpSpeed * delta)
         camera.fov = currentFov
 
-        val cameraForward = Vector3F(camera.ray.direction.x, 0f, camera.ray.direction.z).normalized()
-        val cameraRight = Vector3F(-cameraForward.z, 0f, cameraForward.x).normalized()
-
-        var moveDir = Vector3F(0f, 0f, 0f)
-        if (keyboard.isPressed(KeyCode.KEY_W)) moveDir += cameraForward
-        if (keyboard.isPressed(KeyCode.KEY_S)) moveDir -= cameraForward
-        if (keyboard.isPressed(KeyCode.KEY_A)) moveDir -= cameraRight
-        if (keyboard.isPressed(KeyCode.KEY_D)) moveDir += cameraRight
+        val actions = controls.read()
+        var moveDir = actions.horizontal(camera.ray.direction)
 
         if (fly) {
             if (keyboard.isPressed(KeyCode.KEY_SPACE)) moveDir = moveDir.copy(y = moveDir.y + 1f)
@@ -141,10 +140,7 @@ class Player(
 
             position += moveDir * delta
         } else {
-            if (moveDir.lengthSquared > 0f) {
-                moveDir = moveDir.normalized() * speed
-            }
-
+            moveDir *= speed
             velocity = velocity.copy(x = moveDir.x, z = moveDir.z)
 
             if (isGrounded && keyboard.isPressed(KeyCode.KEY_SPACE)) {
@@ -179,12 +175,7 @@ class Player(
             }
         }
 
-        if (CameraControlBind.status) {
-            val mouseDeltaX = mouse.displayVec.x
-            val mouseDeltaY = mouse.displayVec.y
-
-            camera.rotate(-mouseDeltaY * sensitivity, mouseDeltaX * sensitivity, 0f)
-        }
+        actions.rotate(camera, sensitivity)
 
         if (mouse.isPressed(KeyCode.MOUSE_LEFT)) {
             breakCooldown -= delta
@@ -203,7 +194,6 @@ class Player(
         } else placeCooldown = 0f
 
         camera.update()
-        mouse.reset()
     }
 
     fun shouldRender(chunk: Chunk, distance: Int = viewDistance): Boolean {

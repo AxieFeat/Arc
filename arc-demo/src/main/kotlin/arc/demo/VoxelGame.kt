@@ -5,7 +5,7 @@ import arc.audio.SoundEngine
 import arc.demo.screen.Screen
 import arc.demo.screen.TerrainScreen
 import arc.demo.shader.ShaderContainer
-import arc.input.GlfwInputEngine
+import arc.input.WindowInputEngine
 import arc.window.WindowHandler
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlin.system.exitProcess
@@ -18,7 +18,7 @@ object VoxelGame : WindowHandler {
 
     private val logger = KotlinLogging.logger {}
 
-    fun start() {
+    fun start(input: WindowInputEngine) {
         application.init()
         try {
             val frames = System.getProperty("arc.demo.frames")?.toInt()
@@ -29,7 +29,7 @@ object VoxelGame : WindowHandler {
 
             soundEngine.start()
             try {
-                GlfwInputEngine.hook(application.window)
+                input.hook(application.window)
                 loadShaders()
 
                 // Set window handler to this instance.
@@ -44,6 +44,7 @@ object VoxelGame : WindowHandler {
 
                 loop(frames)
             } finally {
+                input.unhook()
                 soundEngine.stop()
             }
         } finally {

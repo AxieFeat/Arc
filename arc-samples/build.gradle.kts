@@ -9,6 +9,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.arcCommon)
+            implementation(projects.arcExtensions.arcInput.arcInputCommon)
         }
         desktopMain.dependencies {
             implementation(projects.arcGlfw)
@@ -21,6 +22,8 @@ kotlin {
             implementation(libs.kotlinx.coroutinesTest)
         }
         desktopTest.dependencies {
+            implementation(projects.arcExtensions.arcInput.arcInputGlfw)
+            implementation(libs.lwjgl.glfw)
             implementation("org.junit.jupiter:junit-jupiter:5.13.4")
             runtimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
         }
@@ -44,7 +47,12 @@ fun FileCollection.forHost() = filter {
     "-natives-" !in it.name || it.name.endsWith("-${natives?.classifier}.jar")
 }
 
-val runtime = checkNotNull(desktop.runtimeDependencyFiles).forHost()
+val inputRuntime = checkNotNull(desktop.runtimeDependencyFiles).forHost()
+
+// S01-S04 must still run without input extensions.
+val runtime = inputRuntime.filter {
+    !it.name.startsWith("arc-input-core-desktop-") && !it.name.startsWith("arc-input-common-desktop-")
+}
 
 tasks.withType<Test>().configureEach {
     classpath = classpath.forHost()
@@ -94,12 +102,13 @@ fun JavaExec.configureSample(backend: String) {
         checkNotNull(natives) { "Unsupported desktop platform $os $arch" }
     }
 
-    classpath(desktop.output.allOutputs, runtime)
+    val sample = providers.gradleProperty("arc.sample").getOrElse("S01")
+    classpath(desktop.output.allOutputs, if (sample == "S05") inputRuntime else runtime)
     mainClass.set("arc.samples.MainKt")
 
     if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 
-    systemProperty("arc.sample", providers.gradleProperty("arc.sample").getOrElse("S01"))
+    systemProperty("arc.sample", sample)
     systemProperty("arc.sample.seed", providers.gradleProperty("arc.sample.seed").getOrElse("0"))
     systemProperty("arc.sample.output", layout.buildDirectory.dir("reports/samples").get().asFile)
     systemProperty("arc.window", providers.gradleProperty("arc.window").getOrElse("glfw"))
@@ -111,6 +120,7 @@ tasks.register<JavaExec>("runDesktop") {
     group = "application"
     description = "Render and verify one Arc sample on the selected backend"
     configureSample(providers.gradleProperty("arc.application").getOrElse("opengl"))
+    systemProperty("arc.sample.interactive", providers.gradleProperty("arc.sample.interactive").getOrElse("false"))
 }
 
 // Keep optional Vulkan detection independent of the OpenGL baseline.
@@ -119,10 +129,21 @@ val verifyOpenGL = tasks.register<JavaExec>("verifyOpenGL") {
     configureSample("opengl")
 }
 
+val verifyGlfwInput = tasks.register<JavaExec>("verifyGlfwInput") {
+    group = "verification"
+    description = "Exercise the installed GLFW input callbacks on both window adapters"
+
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, inputRuntime)
+    mainClass.set("arc.samples.GlfwInputCheckKt")
+    if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
+}
+
 tasks.register<JavaExec>("verifyDesktop") {
     group = "verification"
     description = "Verify the OpenGL baseline and Vulkan when available"
     dependsOn(verifyOpenGL, "desktopTest")
+    if (providers.gradleProperty("arc.sample").orNull == "S05") dependsOn(verifyGlfwInput)
     configureSample("vulkan")
     systemProperty("arc.sample.optional", true)
     systemProperty("arc.vulkan.test", providers.gradleProperty("arc.vulkan.test").getOrElse("true"))

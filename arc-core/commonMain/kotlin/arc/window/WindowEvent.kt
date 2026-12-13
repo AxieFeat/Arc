@@ -239,7 +239,7 @@ data class PointerMotion(
 /**
  * Pointer-button transition with the cursor position at delivery.
  *
- * @property button Host physical button code.
+ * @property button Stable Arc mouse button ID.
  * @property action Button transition.
  * @property x Horizontal cursor position in logical units.
  * @property y Vertical cursor position in logical units.
@@ -284,13 +284,14 @@ data class PointerWheel(
  * Keyboard transition; committed text arrives separately through [UnicodeCommit].
  *
  * @property symbol Portable navigation/editing symbol.
- * @property physicalCode Host physical key code.
+ * @property physicalCode Stable Arc key ID, independent of the current keyboard layout.
  * @property scanCode Platform scan code.
  * @property action Key transition.
  * @property modifiers Modifier snapshot.
  * @property sequence Ordered window event number.
  * @property timeNanos Host timestamp in nanoseconds.
  * @property windowId Owning native window identity.
+ * @property keyName Layout-dependent name of a printable key, if available.
  */
 data class KeyboardEvent(
     val symbol: KeySymbol,
@@ -300,7 +301,8 @@ data class KeyboardEvent(
     val modifiers: KeyModifiers,
     override val sequence: Long,
     override val timeNanos: Long,
-    override val windowId: Long
+    override val windowId: Long,
+    val keyName: String? = null
 ) : WindowEvent
 
 /**

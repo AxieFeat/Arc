@@ -121,7 +121,7 @@ object FractalScreen : Screen("fractal") {
 
             scale *= if (y > 0) 1f / zoomFactor else zoomFactor
 
-            val mousePos = application.mouse.displayVec
+            val mousePos = application.mouse.position
             val windowWidth = application.window.width.toFloat()
             val windowHeight = application.window.height.toFloat()
 
@@ -154,6 +154,7 @@ object FractalScreen : Screen("fractal") {
 
         if (dragging) {
             center = center - Vector2F(application.mouse.displayVec.x * scale, -application.mouse.displayVec.y * scale)
+            application.mouse.reset()
             needUpdate = true
         }
 

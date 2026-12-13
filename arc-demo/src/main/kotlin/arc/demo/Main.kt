@@ -7,8 +7,10 @@ import arc.display.SimpleDisplayExtension
 import arc.font.SimpleFontExtension
 import arc.gl.OpenGL
 import arc.gles.OpenGLES
-import arc.input.GlfwInputExtension
+import arc.input.InputEngine
+import arc.input.WindowInputEngine
 import arc.model.SimpleModelExtension
+import arc.util.provider.register
 import arc.vk.Vulkan
 import arc.window.defaultWindowDriver
 import arc.window.glfw.GLFW
@@ -43,11 +45,12 @@ fun main() {
     val provider = ArcObjectProvider
 
     // Load extensions.
-    GlfwInputExtension.bootstrap(provider)
+    val input = WindowInputEngine()
+    provider.register<InputEngine.Provider>(input)
     AlAudioExtension.bootstrap(provider)
     SimpleModelExtension.bootstrap(provider)
     SimpleFontExtension.bootstrap(provider)
     SimpleDisplayExtension.bootstrap(provider)
 
-    VoxelGame.start()
+    VoxelGame.start(input)
 }

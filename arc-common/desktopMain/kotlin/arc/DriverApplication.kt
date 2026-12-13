@@ -1,0 +1,63 @@
+package arc
+
+import arc.window.EmptyWindowHandler
+import arc.window.Window
+import arc.window.WindowException
+import kotlin.reflect.KClass
+
+/**
+ * Opens the negotiated window before initializing the graphics driver.
+ */
+abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : AbstractApplication() {
+
+    private var lifetime: DriverLifetime? = null
+    private var current: W? = null
+
+    final override val window: W
+        get() = checkNotNull(current) { "Window is not initialized yet" }
+
+    final override fun init() {
+        check(lifetime == null) { "Application is already initialized" }
+        super.init()
+
+        val resources = DriverLifetime()
+        lifetime = resources
+        try {
+            open(resources)
+            printStartedMessage()
+        } catch (failure: Throwable) {
+            runCatching { close() }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun open(resources: DriverLifetime) {
+        try {
+            val created = Window.of("", EmptyWindowHandler, 720, 420)
+            resources.defer { created.close() }
+            check(adapter.isInstance(created)) { "Window driver must supply a $adapter adapter" }
+            current = created as W
+            created.create()
+
+            initialize(resources)
+        } catch (error: LinkageError) {
+            throw WindowException("Missing native dependency for ${backend.name}: ${error.message}", error)
+        }
+    }
+
+    /**
+     * The window is ready. Register device allocations with [lifetime] before the next step.
+     */
+    protected abstract fun initialize(lifetime: DriverLifetime)
+
+    final override fun close() {
+        val resources = lifetime ?: return
+        try {
+            resources.close()
+        } finally {
+            current = null
+            lifetime = null
+        }
+    }
+}

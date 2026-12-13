@@ -3,6 +3,7 @@ package arc.window
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.annotations.InternalApi
+import arc.input.KeyCode
 import korlibs.math.geom.Vector2I
 import kotlin.jvm.JvmStatic
 
@@ -93,6 +94,12 @@ interface Window {
      * Is the cursor viewable in this window?
      */
     var isShowCursor: Boolean
+
+    /**
+     * Queries a physical key or button independently of UI masking.
+     * Hosts without a physical polling API report false.
+     */
+    fun isPhysicallyPressed(key: KeyCode): Boolean = false
 
     /**
      * Resizes the window to the specified width and height.

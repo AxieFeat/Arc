@@ -4,7 +4,6 @@ package arc.demo.screen
 import arc.asset.asFileAsset
 import arc.demo.entity.Player
 import arc.demo.font.FontLoader
-import arc.demo.input.CameraControlBind
 import arc.demo.input.ScreenshotBind
 import arc.demo.shader.ShaderContainer
 import arc.demo.shader.VertexFormatContainer
@@ -117,8 +116,6 @@ object TerrainScreen : Screen("terrain") {
     }
 
     init {
-        isShowCursor = false
-        application.keyboard.bind(CameraControlBind)
         application.keyboard.bind(ScreenshotBind)
 
         application.renderContext.enableCull()
@@ -131,6 +128,7 @@ object TerrainScreen : Screen("terrain") {
         player.position = Vector3F(0f, 15f, 0f)
         player.fly = true
         camera.rotate(-25f, 0f, 0f)
+        camera.update()
 
 //        for(x in 0..8) {
 //            for(y in 0..8) {

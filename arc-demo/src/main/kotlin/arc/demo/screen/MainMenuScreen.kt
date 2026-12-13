@@ -97,6 +97,7 @@ object MainMenuScreen : Screen("main-menu") {
             )
         }
 
+        application.mouse.reset()
         camera.update()
     }
 

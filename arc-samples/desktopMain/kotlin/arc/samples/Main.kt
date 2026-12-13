@@ -21,7 +21,7 @@ fun main() = runBlocking {
     val sample = System.getProperty("arc.sample", "S01")
     val backend = System.getProperty("arc.application", OPENGL)
     val seed = System.getProperty("arc.sample.seed", "0").toInt()
-    require(sample in setOf("S01", "S02", "S03", "S04")) { "Unknown sample '$sample'" }
+    require(sample in setOf("S01", "S02", "S03", "S04", "S05")) { "Unknown sample '$sample'" }
     require(backend.isNotEmpty() && backend.all { it.isLetterOrDigit() || it == '-' }) { "Invalid backend '$backend'" }
 
     // Keep every result, including failed frames, separate from previous runs.
@@ -64,7 +64,8 @@ private suspend fun runSample(sample: String, backend: String, frame: ControlFra
     }
 
     try {
-        application.window.isHidden = true
+        val interactive = sample == "S05" && java.lang.Boolean.getBoolean("arc.sample.interactive")
+        application.window.isHidden = !interactive
         check(backend == "auto" || application.backend.name == backend) { "Expected $backend, got ${application.backend.name}" }
         report["backend"] = application.backend.name
         if (sample == "S04") application.verifyDrivers(report)
@@ -76,10 +77,10 @@ private suspend fun runSample(sample: String, backend: String, frame: ControlFra
         report["window"] = application.window.backend.name
         report["windowVersion"] = application.window.backend.version
 
-        if (sample == "S03") {
-            application.runRecovery(frame, directory, report)
-        } else {
-            application.runControlFrame(frame, sample, directory, report)
+        when (sample) {
+            "S03" -> application.runRecovery(frame, directory, report)
+            "S05" -> application.runCamera(frame, directory, report, interactive)
+            else -> application.runControlFrame(frame, sample, directory, report)
         }
     } finally {
         application.close()
@@ -92,6 +93,7 @@ private fun startApplication(sample: String, backend: String, report: Properties
     val application = createApplication {
         when {
             sample == "S04" -> configureDrivers(backend, report)
+            sample == "S05" -> configureCamera(backend)
             backend == OPENGL -> OpenGL.preload()
             backend == VULKAN -> Vulkan.preload()
             else -> error("Unknown backend '$backend'")

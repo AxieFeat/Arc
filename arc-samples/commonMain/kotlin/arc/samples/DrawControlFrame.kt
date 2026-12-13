@@ -3,6 +3,7 @@ package arc.samples
 import arc.asset.AssetSource
 import arc.asset.ImageDecoder
 import arc.asset.asRuntimeAsset
+import arc.graphics.Camera
 import arc.graphics.DeviceResource
 import arc.graphics.Drawer
 import arc.graphics.DrawerMode
@@ -18,9 +19,9 @@ import arc.shader.ShaderInstance
 /**
  * Upload the static scene once. All draws must finish before the block returns.
  */
-internal inline fun ControlFrame.withScene(context: RenderContext, block: (draw: () -> Unit) -> Unit) {
+internal inline fun ControlFrame.withScene(context: RenderContext, camera: Camera? = null, block: (draw: () -> Unit) -> Unit) {
     val image = RgbaImage(ControlFrame.WIDTH, ControlFrame.HEIGHT, texture())
-    DeviceResource(describeScene(image)).use { scene ->
+    DeviceResource(describeScene(image, camera)).use { scene ->
         block(scene.get(context)::draw)
     }
 }
@@ -39,8 +40,8 @@ internal suspend fun ControlFrame.loadScene(source: AssetSource, decoder: ImageD
     return describeScene(RgbaImage(image.width, image.height, rotated))
 }
 
-private fun ControlFrame.describeScene(image: RgbaImage) = ResourceDescriptor { context, resources ->
-    val vertex = VERTEX_SHADER.trimIndent().asRuntimeAsset()
+private fun ControlFrame.describeScene(image: RgbaImage, camera: Camera? = null) = ResourceDescriptor { context, resources ->
+    val vertex = vertexShader(camera != null).trimIndent().asRuntimeAsset()
     val fragment = FRAGMENT_SHADER.trimIndent().asRuntimeAsset()
     val shader = resources.own(ShaderInstance.of(vertex, fragment))
     shader.compileShaders()
@@ -49,7 +50,7 @@ private fun ControlFrame.describeScene(image: RgbaImage) = ResourceDescriptor { 
     val sampler = resources.own(context.createSampler(TextureSampling.NEAREST))
     val vertices = resources.own(createVertices(context.drawer))
 
-    ControlScene(context, shader, texture, sampler, vertices)
+    ControlScene(context, shader, texture, sampler, vertices, camera)
 }
 
 @Suppress("MagicNumber")
@@ -80,18 +81,20 @@ internal fun ControlFrame.createVertices(drawer: Drawer): VertexBuffer {
     }
 }
 
-private const val VERTEX_SHADER = """
+private fun vertexShader(projected: Boolean) = """
     #version 410
 
     layout(location = 0) in vec3 position;
     layout(location = 1) in vec2 uv;
     layout(location = 2) in vec4 color;
 
+    ${if (projected) "uniform mat4 viewProjection;" else ""}
+
     out vec2 texCoord;
     out vec4 vertexColor;
 
     void main() {
-        gl_Position = vec4(position, 1.0);
+        gl_Position = ${if (projected) "viewProjection * " else ""}vec4(position, 1.0);
         texCoord = uv;
         vertexColor = color;
     }

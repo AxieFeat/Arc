@@ -111,7 +111,7 @@ inline fun BindingProcessor.onRelease(keyCode: KeyCode, crossinline action: (Key
 inline fun BindingProcessor.onScroll(crossinline action: (Double, Double) -> Unit) {
     this.bind(
         object : MouseBinding {
-            override val id: String = "inline.onScroll.${this.hashCode()}}"
+            override val id: String = "inline.onScroll.${this.hashCode()}"
             override val key: KeyCode = KeyCode.MOUSE_SCROLL
 
             override fun onScroll(xOffset: Double, yOffset: Double) {

@@ -7,13 +7,11 @@ import kotlinx.coroutines.channels.Channel
  */
 class WindowEvents : AutoCloseable {
 
-    private data class Listener(val priority: Int, val order: Long, val callback: (WindowEvent) -> Boolean)
-
     private val queue = Channel<WindowEvent>(Channel.UNLIMITED)
-    private val listeners = mutableListOf<Listener>()
+    private val listeners = WindowListeners()
+    private val closing = mutableListOf<() -> Unit>()
     private val input = WindowInputState()
     private var sequence = 0L
-    private var order = 0L
     private var deferred = 0
     private var draining = false
     private var closed = false
@@ -22,6 +20,26 @@ class WindowEvents : AutoCloseable {
      * Number of active input subscriptions.
      */
     val listenerCount get() = listeners.size
+
+    /**
+     * Focus at the last delivered event, including while a UI lease defers newer events.
+     */
+    val focused get() = input.focused
+
+    /**
+     * Changes whenever the next cursor position must start a new sequence of deltas.
+     */
+    var pointerGeneration = 0L
+        internal set
+
+    /**
+     * Detaches a window-owned input service before native resources are released.
+     */
+    fun onClose(callback: () -> Unit): AutoCloseable {
+        check(!closed)
+        closing.add(callback)
+        return AutoCloseable { closing.remove(callback) }
+    }
 
     /**
      * Reserves the next sequence number for an event from this window.
@@ -41,10 +59,7 @@ class WindowEvents : AutoCloseable {
      */
     fun subscribe(priority: Int = 0, listener: (WindowEvent) -> Boolean): AutoCloseable {
         check(!closed)
-        val entry = Listener(priority, ++order, listener)
-        listeners += entry
-
-        return AutoCloseable { listeners.remove(entry) }
+        return listeners.subscribe(priority, listener)
     }
 
     /**
@@ -82,30 +97,19 @@ class WindowEvents : AutoCloseable {
                 val event = queue.tryReceive().getOrNull() ?: break
 
                 input.beforeDelivery(event)
+                if (event is FocusEvent || event is PointerBoundary) resetPointer()
 
                 // A consumed press also suppresses repeats/releases below its consuming priority,
                 // even if that listener/menu has since closed. Higher input layers still receive cleanup.
                 val boundary = input.boundary(event)
-
-                val consumer = deliver(event, boundary)
-                input.afterDelivery(event, boundary, consumer?.let { WindowInputState.Boundary(it.priority, it.order) })
+                val consumer = listeners.deliver(event, boundary)
+                if (closed) return
+                if (event is PointerMotion && (consumer != null || boundary != null)) resetPointer()
+                input.afterDelivery(event, boundary, consumer)
             }
         } finally {
             draining = false
         }
-    }
-
-    private fun deliver(event: WindowEvent, boundary: WindowInputState.Boundary?): Listener? {
-        val ordered = listeners.sortedWith(compareByDescending<Listener> { it.priority }.thenBy { it.order })
-
-        for (entry in ordered) {
-            // A preceding callback may have removed a listener or closed the whole transport.
-            if (entry in listeners && boundary?.allows(entry.priority, entry.order) != false && entry.callback(event)) {
-                return entry
-            }
-        }
-
-        return null
     }
 
     /**
@@ -122,6 +126,7 @@ class WindowEvents : AutoCloseable {
      * Masks currently held gestures until release without synthesizing input events.
      */
     fun maskAll(priority: Int = 0) {
+        resetPointer()
         input.maskAll(priority)
     }
 
@@ -132,5 +137,20 @@ class WindowEvents : AutoCloseable {
         queue.cancel()
         listeners.clear()
         input.clear()
+
+        // A failing owner must not keep the remaining services attached to a closed window.
+        var failure: Throwable? = null
+        while (closing.isNotEmpty()) {
+            val error = runCatching { closing.removeLast().invoke() }.exceptionOrNull() ?: continue
+            if (failure == null) failure = error else failure.addSuppressed(error)
+        }
+        failure?.let { throw it }
     }
+}
+
+/**
+ * Discard pending movement on a cursor capture change or a host cursor warp.
+ */
+fun WindowEvents.resetPointer() {
+    pointerGeneration++
 }

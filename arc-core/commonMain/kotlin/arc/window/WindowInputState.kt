@@ -19,31 +19,41 @@ internal class WindowInputState {
     private val blockedKeys = mutableMapOf<Int, Boundary>()
     private val blockedButtons = mutableMapOf<Int, Boundary>()
 
+    var focused = true
+        private set
+
     fun beforeDelivery(event: WindowEvent) {
+        if (event is FocusEvent) {
+            focused = event.focused
+            if (!focused) clear()
+        }
+        if (!focused) return
+
         when (event) {
             is KeyboardEvent -> if (event.action == KeyAction.RELEASE) {
                 keys -= event.physicalCode
-            } else if (event.physicalCode !in blockedKeys) {
+            } else if (event.action == KeyAction.PRESS && event.physicalCode !in blockedKeys) {
                 keys += event.physicalCode
             }
 
             is PointerButton -> if (event.action == KeyAction.RELEASE) {
                 buttons -= event.button
-            } else if (event.button !in blockedButtons) {
+            } else if (event.action == KeyAction.PRESS && event.button !in blockedButtons) {
                 buttons += event.button
             }
-
-            is FocusEvent -> if (!event.focused) clear()
         }
     }
 
     fun boundary(event: WindowEvent): Boundary? = when (event) {
         is KeyboardEvent -> blockedKeys[event.physicalCode]
         is PointerButton -> blockedButtons[event.button]
+        is PointerMotion -> if (blockedButtons.isEmpty()) null else blockedButtons.values.reduceOrNull(::tighter)
         else -> null
     }
 
     fun afterDelivery(event: WindowEvent, boundary: Boundary?, consumer: Boundary?) {
+        if (!focused) return
+
         when (event) {
             is KeyboardEvent -> if (event.action == KeyAction.RELEASE) {
                 blockedKeys.remove(event.physicalCode)
@@ -58,8 +68,6 @@ internal class WindowInputState {
                 blockedButtons[event.button] = tighter(boundary, consumer)
                 buttons -= event.button
             }
-
-            is FocusEvent -> if (!event.focused) clear()
         }
     }
 

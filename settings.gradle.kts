@@ -63,7 +63,7 @@ extension("model", "core", "simple")
 extension("display", "core", "common", "opengl")
 extension("audio", "core", "openal")
 extension("profiler", "core", "simple")
-extension("input", "core", "glfw")
+extension("input", "core", "common", "glfw")
 
 project("demo")
 project("samples")
