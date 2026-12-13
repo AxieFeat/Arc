@@ -11,13 +11,13 @@ kotlin {
             api(projects.arcCommon)
         }
         desktopMain.dependencies {
-            implementation(projects.arcGlfw)
+            // Vulkan.preload() uses GLFW by default. Other window drivers can replace it.
+            runtimeOnly(projects.arcGlfw)
 
             // Natives of Vulkan exist only for macOS.
             lwjglDesktop(libs.lwjgl.vulkan, LwjglPlatform.MACOS_ARM64, LwjglPlatform.MACOS)
 
             lwjglDesktop(libs.lwjgl.shaderc)
-            lwjglDesktop(libs.lwjgl.glfw)
             lwjglDesktop(libs.lwjgl.vma)
         }
         desktopTest.dependencies {

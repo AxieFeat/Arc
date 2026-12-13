@@ -4,13 +4,21 @@ plugins {
 }
 
 kotlin {
+    wasmBrowser()
+
     sourceSets {
+        commonMain.dependencies {
+            implementation(projects.arcCommon)
+        }
         desktopMain.dependencies {
+            implementation(projects.arcGlfw)
             implementation(projects.arcOpengl)
             implementation(projects.arcVulkan)
+            implementation(libs.kotlinx.coroutines)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutinesTest)
         }
         desktopTest.dependencies {
             implementation("org.junit.jupiter:junit-jupiter:5.13.4")
@@ -65,8 +73,19 @@ val checkSampleDependencies = tasks.register("checkSampleDependencies") {
     }
 }
 
+val checkDriverIsolation = tasks.register<JavaExec>("checkDriverIsolation") {
+    group = "verification"
+    description = "Select graphics drivers without GLFW on the runtime classpath"
+
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, runtime.filter {
+        !it.name.startsWith("arc-glfw-") && !it.name.startsWith("lwjgl-glfw-")
+    })
+    mainClass.set("arc.samples.DriverIsolationKt")
+}
+
 tasks.named("check") {
-    dependsOn(checkSampleDependencies)
+    dependsOn(checkSampleDependencies, checkDriverIsolation)
 }
 
 fun JavaExec.configureSample(backend: String) {
@@ -83,6 +102,7 @@ fun JavaExec.configureSample(backend: String) {
     systemProperty("arc.sample", providers.gradleProperty("arc.sample").getOrElse("S01"))
     systemProperty("arc.sample.seed", providers.gradleProperty("arc.sample.seed").getOrElse("0"))
     systemProperty("arc.sample.output", layout.buildDirectory.dir("reports/samples").get().asFile)
+    systemProperty("arc.window", providers.gradleProperty("arc.window").getOrElse("glfw"))
     systemProperty("arc.application", backend)
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
 }
@@ -93,7 +113,7 @@ tasks.register<JavaExec>("runDesktop") {
     configureSample(providers.gradleProperty("arc.application").getOrElse("opengl"))
 }
 
-// Each backend installs its own factories in ArcObjectProvider, so use separate JVMs.
+// Keep optional Vulkan detection independent of the OpenGL baseline.
 val verifyOpenGL = tasks.register<JavaExec>("verifyOpenGL") {
     group = "verification"
     configureSample("opengl")

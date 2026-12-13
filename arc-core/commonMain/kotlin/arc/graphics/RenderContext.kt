@@ -14,6 +14,12 @@ interface RenderContext {
     val resourceGeneration: Long get() = 0L
 
     /**
+     * Generation of a backend-owned presentation surface, including same-size replacements.
+     * Zero indicates that the window system manages the default framebuffer.
+     */
+    val surfaceGeneration: Long get() = 0L
+
+    /**
      * Operations and limits supported by the current backend instance.
      */
     val capabilities: RenderCapabilities get() = RenderCapabilities()
@@ -32,6 +38,12 @@ interface RenderContext {
      * Drawer of the render system.
      */
     val drawer: Drawer
+
+    /**
+     * Releases backend-owned presentation resources between frames. The next frame acquires
+     * a new surface on the same device. Window-managed framebuffers need no explicit release.
+     */
+    fun releaseSurface() {}
 
     /**
      * Saves the current rendering state without clearing or presenting. Close in LIFO order on the same thread.

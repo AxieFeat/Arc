@@ -3,6 +3,7 @@ package arc
 import arc.Arc.single
 import arc.files.LocationSpace
 import arc.graphics.RenderContext
+import arc.graphics.RgbaImage
 import arc.window.Window
 import arc.annotations.InternalApi
 import kotlin.jvm.JvmStatic
@@ -73,6 +74,16 @@ interface Application {
      */
     @Throws(IllegalStateException::class, UnsupportedOperationException::class)
     fun openFolder(folder: Path)
+
+    /**
+     * Reads the frame into an independent image on the rendering thread.
+     * The pixels remain valid after the next frame and after [close].
+     *
+     * @throws UnsupportedOperationException If this backend does not support frame capture.
+     */
+    fun captureFrame(): RgbaImage {
+        throw UnsupportedOperationException("Frame capture is unavailable on this backend")
+    }
 
     /**
      * Take a screenshot of screen.

@@ -1,18 +1,31 @@
 package arc.gles
 
-import arc.window.egl.NativeEGLBridge
+import arc.ArcRuntime
+import arc.graphics.GraphicsDriver
+import arc.util.provider.ObjectProvider
+import arc.window.OpenGLESSurfaceRequest
+import arc.window.defaultWindowDriver
 
 /**
- * This object represents OpenGL implementation of engine.
+ * This object represents the OpenGL ES implementation of the engine.
  */
-object OpenGLES {
+object OpenGLES : GraphicsDriver {
+
+    override val id = "opengles"
+    override val surface = OpenGLESSurfaceRequest
+
+    override fun register(provider: ObjectProvider) {
+        GlesFactoryProvider.bootstrap(provider)
+    }
 
     /**
-     * Preload OpenGL implementations.
+     * Select OpenGL ES with its default EGL window.
      */
     @JvmStatic
     fun preload() {
-        NativeEGLBridge // Call to preload native library
-        GlesFactoryProvider.bootstrap()
+        ArcRuntime.configure {
+            window(defaultWindowDriver("egl"))
+            graphics(OpenGLES)
+        }
     }
 }

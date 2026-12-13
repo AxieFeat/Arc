@@ -24,8 +24,9 @@ interface Window {
         get() = throw UnsupportedOperationException("This window does not provide ordered events")
 
     /**
-     * Represents the unique native handle identifier for the window.
+     * Driver-specific identifier for legacy integrations, valid only while the window is open.
      */
+    @Deprecated("Use Window.events for input and a typed window adapter for native presentation")
     val handle: Long
 
     /**
@@ -114,6 +115,11 @@ interface Window {
     fun create()
 
     /**
+     * Processes pending events when rendering is suspended. Event-driven hosts receive them directly.
+     */
+    fun pollEvents() {}
+
+    /**
      * Closes the window and releases any associated resources.
      */
     fun close()
@@ -139,10 +145,8 @@ interface Window {
     companion object {
 
         /**
-         * Create new instance of [Window].
-         *
-         * In fact, we not recommend use factory of window. Because it can return not correct instance type.
-         * In example, you wait GLFW window, but expected EGL. Check type of returned instance!
+         * Creates an adapter using the window factory negotiated for this application.
+         * The caller owns the returned window and calls [Window.create] before using it.
          *
          * @param name Name of a window.
          * @param handler Event handler of a window.

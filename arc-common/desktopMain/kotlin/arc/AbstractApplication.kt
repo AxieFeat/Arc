@@ -3,14 +3,12 @@ package arc
 import arc.OS.execSafe
 import arc.files.SimpleLocationSpace
 import arc.files.LocationSpace
+import arc.graphics.PngSink
+import arc.graphics.RgbaImage
 import io.github.oshai.kotlinlogging.KLogger
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
-import java.awt.image.BufferedImage
 import java.nio.ByteBuffer
-import java.nio.file.Files
-import java.nio.file.StandardOpenOption
-import javax.imageio.ImageIO
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -56,45 +54,37 @@ abstract class AbstractApplication : Application {
         logger.info { "Running with Java ${backend.device.java}" }
     }
 
+    override fun screenshot(folder: Path, name: String) {
+        PngSink.write(captureFrame(), folder, name)
+    }
+
     /**
-     * The first row in the buffer is the bottom row of the screen.
+     * The first row in the native buffer is the bottom row of the screen.
      */
-    protected fun saveScreenshot(folder: Path, name: String, width: Int, height: Int, rgba: ByteBuffer) {
-        val file = Path(folder, name)
-        check(!SystemFileSystem.exists(file)) { "Can not take screenshot. File with name '$name' already exists!" }
+    protected fun copyFrame(width: Int, height: Int, rgba: ByteBuffer): RgbaImage {
+        val size = RgbaImage.byteCount(width, height)
+        require(rgba.remaining() >= size) { "Incomplete RGBA frame" }
 
-        val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
-        val row = IntArray(width)
+        val pixels = ByteArray(size)
+        val stride = width * 4
         for (y in 0 until height) {
-            for (x in 0 until width) {
-                val offset = (y * width + x) * 4
-                val red = rgba[offset].toInt() and 0xFF
-                val green = rgba[offset + 1].toInt() and 0xFF
-                val blue = rgba[offset + 2].toInt() and 0xFF
-                val alpha = rgba[offset + 3].toInt() and 0xFF
-                row[x] = (alpha shl ALPHA_SHIFT) or (red shl 16) or (green shl 8) or blue
-            }
-            image.setRGB(0, height - y - 1, width, 1, row, 0, width)
+            rgba.get(rgba.position() + y * stride, pixels, (height - y - 1) * stride, stride)
         }
+        return RgbaImage(width, height, pixels)
+    }
 
-        Files.newOutputStream(java.nio.file.Path.of(file.toString()), StandardOpenOption.CREATE_NEW).buffered().use {
-            check(ImageIO.write(image, "png", it)) { "PNG writer is unavailable" }
-        }
+    protected fun saveScreenshot(folder: Path, name: String, width: Int, height: Int, rgba: ByteBuffer) {
+        PngSink.write(copyFrame(width, height, rgba), folder, name)
     }
 
     protected fun printStartedMessage() {
         logger.info { "Application started" }
         logger.info { "Selected platform: ${backend.device.os}" }
-        logger.info { "CPU | GPU: [ ${backend.device.cpu} | ${backend.device.gpu} ]" }
+        logger.info { "CPU | GPU: [ ${backend.device.cpu.name.trim()} | ${backend.device.usedGpu.name.trim()}] ]" }
         logger.info { "Render backend: ${backend.name.uppercase()} [${backend.version}]" }
         logger.info { "Window backend: ${window.backend.name.uppercase()} [${window.backend.version}]" }
         initTime?.let { time ->
             logger.info { "Started in ${Clock.System.now().minus(time).inWholeMilliseconds} ms" }
         }
-    }
-
-    companion object {
-
-        private const val ALPHA_SHIFT = 24
     }
 }

@@ -45,6 +45,9 @@ internal class VkRenderContext(
     private val windowDrawable get() = window.width > 0 && window.height > 0 && !window.metrics.minimized
     private val limits = device.physical.limits
 
+    override var surfaceGeneration = 0L
+        private set
+
     override val capabilities = RenderCapabilities(
         scopedPass = true,
         scissor = true,
@@ -133,8 +136,10 @@ internal class VkRenderContext(
                 device.retirement = null
             }
             window.waitEvents(MINIMIZED_WAIT)
-            started = true
-            return
+            if (!windowDrawable) {
+                started = true
+                return
+            }
         }
 
         frame.waitForFrame()
@@ -148,15 +153,31 @@ internal class VkRenderContext(
         clear(depth = true)
     }
 
+    override fun releaseSurface() {
+        device.checkThread()
+        check(!started) { "Finish the frame before releasing the surface" }
+        if (VkApplication.surface == VK_NULL_HANDLE) return
+
+        if (swapchain != null) {
+            vkCheck(vkDeviceWaitIdle(device.handle), "Wait for presentation before releasing the surface")
+            swapchain?.cleanup()
+            swapchain = null
+        }
+        previous = null
+        VkApplication.destroySurface()
+    }
+
     private fun acquire(): VulkanSwapchain? {
         var chain = swapchain
         while (windowDrawable) {
             if (invalid || chain == null || !chain.matches(window)) {
                 if (chain != null) vkCheck(vkDeviceWaitIdle(device.handle), "Wait for swapchain resize")
-                val replacement = VulkanSwapchain(device, window, chain?.handle ?: VK_NULL_HANDLE)
+                if (VkApplication.surface == VK_NULL_HANDLE) VkApplication.createSurface()
+                val replacement = VulkanSwapchain(device, window, VkApplication.surface, chain?.handle ?: VK_NULL_HANDLE)
                 chain?.cleanup()
                 chain = replacement
                 swapchain = replacement
+                surfaceGeneration++
                 invalid = false
             }
 

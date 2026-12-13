@@ -6,6 +6,8 @@ plugins {
 }
 
 kotlin {
+    wasmBrowser()
+
     sourceSets {
         commonMain.dependencies {
             api(libs.kotlinx.io)

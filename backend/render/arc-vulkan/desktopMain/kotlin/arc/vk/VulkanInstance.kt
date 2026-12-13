@@ -2,9 +2,6 @@ package arc.vk
 
 import arc.util.pattern.Cleanable
 import arc.vk.util.VkUtils.vkCheck
-import arc.window.WindowException
-import org.lwjgl.PointerBuffer
-import org.lwjgl.glfw.GLFWVulkan
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.EXTDebugUtils.VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
 import org.lwjgl.vulkan.EXTDebugUtils.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT
@@ -16,6 +13,7 @@ import org.lwjgl.vulkan.EXTDebugUtils.vkCreateDebugUtilsMessengerEXT
 import org.lwjgl.vulkan.EXTDebugUtils.vkDestroyDebugUtilsMessengerEXT
 import org.lwjgl.vulkan.KHRPortabilityEnumeration.VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR
 import org.lwjgl.vulkan.KHRPortabilityEnumeration.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME
+import org.lwjgl.vulkan.KHRSurface.VK_KHR_SURFACE_EXTENSION_NAME
 import org.lwjgl.vulkan.VK10.VK_FALSE
 import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
 import org.lwjgl.vulkan.VK10.vkCreateInstance
@@ -30,7 +28,7 @@ import org.lwjgl.vulkan.VkExtensionProperties
 import org.lwjgl.vulkan.VkInstance
 import org.lwjgl.vulkan.VkInstanceCreateInfo
 
-internal class VulkanInstance(validate: Boolean) : Cleanable {
+internal class VulkanInstance(surfaceExtensions: List<String>, validate: Boolean) : Cleanable {
 
     val vkInstance: VkInstance
     @Volatile
@@ -41,23 +39,28 @@ internal class VulkanInstance(validate: Boolean) : Cleanable {
     private var callback: VkDebugUtilsMessengerCallbackEXT? = null
 
     init {
+        require(VK_KHR_SURFACE_EXTENSION_NAME in surfaceExtensions) { "Window driver must request VK_KHR_surface" }
         MemoryStack.stackPush().use { stack ->
-            val glfw = requiredExtensions()
-
             val count = stack.ints(0)
             vkCheck(vkEnumerateInstanceExtensionProperties(null as String?, count, null), "Count instance extensions")
             val extensions = VkExtensionProperties.calloc(count[0], stack)
             vkCheck(vkEnumerateInstanceExtensionProperties(null as String?, count, extensions), "Get instance extensions")
 
-            val required = stack.mallocPointer(glfw.remaining() + 2).put(glfw)
+            val required = surfaceExtensions.toMutableSet()
+            for (extension in required) {
+                if (extensions.none { it.extensionNameString() == extension }) {
+                    throw VulkanUnavailableException("Missing Vulkan surface extension $extension")
+                }
+            }
+
             val info = VkInstanceCreateInfo.calloc(stack).`sType$Default`()
             if (extensions.any { it.extensionNameString() == VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME }) {
-                required.put(stack.UTF8(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
+                required.add(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
                 info.flags(VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)
             }
 
             if (validate) {
-                required.put(stack.UTF8(VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
+                required.add(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)
                 info.ppEnabledLayerNames(stack.pointers(stack.UTF8("VK_LAYER_KHRONOS_validation")))
             }
 
@@ -67,7 +70,9 @@ internal class VulkanInstance(validate: Boolean) : Cleanable {
                 .pEngineName(name)
                 .apiVersion(VK_API_VERSION_1_1)
 
-            info.pApplicationInfo(app).ppEnabledExtensionNames(required.flip())
+            val names = stack.mallocPointer(required.size)
+            required.forEach { names.put(stack.UTF8(it)) }
+            info.pApplicationInfo(app).ppEnabledExtensionNames(names.flip())
             val result = stack.mallocPointer(1)
             vkCheck(vkCreateInstance(info, null, result), "Create Vulkan 1.1 instance")
             vkInstance = VkInstance(result[0], info)
@@ -80,20 +85,6 @@ internal class VulkanInstance(validate: Boolean) : Cleanable {
                     throw failure
                 }
             }
-        }
-    }
-
-    private fun requiredExtensions(): PointerBuffer {
-        try {
-            if (!GLFWVulkan.glfwVulkanSupported()) {
-                throw VulkanUnavailableException("Vulkan is not supported by GLFW")
-            }
-
-            return GLFWVulkan.glfwGetRequiredInstanceExtensions()
-                ?: throw VulkanUnavailableException("GLFW couldn't find the platform surface extensions")
-        } catch (failure: WindowException) {
-            // GLFW can invoke the window error callback instead of returning false.
-            throw VulkanUnavailableException("Vulkan support check failed: ${failure.message}", failure)
         }
     }
 

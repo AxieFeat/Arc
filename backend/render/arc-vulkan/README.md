@@ -1,0 +1,96 @@
+# Arc Vulkan
+
+The desktop backend requires Vulkan 1.1, a window driver with Vulkan surface support and `VK_KHR_swapchain`.
+The device must support RGBA8 rendering, a depth/stencil attachment and a blit to the swapchain.
+
+## Run the demo
+
+```powershell
+.\gradlew.bat :arc-demo:runDemo "-Parc.window=glfw" "-Parc.application=vulkan"
+```
+
+Add `"-Parc.demo.frames=24"` to hide the window and exit after 24 frames. The default backend is OpenGL.
+
+## Use in a desktop application
+
+Add `implementation(projects.arcVulkan)` to the desktop dependencies. Register the backend once before looking up the application.
+
+```kotlin
+import arc.Application
+import arc.ArcObjectProvider
+import arc.vk.Vulkan
+
+fun main() {
+    ArcObjectProvider.install()
+    ArcObjectProvider.bootstrap()
+    Vulkan.preload()
+
+    val application = Application.find()
+    application.init()
+    try {
+        val context = application.renderContext
+        while (!application.window.shouldClose()) {
+            context.beginFrame()
+            context.clearTarget(0.1f, 0.2f, 0.3f, 1f, depth = true)
+            context.endFrame()
+        }
+    } finally {
+        application.close()
+    }
+}
+```
+
+`Vulkan.preload()` selects the default GLFW driver from the runtime classpath. To supply a different
+window driver, exclude the `arc-glfw` runtime dependency and configure the pair explicitly before
+`Application.find()`. The window driver must support `VulkanSurfaceRequest` and provide a `VulkanWindow`.
+
+```kotlin
+ArcRuntime.configure {
+    window(myWindowDriver)
+    graphics(Vulkan)
+}
+```
+
+Arc requests the window's instance extensions before creating the Vulkan instance. The adapter creates
+the surface, and the graphics driver releases it after the swapchain and before the instance.
+
+Use the render thread for GPU operations. Call `cleanup()` when a resource is no longer needed.
+Vulkan defers native destruction until submitted draws finish. After reinitialization, recreate resources
+for the new `resourceGeneration`. Screenshots read the last presented frame.
+
+## Shaders and capabilities
+
+The backend compiles Arc's GLSL vertex and fragment shaders to SPIR-V with shaderc.
+Keep the engine's symmetric clip volume and lower-left viewport origin. The backend converts depth and
+flips the image on presentation. Declare vertex inputs in vertex format order with explicit locations.
+
+Use one declaration per named uniform. Supported types are `bool`, `int`, `float`, `vec2`, `vec3`, `vec4`,
+`mat3`, `mat4` and `sampler2D`. The backend selects push constants or a dynamic uniform buffer according
+to the device limit. Use named `std140` uniform blocks for structured data. Arc assigns descriptor bindings.
+Macro-generated declarations and arbitrary Vulkan descriptor layouts are outside this GLSL subset.
+
+Check `renderContext.capabilities` for texture limits, non-solid polygon modes and logic operations.
+The current Vulkan targets are single-sampled. Sample coverage, sample masks and dynamic clip distances
+are unavailable. Requesting an unsupported raster state throws before changing the current state.
+
+## Migrating shared rendering code
+
+- Use resource objects directly. Native IDs and numeric primitive constants have left the shared API.
+- Submit quads as two triangles with `DrawerMode.TRIANGLES`.
+- Use `setBlend(BlendState.STRAIGHT_ALPHA)` or a custom `BlendState` for blending.
+- Use `clear(color = true, depth = true, stencil = false)` to select attachments.
+- Use `bindTexture(texture, unit)` and `bindTexture(null, unit)` to bind and unbind a texture.
+- Supply RGBA8 dimensions to `Texture.raw(bytes, width, height)` and `TextureAtlas.raw(bytes, width, height)`.
+
+## Tests
+
+```powershell
+.\gradlew.bat :arc-vulkan:desktopTest
+.\gradlew.bat :arc-vulkan:desktopTest "-Parc.vulkan.test=true" "-Parc.vulkan.validation=true"
+```
+
+The first command tests shader translation without a GPU. The second checks rollback after a simulated
+surface failure, renders to a hidden window, checks pixels, resizes and recreates the application.
+It needs a working display and the
+[`VK_LAYER_KHRONOS_validation` layer](https://github.com/KhronosGroup/Vulkan-ValidationLayers).
+Omit `"-Parc.vulkan.validation=true"` to run the GPU test without the layer.

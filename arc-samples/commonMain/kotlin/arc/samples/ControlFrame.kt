@@ -1,5 +1,8 @@
 package arc.samples
 
+import arc.graphics.RgbaImage
+import kotlin.math.abs
+
 /**
  * S01 uses the same clip coordinates and top-to-bottom RGBA8 texture on every platform.
  */
@@ -27,13 +30,34 @@ internal class ControlFrame(val seed: Int) {
 
     fun texture(): ByteArray {
         val rgba = ByteArray(colors.size * 4)
-        colors.forEachIndexed { index, color ->
-            rgba[index * 4] = (color ushr 16).toByte()
-            rgba[index * 4 + 1] = (color ushr 8).toByte()
-            rgba[index * 4 + 2] = color.toByte()
-            rgba[index * 4 + 3] = 0xFF.toByte()
-        }
+        colors.forEachIndexed { index, color -> rgba.putRgb(index, color) }
         return rgba
+    }
+
+    /**
+     * Independent CPU reference sampled at pixel centers. Never use a captured frame as the reference.
+     */
+    fun reference(width: Int, height: Int): RgbaImage {
+        val pixels = ByteArray(RgbaImage.byteCount(width, height))
+        for (y in 0 until height) {
+            val v = (y + 0.5) / height
+            val row = (v * HEIGHT).toInt() * WIDTH
+            val halfWidth = (v - 0.15) / 3.0
+            for (x in 0 until width) {
+                val u = (x + 0.5) / width
+                val inside = v < 0.75 && abs(u - 0.5) < halfWidth
+                val color = if (inside) TRIANGLE_COLOR else colors[row + (u * WIDTH).toInt()]
+                pixels.putRgb(y * width + x, color)
+            }
+        }
+        return RgbaImage(width, height, pixels)
+    }
+
+    private fun ByteArray.putRgb(index: Int, color: Int) {
+        this[index * 4] = (color ushr 16).toByte()
+        this[index * 4 + 1] = (color ushr 8).toByte()
+        this[index * 4 + 2] = color.toByte()
+        this[index * 4 + 3] = 0xFF.toByte()
     }
 
     /**

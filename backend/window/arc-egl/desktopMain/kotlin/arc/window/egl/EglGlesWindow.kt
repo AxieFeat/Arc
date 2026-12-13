@@ -1,5 +1,7 @@
 package arc.window.egl
 
+import arc.DriverLifetime
+import arc.window.ContextWindow
 import arc.window.Window
 import arc.window.WindowBackend
 import arc.window.WindowHandler
@@ -12,6 +14,7 @@ import org.lwjgl.egl.EGL10.EGL_FALSE
 import org.lwjgl.egl.EGL10.EGL_GREEN_SIZE
 import org.lwjgl.egl.EGL10.EGL_NONE
 import org.lwjgl.egl.EGL10.EGL_NO_CONTEXT
+import org.lwjgl.egl.EGL10.EGL_NO_DISPLAY
 import org.lwjgl.egl.EGL10.EGL_NO_SURFACE
 import org.lwjgl.egl.EGL10.EGL_RED_SIZE
 import org.lwjgl.egl.EGL10.EGL_STENCIL_SIZE
@@ -50,114 +53,102 @@ class EglGlesWindow(
     width: Int,
     height: Int,
     isResizable: Boolean
-) : AbstractGlfwWindow(name, handler, width, height, isResizable) {
+) : AbstractGlfwWindow(name, handler, width, height, isResizable), ContextWindow {
 
     override val logger = KotlinLogging.logger {}
 
-    override val backend: WindowBackend = EglWindowBackend
+    override val backend: WindowBackend
+        get() = EglWindowBackend
 
-    private val display: Long = eglGetDisplay(EGL_DEFAULT_DISPLAY)
-    private var surface: Long = -1
-    private var context: Long = -1
-    private var config: Long = -1
+    private val lifetime = DriverLifetime()
+    private var display = EGL_NO_DISPLAY
+    private var surface = EGL_NO_SURFACE
 
     override var isVsync: Boolean = true
         set(value) {
-            if(value && !field) {
-                eglSwapInterval(display, EGL_TRUE)
-            } else if(!value && field) {
-                eglSwapInterval(display, EGL_FALSE)
+            if (value != field && surface != EGL_NO_SURFACE) {
+                eglSwapInterval(display, if (value) EGL_TRUE else EGL_FALSE)
             }
 
             field = value
         }
 
-    init {
+    override fun configureWindow() {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API)
     }
 
-    override fun create() {
-        super.create()
-
+    override fun attachContext() {
         MemoryStack.stackPush().use { stack ->
             val major = stack.mallocInt(1)
             val minor = stack.mallocInt(1)
 
-            require(eglInitialize(display, major, minor)) { "EGL init failed" }
+            display = eglGetDisplay(EGL_DEFAULT_DISPLAY)
+            check(display != EGL_NO_DISPLAY) { "eglGetDisplay failed: ${eglGetError()}" }
+            check(eglInitialize(display, major, minor)) { "eglInitialize failed: ${eglGetError()}" }
+            lifetime.defer { eglTerminate(display) }
 
             logger.debug { "Created EGL display. EGL version: ${major[0]}.${minor[0]}" }
 
-            val eglAttribs = stack.mallocInt(17).apply {
-                put(EGL_RED_SIZE); put(8)
-                put(EGL_GREEN_SIZE); put(8)
-                put(EGL_BLUE_SIZE); put(8)
-                put(EGL_ALPHA_SIZE); put(8)
-                put(EGL_DEPTH_SIZE); put(24)
-                put(EGL_STENCIL_SIZE); put(8)
-                put(EGL_RENDERABLE_TYPE); put(EGL_OPENGL_ES2_BIT)
-                put(EGL_SURFACE_TYPE);  put(EGL_WINDOW_BIT)
-                put(EGL_NONE)
-                flip()
-            }
+            val config = chooseConfig(stack)
+            val ctxAttribs = stack.ints(EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE)
+            val context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctxAttribs)
+            check(context != EGL_NO_CONTEXT) { "eglCreateContext failed: ${eglGetError()}" }
+            lifetime.defer { eglDestroyContext(display, context) }
 
-            val numConfigs = stack.mallocInt(1)
-            val configs = stack.mallocPointer(1)
-
-            require(eglChooseConfig(display, eglAttribs, configs, numConfigs)) {
-                "eglChooseConfig failed: ${eglGetError()}"
-            }
-
-            require(numConfigs[0] != 0) {
-                "No suitable EGL config found for ANGLE"
-            }
-
-            config = configs[0]
-
-            val ctxAttribs = stack.mallocInt(3).apply {
-                put(EGL_CONTEXT_CLIENT_VERSION); put(2)
-                put(EGL_NONE)
-                flip()
-            }
-
-            context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctxAttribs)
-            require(context != EGL_NO_CONTEXT) { "eglCreateContext failed: ${eglGetError()}" }
-
-            val nativeWindow = when(Platform.get()) {
-                Platform.MACOSX -> glfwGetCocoaWindow(handle)
+            val nativeWindow = when (Platform.get()) {
+                Platform.MACOSX -> NativeEGLBridge.getNativeLayer(glfwGetCocoaWindow(handle))
                 Platform.WINDOWS -> glfwGetWin32Window(handle)
                 Platform.LINUX -> glfwGetX11Window(handle)
                 else -> error("Unsupported platform")
             }
 
-            surface = eglCreateWindowSurface(display, config, NativeEGLBridge.getNativeLayer(nativeWindow), null as IntBuffer?)
+            surface = eglCreateWindowSurface(display, config, nativeWindow, null as IntBuffer?)
 
-            require(surface != EGL_NO_SURFACE) {
+            check(surface != EGL_NO_SURFACE) {
                 "eglCreateWindowSurface failed: 0x${eglGetError().toString(16)}"
             }
+            lifetime.defer { eglDestroySurface(display, surface) }
 
-            require(eglMakeCurrent(display, surface, surface, context)) {
+            check(eglMakeCurrent(display, surface, surface, context)) {
                 "eglMakeCurrent failed: ${eglGetError()}"
             }
+            lifetime.defer { eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) }
+            if (!isVsync) eglSwapInterval(display, EGL_FALSE)
         }
         logger.debug { "Created EGL surface ${surface.toString(16)} via GLFW" }
     }
 
-    override fun close() {
-        logger.info { "Closing EGL window" }
+    private fun chooseConfig(stack: MemoryStack): Long {
+        val attributes = stack.ints(
+            EGL_RED_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 8,
+            EGL_DEPTH_SIZE, 24,
+            EGL_STENCIL_SIZE, 8,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_NONE
+        )
+        val count = stack.mallocInt(1)
+        val configs = stack.mallocPointer(1)
 
-        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
-        if (surface != EGL_NO_SURFACE) eglDestroySurface(display, surface)
-        if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context)
-        eglTerminate(display)
-
-        logger.debug { "Destroyed EGL surface $surface" }
-        logger.debug { "Destroyed EGL context $context" }
-        logger.info { "EGL window has been closed" }
-
-        super.close()
+        check(eglChooseConfig(display, attributes, configs, count)) { "eglChooseConfig failed: ${eglGetError()}" }
+        check(count[0] != 0) { "No suitable EGL config found" }
+        return configs[0]
     }
 
-    fun swapBuffers() {
+    override fun close() {
+        try {
+            lifetime.close()
+        } finally {
+            surface = EGL_NO_SURFACE
+            display = EGL_NO_DISPLAY
+            super.close()
+        }
+    }
+
+    override fun swapBuffers() {
         eglSwapBuffers(display, surface)
     }
 

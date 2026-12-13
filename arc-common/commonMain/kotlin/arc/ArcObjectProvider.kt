@@ -7,10 +7,9 @@ import arc.asset.RuntimeAsset
 import arc.asset.SimpleAssetStack
 import arc.asset.SimpleFileAsset
 import arc.asset.SimpleRuntimeAsset
-import arc.graphics.KorlibsCamera
-import arc.graphics.NativeDrawBuffer
 import arc.graphics.Camera
 import arc.graphics.DrawBuffer
+import arc.graphics.KorlibsCamera
 import arc.graphics.vertex.SimpleVertexFormat
 import arc.graphics.vertex.SimpleVertexFormatElement
 import arc.graphics.vertex.VertexFormat
@@ -19,42 +18,48 @@ import arc.math.AABB
 import arc.math.KorlibsAABB
 import arc.math.KorlibsRay
 import arc.math.Ray
-import arc.shader.SimpleShaderSettings
 import arc.shader.ShaderSettings
-import arc.util.SimpleColor
+import arc.shader.SimpleShaderSettings
 import arc.util.Color
+import arc.util.SimpleColor
 import arc.util.provider.ObjectProvider
-import arc.util.provider.TypeNotFoundException
 import arc.util.provider.register
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap
+import kotlin.jvm.JvmStatic
 import kotlin.reflect.KClass
 
-@Suppress("UNCHECKED_CAST")
 object ArcObjectProvider : ObjectProvider {
 
-    private val singletons = Object2ObjectOpenHashMap<KClass<*>, Any>()
-    private val factories = Object2ObjectOpenHashMap<KClass<*>, () -> Any>()
+    private val defaults = providerDefaults()
+    private val catalog = DriverCatalog()
+    private val shared = ObjectBindings()
+    private var active = shared
+    private var driver: ObjectBindings? = null
+
+    internal fun publish(bindings: ObjectBindings, application: Application.Provider) {
+        active = shared.withDriver(bindings, application)
+        driver = bindings
+    }
+
+    internal fun log(message: String) = defaults.log(message)
 
     override fun <T : Any> provideSingle(type: KClass<T>): T {
-        return singletons[type] as? T ?: throw TypeNotFoundException("Type $type has no object registered!")
+        return active.provideSingle(type)
     }
 
     override fun <T : Any> provideFactory(type: KClass<T>): T {
-        return (factories[type] ?: throw TypeNotFoundException("Type $type has no factory registered!")).invoke() as T
+        return active.provideFactory(type)
     }
 
     override fun <T : Any> register(type: KClass<T>, obj: T, overwrite: Boolean) {
-        require(overwrite || (!singletons.containsKey(type) && !factories.containsKey(type))) {
-            "Duplicate registration for type $type!"
-        }
-        singletons[type] = obj
+        require(driver?.contains(type) != true) { "Driver already provides $type" }
+        shared.register(type, obj, overwrite)
+        if (active !== shared) active.register(type, obj, overwrite)
     }
 
     override fun <T : Any> register(type: KClass<T>, factory: () -> T, overwrite: Boolean) {
-        require(overwrite || (!singletons.containsKey(type) && !factories.containsKey(type))) {
-            "Duplicate registration for type $type!"
-        }
-        factories[type] = factory as (() -> Any)
+        require(driver?.contains(type) != true) { "Driver already provides $type" }
+        shared.register(type, factory, overwrite)
+        if (active !== shared) active.register(type, factory, overwrite)
     }
 
     @JvmStatic
@@ -64,6 +69,7 @@ object ArcObjectProvider : ObjectProvider {
 
     @JvmStatic
     fun bootstrap() {
+        register(catalog)
         register<Ray.Factory>(KorlibsRay.Factory)
         register<AABB.Factory>(KorlibsAABB.Factory)
 
@@ -72,7 +78,7 @@ object ArcObjectProvider : ObjectProvider {
 
         register<VertexFormat.Builder>({ SimpleVertexFormat.Builder() })
         register<VertexFormatElement.Factory>(SimpleVertexFormatElement.Factory)
-        register<DrawBuffer.Factory>(NativeDrawBuffer.Factory)
+        register<DrawBuffer.Factory>(defaults.drawBuffer)
         register<ShaderSettings.Factory>(SimpleShaderSettings.Factory)
 
         register<RuntimeAsset.Factory>(SimpleRuntimeAsset.Factory)

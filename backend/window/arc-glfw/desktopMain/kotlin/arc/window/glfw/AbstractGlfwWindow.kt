@@ -36,12 +36,10 @@ import org.lwjgl.glfw.GLFW.glfwGetClipboardString
 import org.lwjgl.glfw.GLFW.glfwGetFramebufferSize
 import org.lwjgl.glfw.GLFW.glfwGetTime
 import org.lwjgl.glfw.GLFW.glfwHideWindow
-import org.lwjgl.glfw.GLFW.glfwInit
 import org.lwjgl.glfw.GLFW.glfwPollEvents
 import org.lwjgl.glfw.GLFW.glfwSetClipboardString
 import org.lwjgl.glfw.GLFW.glfwSetCursorEnterCallback
 import org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback
-import org.lwjgl.glfw.GLFW.glfwSetErrorCallback
 import org.lwjgl.glfw.GLFW.glfwSetFramebufferSizeCallback
 import org.lwjgl.glfw.GLFW.glfwSetInputMode
 import org.lwjgl.glfw.GLFW.glfwSetScrollCallback
@@ -51,11 +49,9 @@ import org.lwjgl.glfw.GLFW.glfwSetWindowSize
 import org.lwjgl.glfw.GLFW.glfwSetWindowTitle
 import org.lwjgl.glfw.GLFW.glfwShowWindow
 import org.lwjgl.glfw.GLFW.glfwSwapInterval
-import org.lwjgl.glfw.GLFW.glfwTerminate
 import org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout
 import org.lwjgl.glfw.GLFW.glfwWindowHint
 import org.lwjgl.glfw.GLFW.glfwWindowShouldClose
-import org.lwjgl.glfw.GLFWErrorCallback
 import org.lwjgl.system.MemoryUtil
 
 @Suppress("UNUSED_PARAMETER")
@@ -69,9 +65,8 @@ abstract class AbstractGlfwWindow(
 
     protected abstract val logger: KLogger
 
-    private val defaultErrorCallback = GLFWErrorCallback.create(AbstractGlfwWindow::bootCrash)
-
-    override val backend: WindowBackend = GlfwWindowBackend
+    override val backend: WindowBackend
+        get() = GlfwWindowBackend
 
     override var handle: Long = 0
     override var position: Vector2I = Vector2I(0, 0)
@@ -95,6 +90,7 @@ abstract class AbstractGlfwWindow(
         private set
     private var cursorX = 0.0
     private var cursorY = 0.0
+    private var initialized = false
     private var closed = false
     private val cursors = mutableMapOf<CursorShape, Long>()
 
@@ -112,7 +108,7 @@ abstract class AbstractGlfwWindow(
         set(value) {
             field = value
 
-            glfwSetWindowTitle(handle, value)
+            if (handle != MemoryUtil.NULL) glfwSetWindowTitle(handle, value)
         }
 
     override val timeFromInitialize: Double
@@ -120,10 +116,8 @@ abstract class AbstractGlfwWindow(
 
     override var isHidden: Boolean = false
         set(value) {
-            if (value && !field) {
-                glfwHideWindow(handle)
-            } else if (!value && field) {
-                glfwShowWindow(handle)
+            if (handle != MemoryUtil.NULL && value != field) {
+                if (value) glfwHideWindow(handle) else glfwShowWindow(handle)
             }
 
             field = value
@@ -131,10 +125,8 @@ abstract class AbstractGlfwWindow(
 
     override var isVsync: Boolean = true
         set(value) {
-            if (value && !field) {
-                glfwSwapInterval(GLFW_TRUE)
-            } else if (!value && field) {
-                glfwSwapInterval(GLFW_FALSE)
+            if (handle != MemoryUtil.NULL && value != field) {
+                glfwSwapInterval(if (value) GLFW_TRUE else GLFW_FALSE)
             }
 
             field = value
@@ -142,32 +134,22 @@ abstract class AbstractGlfwWindow(
 
     override var isShowCursor: Boolean = true
         set(value) {
-            if (value && !field) {
-                glfwSetInputMode(
-                    handle,
-                    GLFW_CURSOR,
-                    GLFW_CURSOR_NORMAL
-                )
-            } else if (!value && field) {
-                glfwSetInputMode(
-                    handle,
-                    GLFW_CURSOR,
-                    GLFW_CURSOR_DISABLED
-                )
+            if (handle != MemoryUtil.NULL && value != field) {
+                glfwSetInputMode(handle, GLFW_CURSOR, if (value) GLFW_CURSOR_NORMAL else GLFW_CURSOR_DISABLED)
             }
 
             field = value
         }
 
-    init {
-        glfwSetErrorCallback(defaultErrorCallback)
+    /**
+     * Set driver-specific hints before the native window is created.
+     */
+    protected open fun configureWindow() {}
 
-        check(glfwInit()) { "Unable to initialize GLFW" }
-
-        glfwDefaultWindowHints()
-        glfwWindowHint(GLFW_VISIBLE, if (isHidden) GLFW_FALSE else GLFW_TRUE)
-        glfwWindowHint(GLFW_RESIZABLE, if (isResizable) GLFW_TRUE else GLFW_FALSE)
-    }
+    /**
+     * Make the graphics context current if required by the presentation adapter.
+     */
+    protected open fun attachContext() {}
 
     override fun setCursor(shape: CursorShape) {
         require(handle != 0L && !closed)
@@ -191,14 +173,48 @@ abstract class AbstractGlfwWindow(
     }
 
     override fun create() {
-        handle = glfwCreateWindow(width, height, name, MemoryUtil.NULL, MemoryUtil.NULL)
+        check(!closed && !initialized) { "GLFW window has already been created or closed" }
+        try {
+            GlfwRuntime.acquire()
+            initialized = true
 
+            glfwDefaultWindowHints()
+            glfwWindowHint(GLFW_VISIBLE, if (isHidden) GLFW_FALSE else GLFW_TRUE)
+            glfwWindowHint(GLFW_RESIZABLE, if (isResizable) GLFW_TRUE else GLFW_FALSE)
+            configureWindow()
+
+            handle = glfwCreateWindow(width, height, name, MemoryUtil.NULL, MemoryUtil.NULL)
+            if (handle == MemoryUtil.NULL) throw WindowException("Unable to create GLFW window")
+            if (!isShowCursor) glfwSetInputMode(handle, GLFW_CURSOR, GLFW_CURSOR_DISABLED)
+            attachContext()
+            registerCallbacks()
+            refreshMetrics()
+
+            logger.atInfo {
+                message = "Initialized GLFW window"
+                payload = mapOf(
+                    "name" to name,
+                    "width" to width,
+                    "height" to height,
+                    "resizable" to isResizable,
+                    "isVsync" to isVsync
+                )
+            }
+        } catch (failure: Throwable) {
+            runCatching { close() }.onFailure(failure::addSuppressed)
+            throw failure
+        }
+    }
+
+    private fun registerCallbacks() {
         glfwSetWindowPosCallback(handle, ::onMove)
         glfwSetFramebufferSizeCallback(handle, ::onResize)
         glfwSetWindowFocusCallback(handle, ::onFocus)
-        glfwSetCursorEnterCallback(handle, ::onEnter)
         glfwSetCursorPosCallback(handle, ::onCursorMove)
         glfwSetScrollCallback(handle, ::onScroll)
+        glfwSetCursorEnterCallback(handle) { window, entered ->
+            events.enqueue(PointerBoundary(entered, events.nextSequence(), System.nanoTime(), window))
+        }
         GLFW.glfwSetWindowSizeCallback(handle) { _, _, _ -> refreshMetrics() }
         GLFW.glfwSetWindowContentScaleCallback(handle) { _, _, _ -> refreshMetrics() }
         GLFW.glfwSetWindowIconifyCallback(handle) { _, _ -> refreshMetrics() }
@@ -215,48 +231,34 @@ abstract class AbstractGlfwWindow(
         GLFW.glfwSetCharCallback(handle) { _, codepoint ->
             events.enqueue(UnicodeCommit(String(Character.toChars(codepoint)), events.nextSequence(), System.nanoTime(), handle))
         }
-
-        val arrWidth = IntArray(1)
-        val arrHeight = IntArray(1)
-        glfwGetFramebufferSize(handle, arrWidth, arrHeight)
-        width = arrWidth[0]
-        height = arrHeight[0]
-        refreshMetrics()
-
-        logger.atInfo {
-            message = "Initialized GLFW window"
-            payload = mapOf(
-                "name" to name,
-                "width" to width,
-                "height" to height,
-                "resizable" to isResizable,
-                "isVsync" to isVsync
-            )
-        }
     }
 
     override fun close() {
         if (closed) return
         closed = true
         events.close()
-        cursors.values.forEach(GLFW::glfwDestroyCursor)
-        cursors.clear()
-        logger.info { "Closing GLFW window" }
+        if (!initialized) return
 
-        if (handle != MemoryUtil.NULL) {
-            Callbacks.glfwFreeCallbacks(handle)
-            glfwDestroyWindow(handle)
-            logger.debug { "Destroyed GLFW window $handle" }
-            handle = MemoryUtil.NULL
+        try {
+            cursors.values.forEach(GLFW::glfwDestroyCursor)
+            cursors.clear()
+            logger.info { "Closing GLFW window" }
+
+            if (handle != MemoryUtil.NULL) {
+                Callbacks.glfwFreeCallbacks(handle)
+                glfwDestroyWindow(handle)
+                logger.debug { "Destroyed GLFW window $handle" }
+                handle = MemoryUtil.NULL
+            }
+        } finally {
+            initialized = false
+            GlfwRuntime.release()
         }
-        glfwSetErrorCallback(null)
-        defaultErrorCallback.close()
-        glfwTerminate()
 
         logger.info { "GLFW window has been closed" }
     }
 
-    fun pollEvents() {
+    override fun pollEvents() {
         glfwPollEvents()
         events.drainAutomatically()
     }
@@ -306,10 +308,6 @@ abstract class AbstractGlfwWindow(
         handler.focus(focus)
     }
 
-    private fun onEnter(handle: Long, entered: Boolean) {
-        events.enqueue(PointerBoundary(entered, events.nextSequence(), System.nanoTime(), handle))
-    }
-
     private fun refreshMetrics() {
         val w = IntArray(1)
         val h = IntArray(1)
@@ -318,7 +316,7 @@ abstract class AbstractGlfwWindow(
         val sx = FloatArray(1)
         val sy = FloatArray(1)
         GLFW.glfwGetWindowSize(handle, w, h)
-        GLFW.glfwGetFramebufferSize(handle, fw, fh)
+        glfwGetFramebufferSize(handle, fw, fh)
         GLFW.glfwGetWindowContentScale(handle, sx, sy)
         width = fw[0]
         height = fh[0]
@@ -364,10 +362,5 @@ abstract class AbstractGlfwWindow(
         )
 
         private fun symbol(key: Int) = KEY_SYMBOLS[key] ?: KeySymbol.UNKNOWN
-
-        @JvmStatic
-        private fun bootCrash(code: Int, text: Long) {
-            throw WindowException("GLFW error $code: ${MemoryUtil.memUTF8(text)}")
-        }
     }
 }

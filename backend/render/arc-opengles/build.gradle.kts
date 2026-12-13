@@ -11,11 +11,10 @@ kotlin {
             api(projects.arcCommon)
         }
         desktopMain.dependencies {
-            implementation(projects.arcEgl)
+            runtimeOnly(projects.arcEgl)
             implementation(libs.commonsIo)
 
             lwjglDesktop(libs.lwjgl.opengles)
-            lwjglDesktop(libs.lwjgl.glfw)
         }
     }
 }

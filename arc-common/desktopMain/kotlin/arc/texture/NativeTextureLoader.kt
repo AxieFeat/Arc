@@ -2,8 +2,6 @@ package arc.texture
 
 import arc.buffer.nioView
 import com.ditchoom.buffer.PlatformBuffer
-import org.lwjgl.stb.STBImage
-import org.lwjgl.system.MemoryStack
 import java.nio.ByteBuffer
 
 /**
@@ -25,19 +23,7 @@ class NativeTextureLoader private constructor(
             return upload(width, height, pixels)
         }
 
-        MemoryStack.stackPush().use { stack ->
-            val w = stack.mallocInt(1)
-            val h = stack.mallocInt(1)
-            val channels = stack.mallocInt(1)
-            val decoded = STBImage.stbi_load_from_memory(pixels, w, h, channels, 4)
-                ?: error("Image file not loaded: " + STBImage.stbi_failure_reason())
-
-            try {
-                return upload(w[0], h[0], decoded)
-            } finally {
-                STBImage.stbi_image_free(decoded)
-            }
-        }
+        return NativeImageDecoder.decode(pixels, upload)
     }
 
     class Factory(upload: (Int, Int, ByteBuffer) -> TextureAtlas) : TextureAtlasLoader.Factory, TextureLoader.Factory {

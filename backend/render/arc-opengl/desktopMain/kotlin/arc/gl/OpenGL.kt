@@ -1,13 +1,25 @@
 package arc.gl
 
+import arc.ArcRuntime
 import arc.gl.graphics.GlRenderContext
+import arc.graphics.GraphicsDriver
 import arc.graphics.RenderContext
+import arc.util.provider.ObjectProvider
+import arc.window.OpenGLSurfaceRequest
+import arc.window.defaultWindowDriver
 import org.lwjgl.opengl.GL
 
 /**
  * This object represents OpenGL implementation of engine.
  */
-object OpenGL {
+object OpenGL : GraphicsDriver {
+
+    override val id = "opengl"
+    override val surface = OpenGLSurfaceRequest(4, 1)
+
+    override fun register(provider: ObjectProvider) {
+        GlFactoryProvider.bootstrap(provider)
+    }
 
     /**
      * Render services for an externally owned current OpenGL context after GL.createCapabilities().
@@ -21,10 +33,13 @@ object OpenGL {
     }
 
     /**
-     * Preload OpenGL implementations.
+     * Select OpenGL with its default GLFW window.
      */
     @JvmStatic
     fun preload() {
-        GlFactoryProvider.bootstrap()
+        ArcRuntime.configure {
+            window(defaultWindowDriver("glfw"))
+            graphics(OpenGL)
+        }
     }
 }

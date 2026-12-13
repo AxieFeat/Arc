@@ -46,7 +46,7 @@ interface DrawBuffer : VertexConsumer, Cleanable {
     val bufferSize: Int
 
     /**
-     * Byte buffer, where stored all vertex data. Use it only if you know what to do.
+     * Borrowed little-endian vertex storage. The storage and its views expire when this buffer closes.
      */
     val byteBuffer: PlatformBuffer
 
@@ -76,12 +76,13 @@ interface DrawBuffer : VertexConsumer, Cleanable {
     fun clear()
 
     /**
-     * Build current buffer in vertex buffer.
+     * Finishes the last vertex and uploads the active range to an owned vertex buffer.
+     * The backend consumes or copies the bytes before returning. More vertices may be appended.
      */
     fun build(): VertexBuffer
 
     /**
-     * Build current buffer in vertex array buffer.
+     * Uploads to an owned vertex array buffer with the same source lifetime as [build].
      */
     fun buildArray(): VertexArrayBuffer
 

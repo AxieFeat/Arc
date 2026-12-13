@@ -5,6 +5,7 @@ plugins {
 dependencies {
     implementation(libs.gson)
     implementation(projects.arcExtra)
+    implementation(projects.arcGlfw)
     implementation(projects.arcOpengl)
     implementation(projects.arcOpengles)
     implementation(projects.arcVulkan)
@@ -34,7 +35,14 @@ tasks.register<JavaExec>("runDemo") {
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("arc.demo.MainKt")
 
-    systemProperty("arc.application", providers.gradleProperty("arc.application").getOrElse("opengl"))
+    val graphics = providers.gradleProperty("arc.application").getOrElse("opengl")
+    val window = providers.gradleProperty("arc.window").getOrElse(if (graphics == "opengles") "egl" else "glfw")
+    systemProperty("arc.window", window)
+    systemProperty("arc.application", graphics)
+    if (window == "egl" || graphics == "opengles") {
+        systemProperty("org.lwjgl.librarypath", rootProject.file("natives").absolutePath)
+        systemProperty("java.library.path", rootProject.file("natives").absolutePath)
+    }
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
     providers.gradleProperty("arc.demo.frames").orNull?.let { systemProperty("arc.demo.frames", it) }
 }

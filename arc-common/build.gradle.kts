@@ -6,9 +6,13 @@ plugins {
 }
 
 kotlin {
+    wasmBrowser()
+
     sourceSets {
         commonMain.dependencies {
             api(projects.arcCore)
+
+            implementation(libs.kotlinx.coroutines)
         }
         desktopMain.dependencies {
             implementation(libs.fastutil)

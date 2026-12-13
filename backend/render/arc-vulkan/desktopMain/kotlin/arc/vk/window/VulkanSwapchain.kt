@@ -5,6 +5,7 @@ import arc.vk.device.VulkanDevice
 import arc.vk.device.VulkanImage
 import arc.vk.device.VulkanPhysicalDevice
 import arc.vk.util.VkUtils.vkCheck
+import arc.window.Window
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.KHRSurface.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR
 import org.lwjgl.vulkan.KHRSurface.VK_PRESENT_MODE_FIFO_KHR
@@ -12,6 +13,7 @@ import org.lwjgl.vulkan.KHRSurface.VK_PRESENT_MODE_IMMEDIATE_KHR
 import org.lwjgl.vulkan.KHRSurface.VK_PRESENT_MODE_MAILBOX_KHR
 import org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfaceCapabilitiesKHR
 import org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfacePresentModesKHR
+import org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfaceSupportKHR
 import org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
 import org.lwjgl.vulkan.KHRSwapchain.vkAcquireNextImageKHR
 import org.lwjgl.vulkan.KHRSwapchain.vkCreateSwapchainKHR
@@ -26,6 +28,7 @@ import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_UNDEFINED
 import org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT
 import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
 import org.lwjgl.vulkan.VK10.VK_SHARING_MODE_CONCURRENT
+import org.lwjgl.vulkan.VK10.VK_TRUE
 import org.lwjgl.vulkan.VK10.vkCmdBlitImage
 import org.lwjgl.vulkan.VK10.vkDestroySemaphore
 import org.lwjgl.vulkan.VkCommandBuffer
@@ -36,7 +39,8 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR
 
 internal class VulkanSwapchain(
     private val device: VulkanDevice,
-    window: GlfwVkWindow,
+    window: Window,
+    surface: Long,
     previous: Long
 ) : Cleanable {
 
@@ -54,7 +58,12 @@ internal class VulkanSwapchain(
     init {
         MemoryStack.stackPush().use { stack ->
             val physical = device.physical
-            val surface = window.surface
+            if (previous == VK_NULL_HANDLE) {
+                val supported = stack.ints(0)
+                vkCheck(vkGetPhysicalDeviceSurfaceSupportKHR(physical.handle, physical.present, surface, supported), "Get presentation support")
+                check(supported[0] == VK_TRUE) { "The present queue does not support this surface" }
+            }
+
             val caps = VkSurfaceCapabilitiesKHR.calloc(stack)
             vkCheck(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical.handle, surface, caps), "Get surface capabilities")
 
@@ -104,7 +113,7 @@ internal class VulkanSwapchain(
         }
     }
 
-    fun matches(window: GlfwVkWindow): Boolean {
+    fun matches(window: Window): Boolean {
         return width == window.width && height == window.height && vsync == window.isVsync
     }
 

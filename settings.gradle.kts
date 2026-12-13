@@ -11,6 +11,18 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+
+        // PREFER_SETTINGS ignores the distribution repositories added by the Kotlin/Wasm plugin.
+        ivy("https://nodejs.org/dist") {
+            content { includeModule("org.nodejs", "node") }
+            patternLayout { artifact("v[revision]/[artifact]-v[revision]-[classifier].[ext]") }
+            metadataSources { artifact() }
+        }
+        ivy("https://github.com/yarnpkg/yarn/releases/download") {
+            content { includeModule("com.yarnpkg", "yarn") }
+            patternLayout { artifact("v[revision]/[artifact]-v[revision].[ext]") }
+            metadataSources { artifact() }
+        }
     }
 }
 

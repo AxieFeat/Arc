@@ -1,10 +1,10 @@
 package arc.samples
 
 import arc.Application
-import arc.ArcObjectProvider
 import arc.gl.OpenGL
 import arc.vk.Vulkan
 import arc.vk.VulkanUnavailableException
+import kotlinx.coroutines.runBlocking
 import kotlinx.io.files.Path
 import java.io.File
 import java.nio.file.Files
@@ -16,12 +16,13 @@ private const val VULKAN = "vulkan"
 private const val STATUS = "status"
 private const val REASON = "reason"
 
-fun main() {
+// Resume suspending asset reads on the thread that owns the window and graphics context.
+fun main() = runBlocking {
     val sample = System.getProperty("arc.sample", "S01")
     val backend = System.getProperty("arc.application", OPENGL)
     val seed = System.getProperty("arc.sample.seed", "0").toInt()
-    require(sample == "S01") { "Unknown sample '$sample'" }
-    require(backend == OPENGL || backend == VULKAN) { "Unknown backend '$backend'" }
+    require(sample in setOf("S01", "S02", "S03", "S04")) { "Unknown sample '$sample'" }
+    require(backend.isNotEmpty() && backend.all { it.isLetterOrDigit() || it == '-' }) { "Invalid backend '$backend'" }
 
     // Keep every result, including failed frames, separate from previous runs.
     val root = File(System.getProperty("arc.sample.output", "build/reports/samples"), "$sample/$seed")
@@ -33,7 +34,7 @@ fun main() {
     report["backend"] = backend
 
     val result = runCatching {
-        runSample(backend, ControlFrame(seed), directory, report)
+        runSample(sample, backend, ControlFrame(seed), directory, report)
     }.onFailure {
         report[STATUS] = "FAILED"
         report[REASON] = it.toString()
@@ -45,7 +46,7 @@ fun main() {
     result.getOrThrow()
 }
 
-private fun runSample(backend: String, frame: ControlFrame, directory: File, report: Properties) {
+private suspend fun runSample(sample: String, backend: String, frame: ControlFrame, directory: File, report: Properties) {
     val optional = backend == VULKAN && java.lang.Boolean.getBoolean("arc.sample.optional")
     if (optional && !System.getProperty("arc.vulkan.test", "true").toBooleanStrict()) {
         report[STATUS] = "SKIPPED"
@@ -53,17 +54,8 @@ private fun runSample(backend: String, frame: ControlFrame, directory: File, rep
         return
     }
 
-    ArcObjectProvider.install()
-    ArcObjectProvider.bootstrap()
-
-    when (backend) {
-        OPENGL -> OpenGL.preload()
-        VULKAN -> Vulkan.preload()
-    }
-
-    val application = Application.find()
-    try {
-        application.init()
+    val application = try {
+        startApplication(sample, backend, report)
     } catch (failure: VulkanUnavailableException) {
         if (!optional) throw failure
         report[STATUS] = "UNAVAILABLE"
@@ -73,7 +65,9 @@ private fun runSample(backend: String, frame: ControlFrame, directory: File, rep
 
     try {
         application.window.isHidden = true
-        check(application.backend.name == backend) { "Expected $backend, got ${application.backend.name}" }
+        check(backend == "auto" || application.backend.name == backend) { "Expected $backend, got ${application.backend.name}" }
+        report["backend"] = application.backend.name
+        if (sample == "S04") application.verifyDrivers(report)
 
         val device = application.backend.device
         report["os"] = device.os.name
@@ -82,21 +76,60 @@ private fun runSample(backend: String, frame: ControlFrame, directory: File, rep
         report["window"] = application.window.backend.name
         report["windowVersion"] = application.window.backend.version
 
-        frame.render(application.renderContext)
-        application.screenshot(Path(directory.absolutePath), "frame.png")
-
-        val image = checkNotNull(ImageIO.read(File(directory, "frame.png"))) { "Cannot read frame.png" }
-        report["width"] = image.width.toString()
-        report["height"] = image.height.toString()
-
-        check(image.width == application.window.width && image.height == application.window.height) {
-            "Screenshot size ${image.width} x ${image.height} differs from the framebuffer size"
+        if (sample == "S03") {
+            application.runRecovery(frame, directory, report)
+        } else {
+            application.runControlFrame(frame, sample, directory, report)
         }
-        check(image.colorModel.hasAlpha()) { "Missing alpha channel in frame.png" }
-        frame.verify(image.width, image.height, image::getRGB)
     } finally {
         application.close()
     }
 
     report[STATUS] = "PASSED"
+}
+
+private fun startApplication(sample: String, backend: String, report: Properties): Application {
+    val application = createApplication {
+        when {
+            sample == "S04" -> configureDrivers(backend, report)
+            backend == OPENGL -> OpenGL.preload()
+            backend == VULKAN -> Vulkan.preload()
+            else -> error("Unknown backend '$backend'")
+        }
+    }
+
+    application.init()
+    return application
+}
+
+private suspend fun Application.runControlFrame(frame: ControlFrame, sample: String, directory: File, report: Properties) {
+    val context = renderContext
+    frame.withScene(context) { draw ->
+        if (sample == "S02") {
+            runFrameLoops(draw, report) { frame.capture(this, directory, "manual.png", report) }
+        } else {
+            context.beginFrame()
+            try {
+                draw()
+            } finally {
+                context.endFrame()
+            }
+        }
+
+        frame.capture(this, directory, "frame.png", report)
+    }
+}
+
+private fun ControlFrame.capture(application: Application, directory: File, name: String, report: Properties) {
+    application.screenshot(Path(directory.absolutePath), name)
+
+    val image = checkNotNull(ImageIO.read(File(directory, name))) { "Cannot read $name" }
+    report["width"] = image.width.toString()
+    report["height"] = image.height.toString()
+
+    check(image.width == application.window.width && image.height == application.window.height) {
+        "Screenshot size ${image.width} x ${image.height} differs from the framebuffer size"
+    }
+    check(image.colorModel.hasAlpha()) { "Missing alpha channel in $name" }
+    verify(image.width, image.height, image::getRGB)
 }
