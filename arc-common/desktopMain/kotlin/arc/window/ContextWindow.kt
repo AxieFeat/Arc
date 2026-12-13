@@ -10,6 +10,14 @@ interface ContextWindow : Window {
      */
     val externalContext: Boolean get() = false
 
+    /**
+     * Deliver input before drawing. A resize during delivery can change the drawable state.
+     */
+    fun prepareFrame(): Boolean {
+        if (metrics.drawable) pollEvents() else waitEvents()
+        return metrics.drawable
+    }
+
     fun swapBuffers()
 }
 
@@ -27,6 +35,7 @@ class ExternalContextWindow(
 
     override fun create() = Unit
     override fun pollEvents() = poll()
+    override fun waitEvents(timeout: Double) = poll()
     override fun swapBuffers() = present()
     override fun close() = Unit
 }

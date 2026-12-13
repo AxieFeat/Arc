@@ -127,6 +127,12 @@ interface Window {
     fun pollEvents() {}
 
     /**
+     * Wait for input for at most [timeout] seconds while the drawable is unavailable.
+     * Event-driven hosts retain control of their own scheduler.
+     */
+    fun waitEvents(timeout: Double = IDLE_TIMEOUT) = pollEvents()
+
+    /**
      * Closes the window and releases any associated resources.
      */
     fun close()
@@ -150,6 +156,8 @@ interface Window {
     }
 
     companion object {
+
+        private const val IDLE_TIMEOUT = 0.05
 
         /**
          * Creates an adapter using the window factory negotiated for this application.

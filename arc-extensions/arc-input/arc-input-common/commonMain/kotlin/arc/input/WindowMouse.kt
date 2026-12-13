@@ -32,13 +32,13 @@ internal class WindowMouse(
         previousPosition = position
         position = Vector2F(event.x.toFloat(), event.y.toFloat())
 
-        // The first sample after capture, UI masking or a focus change establishes the origin.
+        // Only absolute motion needs a new origin. Relative devices already report a displacement.
         if (generation != current) {
             generation = current
             previousPosition = position
-            movement = ZERO
+            movement = event.relative ?: ZERO
         } else {
-            movement += Vector2F((event.x - lastX).toFloat(), (event.y - lastY).toFloat())
+            movement += event.relative ?: Vector2F((event.x - lastX).toFloat(), (event.y - lastY).toFloat())
         }
         lastX = event.x
         lastY = event.y

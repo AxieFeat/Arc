@@ -167,7 +167,7 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
     }
 
     override fun beginFrame() {
-        GlesApplication.window.pollEvents()
+        if (!GlesApplication.window.prepareFrame()) return
 
         clear(depth = true)
         resetViewport()
@@ -175,7 +175,7 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
 
     override fun endFrame() {
         resetBindings()
-        GlesApplication.window.swapBuffers()
+        if (GlesApplication.window.metrics.drawable) GlesApplication.window.swapBuffers()
     }
 
     override fun enableDepthTest() {

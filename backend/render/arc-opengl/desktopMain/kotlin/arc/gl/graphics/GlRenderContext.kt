@@ -186,7 +186,7 @@ internal object GlRenderContext : AbstractImmediateRenderContext() {
     }
 
     override fun beginFrame() {
-        GlApplication.window.pollEvents()
+        if (!GlApplication.window.prepareFrame()) return
 
         clear(depth = true)
         resetViewport()
@@ -194,7 +194,7 @@ internal object GlRenderContext : AbstractImmediateRenderContext() {
 
     override fun endFrame() {
         resetBindings()
-        GlApplication.window.swapBuffers()
+        if (GlApplication.window.metrics.drawable) GlApplication.window.swapBuffers()
     }
 
     override fun enableDepthTest() {

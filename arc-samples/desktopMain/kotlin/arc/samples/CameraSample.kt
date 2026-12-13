@@ -50,7 +50,7 @@ private suspend fun Application.runInteractive(scene: CameraScene, draw: () -> U
 private fun Application.verifyCamera(scene: CameraScene, draw: () -> Unit, directory: File, report: Properties) {
     val output = Path(directory.absolutePath)
     val initial = renderCamera(draw, output, "initial.png")
-    val recording = CameraScenario(scene).record()
+    val recording = CameraScenario.record(scene)
     val file = File(directory, "actions.txt")
     file.writeText(CameraRecording.encode(recording))
 

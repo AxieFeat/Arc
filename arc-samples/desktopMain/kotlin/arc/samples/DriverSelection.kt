@@ -19,14 +19,19 @@ import arc.window.Window
 import arc.window.WindowDriver
 import arc.window.WindowException
 import arc.window.WindowHandler
-import arc.window.glfw.GLFW
+import arc.window.defaultWindowDriver
 import java.util.Properties
 
-internal fun configureCamera(backend: String) {
-    val window = System.getProperty("arc.window", "glfw")
+private val testWindowId = System.getProperty("arc.window", "glfw")
+private val testWindow by lazy {
+    defaultWindowDriver(if (testWindowId == "auto") "glfw" else testWindowId)
+}
+
+internal fun configureDesktop(backend: String, defaultWindow: String) {
+    val window = System.getProperty("arc.window", defaultWindow)
 
     ArcRuntime.configure {
-        register(GLFW)
+        register(defaultWindowDriver(if (window == "auto") defaultWindow else window))
         register(Vulkan)
         register(OpenGL)
 
@@ -36,15 +41,14 @@ internal fun configureCamera(backend: String) {
 }
 
 internal fun configureDrivers(backend: String, report: Properties) {
-    val window = System.getProperty("arc.window", "glfw")
-    report["requestedWindow"] = window
+    report["requestedWindow"] = testWindowId
     report["requestedGraphics"] = backend
 
     // Fail after the native window exists, then retry with the real surface adapter.
     val failing = FailingWindowDriver()
     // Keep this fault deterministic even on machines without a Vulkan driver.
     val probe = if (backend == "auto") OpenGL.id else backend
-    ArcRuntime.configure { selectDrivers(failing, window, probe) }
+    ArcRuntime.configure { selectDrivers(failing, testWindowId, probe) }
     val rejected = Application.find()
     val failure = runCatching { rejected.init() }.exceptionOrNull()
     if (failure !== failing.failure) {
@@ -55,7 +59,7 @@ internal fun configureDrivers(backend: String, report: Properties) {
     report["rolledBackWindows"] = failing.closed.toString()
     report["failedProbe"] = probe
 
-    ArcRuntime.configure { selectDrivers(GLFW, window, backend) }
+    ArcRuntime.configure { selectDrivers(testWindow, testWindowId, backend) }
     val selected = Application.find()
     check(selected !== rejected)
     check(runCatching { rejected.init() }.exceptionOrNull() is IllegalStateException)
@@ -88,7 +92,7 @@ private fun verifyConflict(application: Application) {
 
     val conflict = runCatching {
         ArcRuntime.configure {
-            window(GLFW)
+            window(testWindow)
             graphics(conflicting)
         }
     }
@@ -98,8 +102,8 @@ private fun verifyConflict(application: Application) {
 }
 
 internal fun Application.verifyDrivers(report: Properties) {
-    check(window.backend.name == GLFW.id && ArcRuntime.enabledFeatures == setOf("scopedPass"))
-    val result = runCatching { ArcRuntime.configure { window(GLFW) } }
+    check(window.backend.name == testWindow.id && ArcRuntime.enabledFeatures == setOf("scopedPass"))
+    val result = runCatching { ArcRuntime.configure { window(testWindow) } }
     check(result.exceptionOrNull() is IllegalStateException && Application.find() === this)
     report["liveChangeRejected"] = "true"
 
@@ -117,13 +121,13 @@ internal fun Application.verifyDrivers(report: Properties) {
 
 private class FailingWindowDriver : WindowDriver {
 
-    override val id = GLFW.id
+    override val id = testWindow.id
     val failure = WindowException("Simulated surface creation failure")
     var opened = 0
     var closed = 0
 
     override fun factory(request: SurfaceRequest): Window.Factory? {
-        val factory = GLFW.factory(request) ?: return null
+        val factory = testWindow.factory(request) ?: return null
         return object : Window.Factory {
             override fun create(name: String, handler: WindowHandler, width: Int, height: Int, isResizable: Boolean): Window {
                 val window = factory.create(name, handler, width, height, isResizable)

@@ -8,12 +8,12 @@ import arc.font.SimpleFontExtension
 import arc.gl.OpenGL
 import arc.gles.OpenGLES
 import arc.input.InputEngine
+import arc.input.SdlInputExtension
 import arc.input.WindowInputEngine
 import arc.model.SimpleModelExtension
 import arc.util.provider.register
 import arc.vk.Vulkan
 import arc.window.defaultWindowDriver
-import arc.window.glfw.GLFW
 
 fun main() {
     // Preload factories.
@@ -23,14 +23,12 @@ fun main() {
     val windowId = System.getProperty("arc.window", "glfw")
     val graphicsId = System.getProperty("arc.application", "opengl")
     val triangle = windowId == "egl" || graphicsId == OpenGLES.id
+    val defaultWindow = if (triangle) "egl" else "glfw"
     ArcRuntime.configure {
-        register(GLFW)
+        register(defaultWindowDriver(if (windowId == "auto") defaultWindow else windowId))
         register(Vulkan)
         register(OpenGL)
-        if (triangle) {
-            register(defaultWindowDriver("egl"))
-            register(OpenGLES)
-        }
+        if (triangle) register(OpenGLES)
 
         window(windowId)
         graphics(graphicsId)
@@ -45,8 +43,11 @@ fun main() {
     val provider = ArcObjectProvider
 
     // Load extensions.
-    val input = WindowInputEngine()
-    provider.register<InputEngine.Provider>(input)
+    val input = if (windowId == "sdl") {
+        SdlInputExtension.bootstrap(provider)
+    } else {
+        WindowInputEngine().also { provider.register<InputEngine.Provider>(it) }
+    }
     AlAudioExtension.bootstrap(provider)
     SimpleModelExtension.bootstrap(provider)
     SimpleFontExtension.bootstrap(provider)

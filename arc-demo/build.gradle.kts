@@ -2,10 +2,25 @@ plugins {
     id("arc.base")
 }
 
+val useSdl = providers.gradleProperty("arc.window").orNull == "sdl"
+
+if (useSdl) {
+    configurations.named("runtimeClasspath") {
+        exclude(module = "arc-glfw")
+        exclude(module = "lwjgl-glfw")
+        exclude(module = "arc-egl")
+    }
+}
+
 dependencies {
     implementation(libs.gson)
     implementation(projects.arcExtra)
-    implementation(projects.arcGlfw)
+    if (useSdl) {
+        implementation(projects.arcExtensions.arcInput.arcInputSdl)
+    } else {
+        compileOnly(projects.arcExtensions.arcInput.arcInputSdl)
+        implementation(projects.arcGlfw)
+    }
     implementation(projects.arcOpengl)
     implementation(projects.arcOpengles)
     implementation(projects.arcVulkan)
@@ -19,7 +34,7 @@ dependencies {
 
     // YOU MUSTN'T IMPLEMENT LWJGL IN REAL PROJECT, IT'S ONLY FOR TESTING FEATURES
     lwjgl(libs.lwjgl.lib)
-    lwjgl(libs.lwjgl.glfw)
+    if (!useSdl) lwjgl(libs.lwjgl.glfw)
     lwjgl(libs.lwjgl.openal)
     lwjgl(libs.lwjgl.stb)
     lwjgl(libs.lwjgl.opengl)
@@ -34,6 +49,7 @@ tasks.register<JavaExec>("runDemo") {
 
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("arc.demo.MainKt")
+    if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 
     val graphics = providers.gradleProperty("arc.application").getOrElse("opengl")
     val window = providers.gradleProperty("arc.window").getOrElse(if (graphics == "opengles") "egl" else "glfw")

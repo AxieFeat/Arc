@@ -1,19 +1,13 @@
 package arc.window.glfw
 
 import arc.input.KeyCode
-import arc.input.KeyType
-import arc.window.KeySymbol
+import arc.window.WindowKeyMap
 import org.lwjgl.glfw.GLFW
 
 /**
  * Translate GLFW input tokens in both directions. Never pass an Arc ID to a native query.
  */
-object GlfwKeys {
-
-    private val keys = Array(GLFW.GLFW_KEY_LAST + 1) { KeyCode.UNKNOWN }
-    private val buttons = Array(GLFW.GLFW_MOUSE_BUTTON_LAST + 1) { KeyCode.UNKNOWN }
-    private val symbols = Array(keys.size) { KeySymbol.UNKNOWN }
-    private val tokens = IntArray(KeyCode.entries.size) { GLFW.GLFW_KEY_UNKNOWN }
+object GlfwKeys : WindowKeyMap(GLFW.GLFW_KEY_LAST + 1, GLFW.GLFW_MOUSE_BUTTON_LAST + 1, GLFW.GLFW_KEY_UNKNOWN) {
 
     init {
         bind(KeyCode.MOUSE_LEFT, GLFW.GLFW_MOUSE_BUTTON_1)
@@ -21,7 +15,7 @@ object GlfwKeys {
         bind(KeyCode.MOUSE_MIDDLE, GLFW.GLFW_MOUSE_BUTTON_3)
         bind(KeyCode.MOUSE_BACK, GLFW.GLFW_MOUSE_BUTTON_4)
         bind(KeyCode.MOUSE_FORWARD, GLFW.GLFW_MOUSE_BUTTON_5)
-        bind(KeyCode.KEY_ESCAPE, GLFW.GLFW_KEY_ESCAPE, KeySymbol.ESCAPE)
+        bind(KeyCode.KEY_ESCAPE, GLFW.GLFW_KEY_ESCAPE)
         bind(KeyCode.KEY_LMETA, GLFW.GLFW_KEY_LEFT_SUPER)
         bind(KeyCode.KEY_RMETA, GLFW.GLFW_KEY_RIGHT_SUPER)
         bind(KeyCode.KEY_LCONTROL, GLFW.GLFW_KEY_LEFT_CONTROL)
@@ -33,9 +27,9 @@ object GlfwKeys {
         bind(KeyCode.KEY_MENU, GLFW.GLFW_KEY_MENU)
         bind(KeyCode.KEY_MINUS, GLFW.GLFW_KEY_MINUS)
         bind(KeyCode.KEY_EQUALS, GLFW.GLFW_KEY_EQUAL)
-        bind(KeyCode.KEY_BACKSPACE, GLFW.GLFW_KEY_BACKSPACE, KeySymbol.BACKSPACE)
-        bind(KeyCode.KEY_ENTER, GLFW.GLFW_KEY_ENTER, KeySymbol.ENTER)
-        bind(KeyCode.KEY_TAB, GLFW.GLFW_KEY_TAB, KeySymbol.TAB)
+        bind(KeyCode.KEY_BACKSPACE, GLFW.GLFW_KEY_BACKSPACE)
+        bind(KeyCode.KEY_ENTER, GLFW.GLFW_KEY_ENTER)
+        bind(KeyCode.KEY_TAB, GLFW.GLFW_KEY_TAB)
         bind(KeyCode.KEY_LBRACKET, GLFW.GLFW_KEY_LEFT_BRACKET)
         bind(KeyCode.KEY_RBRACKET, GLFW.GLFW_KEY_RIGHT_BRACKET)
         bind(KeyCode.KEY_SEMICOLON, GLFW.GLFW_KEY_SEMICOLON)
@@ -46,12 +40,12 @@ object GlfwKeys {
         bind(KeyCode.KEY_PERIOD, GLFW.GLFW_KEY_PERIOD)
         bind(KeyCode.KEY_SLASH, GLFW.GLFW_KEY_SLASH)
         bind(KeyCode.KEY_MULTIPLY, GLFW.GLFW_KEY_KP_MULTIPLY)
-        bind(KeyCode.KEY_SPACE, GLFW.GLFW_KEY_SPACE, KeySymbol.SPACE)
+        bind(KeyCode.KEY_SPACE, GLFW.GLFW_KEY_SPACE)
         bind(KeyCode.KEY_CAPITAL, GLFW.GLFW_KEY_CAPS_LOCK)
-        bind(KeyCode.KEY_LEFT, GLFW.GLFW_KEY_LEFT, KeySymbol.LEFT)
-        bind(KeyCode.KEY_UP, GLFW.GLFW_KEY_UP, KeySymbol.UP)
-        bind(KeyCode.KEY_RIGHT, GLFW.GLFW_KEY_RIGHT, KeySymbol.RIGHT)
-        bind(KeyCode.KEY_DOWN, GLFW.GLFW_KEY_DOWN, KeySymbol.DOWN)
+        bind(KeyCode.KEY_LEFT, GLFW.GLFW_KEY_LEFT)
+        bind(KeyCode.KEY_UP, GLFW.GLFW_KEY_UP)
+        bind(KeyCode.KEY_RIGHT, GLFW.GLFW_KEY_RIGHT)
+        bind(KeyCode.KEY_DOWN, GLFW.GLFW_KEY_DOWN)
         bind(KeyCode.KEY_NUMLOCK, GLFW.GLFW_KEY_NUM_LOCK)
         bind(KeyCode.KEY_SCROLL, GLFW.GLFW_KEY_SCROLL_LOCK)
         bind(KeyCode.KEY_SUBTRACT, GLFW.GLFW_KEY_KP_SUBTRACT)
@@ -68,9 +62,9 @@ object GlfwKeys {
         bind(KeyCode.KEY_NUMPAD7, GLFW.GLFW_KEY_KP_7)
         bind(KeyCode.KEY_NUMPAD8, GLFW.GLFW_KEY_KP_8)
         bind(KeyCode.KEY_NUMPAD9, GLFW.GLFW_KEY_KP_9)
-        bind(KeyCode.KEY_A, GLFW.GLFW_KEY_A, KeySymbol.A)
+        bind(KeyCode.KEY_A, GLFW.GLFW_KEY_A)
         bind(KeyCode.KEY_B, GLFW.GLFW_KEY_B)
-        bind(KeyCode.KEY_C, GLFW.GLFW_KEY_C, KeySymbol.C)
+        bind(KeyCode.KEY_C, GLFW.GLFW_KEY_C)
         bind(KeyCode.KEY_D, GLFW.GLFW_KEY_D)
         bind(KeyCode.KEY_E, GLFW.GLFW_KEY_E)
         bind(KeyCode.KEY_F, GLFW.GLFW_KEY_F)
@@ -89,11 +83,11 @@ object GlfwKeys {
         bind(KeyCode.KEY_S, GLFW.GLFW_KEY_S)
         bind(KeyCode.KEY_T, GLFW.GLFW_KEY_T)
         bind(KeyCode.KEY_U, GLFW.GLFW_KEY_U)
-        bind(KeyCode.KEY_V, GLFW.GLFW_KEY_V, KeySymbol.V)
+        bind(KeyCode.KEY_V, GLFW.GLFW_KEY_V)
         bind(KeyCode.KEY_W, GLFW.GLFW_KEY_W)
-        bind(KeyCode.KEY_X, GLFW.GLFW_KEY_X, KeySymbol.X)
-        bind(KeyCode.KEY_Y, GLFW.GLFW_KEY_Y, KeySymbol.Y)
-        bind(KeyCode.KEY_Z, GLFW.GLFW_KEY_Z, KeySymbol.Z)
+        bind(KeyCode.KEY_X, GLFW.GLFW_KEY_X)
+        bind(KeyCode.KEY_Y, GLFW.GLFW_KEY_Y)
+        bind(KeyCode.KEY_Z, GLFW.GLFW_KEY_Z)
         bind(KeyCode.KEY_0, GLFW.GLFW_KEY_0)
         bind(KeyCode.KEY_1, GLFW.GLFW_KEY_1)
         bind(KeyCode.KEY_2, GLFW.GLFW_KEY_2)
@@ -123,15 +117,15 @@ object GlfwKeys {
         bind(KeyCode.KEY_F17, GLFW.GLFW_KEY_F17)
         bind(KeyCode.KEY_F18, GLFW.GLFW_KEY_F18)
         bind(KeyCode.KEY_F19, GLFW.GLFW_KEY_F19)
-        bind(KeyCode.KEY_DELETE, GLFW.GLFW_KEY_DELETE, KeySymbol.DELETE)
-        bind(KeyCode.KEY_HOME, GLFW.GLFW_KEY_HOME, KeySymbol.HOME)
-        bind(KeyCode.KEY_END, GLFW.GLFW_KEY_END, KeySymbol.END)
+        bind(KeyCode.KEY_DELETE, GLFW.GLFW_KEY_DELETE)
+        bind(KeyCode.KEY_HOME, GLFW.GLFW_KEY_HOME)
+        bind(KeyCode.KEY_END, GLFW.GLFW_KEY_END)
         bind(KeyCode.KEY_INSERT, GLFW.GLFW_KEY_INSERT)
         bind(KeyCode.KEY_PAGE_UP, GLFW.GLFW_KEY_PAGE_UP)
         bind(KeyCode.KEY_PAGE_DOWN, GLFW.GLFW_KEY_PAGE_DOWN)
         bind(KeyCode.KEY_PRINT_SCREEN, GLFW.GLFW_KEY_PRINT_SCREEN)
         bind(KeyCode.KEY_PAUSE, GLFW.GLFW_KEY_PAUSE)
-        bind(KeyCode.KEY_NUMPAD_ENTER, GLFW.GLFW_KEY_KP_ENTER, KeySymbol.ENTER)
+        bind(KeyCode.KEY_NUMPAD_ENTER, GLFW.GLFW_KEY_KP_ENTER)
         bind(KeyCode.KEY_NUMPAD_EQUAL, GLFW.GLFW_KEY_KP_EQUAL)
         bind(KeyCode.KEY_WORLD_1, GLFW.GLFW_KEY_WORLD_1)
         bind(KeyCode.KEY_WORLD_2, GLFW.GLFW_KEY_WORLD_2)
@@ -144,39 +138,5 @@ object GlfwKeys {
         bind(KeyCode.MOUSE_6, GLFW.GLFW_MOUSE_BUTTON_6)
         bind(KeyCode.MOUSE_7, GLFW.GLFW_MOUSE_BUTTON_7)
         bind(KeyCode.MOUSE_8, GLFW.GLFW_MOUSE_BUTTON_8)
-    }
-
-    private fun bind(code: KeyCode, token: Int, symbol: KeySymbol = KeySymbol.UNKNOWN) {
-        val table = if (code.keyType == KeyType.KEY) keys else buttons
-        check(table[token] == KeyCode.UNKNOWN)
-        table[token] = code
-        if (code.keyType == KeyType.KEY) symbols[token] = symbol
-        tokens[code.ordinal] = token
-    }
-
-    fun key(token: Int): KeyCode = keys.getOrNull(token) ?: KeyCode.UNKNOWN
-
-    fun button(token: Int): KeyCode = buttons.getOrNull(token) ?: KeyCode.UNKNOWN
-
-    fun token(code: KeyCode): Int = tokens[code.ordinal]
-
-    /**
-     * Printable shortcuts follow the current layout. Unnamed keys use the token table.
-     */
-    fun symbol(token: Int, name: String?): KeySymbol {
-        if (name != null) return printable(name)
-
-        return symbols.getOrNull(token) ?: KeySymbol.UNKNOWN
-    }
-
-    private fun printable(name: String): KeySymbol = when (name.singleOrNull()?.uppercaseChar()) {
-        'A' -> KeySymbol.A
-        'C' -> KeySymbol.C
-        'V' -> KeySymbol.V
-        'X' -> KeySymbol.X
-        'Y' -> KeySymbol.Y
-        'Z' -> KeySymbol.Z
-        ' ' -> KeySymbol.SPACE
-        else -> KeySymbol.UNKNOWN
     }
 }

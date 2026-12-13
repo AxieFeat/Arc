@@ -1,5 +1,7 @@
 package arc.window
 
+import korlibs.math.geom.Vector2F
+
 /**
  * Window geometry sampled by the host.
  *
@@ -23,7 +25,13 @@ data class WindowMetrics(
     val focused: Boolean = true,
     val minimized: Boolean = false,
     val generation: Long = 0
-)
+) {
+
+    /**
+     * Hidden offscreen windows may still have a valid framebuffer.
+     */
+    val drawable get() = !minimized && framebufferWidth > 0 && framebufferHeight > 0
+}
 
 /**
  * Physical key or pointer-button transition.
@@ -227,13 +235,15 @@ interface WindowEvent {
  * @property sequence Ordered window event number.
  * @property timeNanos Host timestamp in nanoseconds.
  * @property windowId Owning native window identity.
+ * @property relative Displacement from a relative input device, independent of the absolute cursor position.
  */
 data class PointerMotion(
     val x: Double,
     val y: Double,
     override val sequence: Long,
     override val timeNanos: Long,
-    override val windowId: Long
+    override val windowId: Long,
+    val relative: Vector2F? = null
 ) : WindowEvent
 
 /**

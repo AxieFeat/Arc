@@ -12,8 +12,6 @@ interface VulkanWindow : Window {
      * [instance] is the address of the live Vulkan instance.
      */
     fun createSurface(instance: Long): Long
-
-    fun waitEvents(timeout: Double)
 }
 
 data object VulkanSurfaceRequest : SurfaceRequest

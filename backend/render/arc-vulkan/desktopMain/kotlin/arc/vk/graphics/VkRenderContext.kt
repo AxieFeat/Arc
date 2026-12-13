@@ -42,7 +42,7 @@ internal class VkRenderContext(
 ) : RenderContext, Cleanable {
 
     private val window get() = VkApplication.window
-    private val windowDrawable get() = window.width > 0 && window.height > 0 && !window.metrics.minimized
+    private val windowDrawable get() = window.metrics.drawable
     private val limits = device.physical.limits
 
     override var surfaceGeneration = 0L
@@ -135,7 +135,7 @@ internal class VkRenderContext(
                 frames.forEach { it.waitForFrame() }
                 device.retirement = null
             }
-            window.waitEvents(MINIMIZED_WAIT)
+            window.waitEvents()
             if (!windowDrawable) {
                 started = true
                 return
@@ -429,7 +429,6 @@ internal class VkRenderContext(
 
     companion object {
 
-        private const val MINIMIZED_WAIT = 0.05
         private const val FRAMES_IN_FLIGHT = 2
     }
 }

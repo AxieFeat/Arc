@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+
 plugins {
     id("arc.multiplatform")
     id("arc.detekt")
@@ -12,7 +14,7 @@ kotlin {
             implementation(projects.arcExtensions.arcInput.arcInputCommon)
         }
         desktopMain.dependencies {
-            implementation(projects.arcGlfw)
+            runtimeOnly(projects.arcGlfw)
             implementation(projects.arcOpengl)
             implementation(projects.arcVulkan)
             implementation(libs.kotlinx.coroutines)
@@ -22,8 +24,11 @@ kotlin {
             implementation(libs.kotlinx.coroutinesTest)
         }
         desktopTest.dependencies {
+            implementation(projects.arcGlfw)
             implementation(projects.arcExtensions.arcInput.arcInputGlfw)
             implementation(libs.lwjgl.glfw)
+            implementation(projects.arcExtensions.arcInput.arcInputSdl)
+            implementation(libs.lwjgl.sdl)
             implementation("org.junit.jupiter:junit-jupiter:5.13.4")
             runtimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
         }
@@ -48,6 +53,23 @@ fun FileCollection.forHost() = filter {
 }
 
 val inputRuntime = checkNotNull(desktop.runtimeDependencyFiles).forHost()
+
+// Resolve the SDL application without the compatibility window pulled in by the graphics drivers.
+val sdlClasspath = configurations.create("sdlRuntimeClasspath") {
+    extendsFrom(configurations.getByName("desktopRuntimeClasspath"))
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(KotlinPlatformType.attribute, KotlinPlatformType.jvm)
+    }
+    exclude(module = "arc-glfw")
+    exclude(module = "lwjgl-glfw")
+}
+dependencies.add(sdlClasspath.name, projects.arcExtensions.arcInput.arcInputSdl)
+val sdlRuntime = sdlClasspath.forHost()
+val sampleId = providers.gradleProperty("arc.sample").getOrElse("S01")
+val defaultWindow = if (sampleId == "S06") "sdl" else "glfw"
+val windowId = providers.gradleProperty("arc.window").getOrElse(defaultWindow)
+val useSdl = windowId == "sdl" || (windowId == "auto" && defaultWindow == "sdl")
 
 // S01-S04 must still run without input extensions.
 val runtime = inputRuntime.filter {
@@ -96,22 +118,47 @@ tasks.named("check") {
     dependsOn(checkSampleDependencies, checkDriverIsolation)
 }
 
+val checkSdlDependencies = tasks.register("checkSdlDependencies") {
+    group = "verification"
+    description = "Verify SDL natives and the absence of GLFW on the SDL classpath"
+
+    val report = layout.buildDirectory.file("reports/samples/sdl-dependencies.txt")
+    inputs.files(sdlRuntime)
+    outputs.file(report)
+
+    doLast {
+        val names = sdlRuntime.files.map { it.name }.sorted()
+        val file = report.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(names.joinToString("\n", postfix = "\n"))
+
+        check(names.none { it.contains("glfw", ignoreCase = true) }) { "Unexpected GLFW dependency in SDL runtime" }
+        check(names.any { it.startsWith("arc-input-sdl-desktop-") })
+        check(names.any { it.startsWith("arc-sdl-desktop-") })
+        check(names.count { it.startsWith("lwjgl-sdl-") && "-natives-" in it } == 1) { "Missing host SDL native library" }
+    }
+}
+
 fun JavaExec.configureSample(backend: String) {
-    dependsOn(checkSampleDependencies)
+    dependsOn(if (useSdl) checkSdlDependencies else checkSampleDependencies)
     doFirst {
         checkNotNull(natives) { "Unsupported desktop platform $os $arch" }
     }
 
-    val sample = providers.gradleProperty("arc.sample").getOrElse("S01")
-    classpath(desktop.output.allOutputs, if (sample == "S05") inputRuntime else runtime)
+    val libraries = when {
+        useSdl -> sdlRuntime
+        sampleId == "S05" || sampleId == "S06" -> inputRuntime
+        else -> runtime
+    }
+    classpath(desktop.output.allOutputs, libraries)
     mainClass.set("arc.samples.MainKt")
 
     if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 
-    systemProperty("arc.sample", sample)
+    systemProperty("arc.sample", sampleId)
     systemProperty("arc.sample.seed", providers.gradleProperty("arc.sample.seed").getOrElse("0"))
     systemProperty("arc.sample.output", layout.buildDirectory.dir("reports/samples").get().asFile)
-    systemProperty("arc.window", providers.gradleProperty("arc.window").getOrElse("glfw"))
+    systemProperty("arc.window", windowId)
     systemProperty("arc.application", backend)
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
 }
@@ -139,9 +186,26 @@ val verifyGlfwInput = tasks.register<JavaExec>("verifyGlfwInput") {
     if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 }
 
+val verifySdl = tasks.register<JavaExec>("verifySdl") {
+    group = "verification"
+    description = "Exercise SDL3 events, GL context rollback and window services without GLFW"
+    dependsOn(checkSdlDependencies, ":arc-sdl:desktopTest")
+
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, sdlRuntime)
+    mainClass.set("arc.samples.SdlCheckKt")
+    if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
+}
+
 tasks.register<JavaExec>("verifyDesktop") {
     group = "verification"
-    description = "Verify the OpenGL baseline and Vulkan when available"
+    description = "Verify the selected desktop window and its supported graphics backends"
+    if (useSdl) {
+        dependsOn(verifySdl, "desktopTest")
+        configureSample("opengl")
+        return@register
+    }
+
     dependsOn(verifyOpenGL, "desktopTest")
     if (providers.gradleProperty("arc.sample").orNull == "S05") dependsOn(verifyGlfwInput)
     configureSample("vulkan")

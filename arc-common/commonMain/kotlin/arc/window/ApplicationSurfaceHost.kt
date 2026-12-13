@@ -26,7 +26,7 @@ class ApplicationSurfaceHost(private val application: Application) : SurfaceHost
         get() = application.window.height
 
     override val isAvailable: Boolean
-        get() = attached && !application.window.metrics.minimized
+        get() = attached && application.window.metrics.drawable
 
     /**
      * Stop acquiring frames while keeping the window and device alive. Call between frames.
@@ -46,8 +46,12 @@ class ApplicationSurfaceHost(private val application: Application) : SurfaceHost
     }
 
     override fun onIdle() {
-        if (!isAvailable || width <= 0 || height <= 0) lastWidth = 0
-        application.window.pollEvents()
+        if (isAvailable) {
+            application.window.pollEvents()
+        } else {
+            lastWidth = 0
+            application.window.waitEvents()
+        }
     }
 
     override fun beginFrame() {

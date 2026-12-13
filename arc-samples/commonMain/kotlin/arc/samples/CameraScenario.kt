@@ -9,30 +9,27 @@ import arc.window.KeyModifiers
 import arc.window.KeySymbol
 import arc.window.KeyboardEvent
 import arc.window.PointerMotion
+import arc.window.WindowEvent
 import arc.window.WindowEvents
 
 /**
  * Feed a deterministic sequence through the same bindings as the interactive scene.
  */
 @Suppress("MagicNumber")
-internal class CameraScenario(private val scene: CameraScene) {
+internal class CameraScenario(
+    private val scene: CameraScene,
+    private val post: (WindowEvent) -> Unit,
+    private val poll: () -> Unit
+) {
 
-    private val events = WindowEvents()
+    private var sequence = 0L
     private val frames = mutableListOf<CameraFrame>()
     private val time get() = frames.size * STEP
 
-    fun record(): List<CameraFrame> {
-        events.use {
-            WindowInputEngine().use { input ->
-                input.hook(events)
-                CameraControls(input).use { controls ->
-                    move(controls)
-                    look(controls)
-                    loseFocus(controls)
-                }
-            }
-            check(events.listenerCount == 0)
-        }
+    fun record(controls: CameraControls): List<CameraFrame> {
+        move(controls)
+        look(controls)
+        loseFocus(controls)
 
         return frames
     }
@@ -75,25 +72,25 @@ internal class CameraScenario(private val scene: CameraScene) {
     private fun loseFocus(controls: CameraControls) {
         key(KeyCode.KEY_W, KeyAction.PRESS)
         motion(100.0, 100.0)
-        events.enqueue(FocusEvent(false, events.nextSequence(), time, WINDOW))
+        post(FocusEvent(false, ++sequence, time, WINDOW))
         tick(controls)
 
-        events.enqueue(FocusEvent(true, events.nextSequence(), time, WINDOW))
+        post(FocusEvent(true, ++sequence, time, WINDOW))
         key(KeyCode.KEY_W, KeyAction.REPEAT)
         motion(800.0, 500.0)
         tick(controls)
     }
 
     private fun key(code: KeyCode, action: KeyAction) {
-        events.enqueue(KeyboardEvent(KeySymbol.UNKNOWN, code.id, 0, action, KeyModifiers(), events.nextSequence(), time, WINDOW))
+        post(KeyboardEvent(KeySymbol.UNKNOWN, code.id, 0, action, KeyModifiers(), ++sequence, time, WINDOW))
     }
 
     private fun motion(x: Double, y: Double) {
-        events.enqueue(PointerMotion(x, y, events.nextSequence(), time, WINDOW))
+        post(PointerMotion(x, y, ++sequence, time, WINDOW))
     }
 
     private fun tick(controls: CameraControls) {
-        events.drainAutomatically()
+        poll()
         val actions = controls.read()
         frames.add(CameraFrame(STEP, actions))
         scene.step(actions, STEP / 1_000_000_000f)
@@ -103,5 +100,17 @@ internal class CameraScenario(private val scene: CameraScene) {
 
         private const val WINDOW = 1L
         private const val STEP = 100_000_000L
+
+        fun record(scene: CameraScene): List<CameraFrame> {
+            WindowEvents().use { events ->
+                val scenario = CameraScenario(scene, events::enqueue, events::drainAutomatically)
+                val result = WindowInputEngine().use { input ->
+                    input.hook(events)
+                    CameraControls(input).use(scenario::record)
+                }
+                check(events.listenerCount == 0)
+                return result
+            }
+        }
     }
 }

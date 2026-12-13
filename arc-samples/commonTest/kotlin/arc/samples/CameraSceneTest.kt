@@ -19,7 +19,7 @@ class CameraSceneTest {
         ArcObjectProvider.bootstrap()
 
         val scene = CameraScene(800, 600)
-        val frames = CameraScenario(scene).record()
+        val frames = CameraScenario.record(scene)
         val camera = scene.camera
         val zero = Vector2F(0f, 0f)
         val forward = Vector2F(0f, 1f)

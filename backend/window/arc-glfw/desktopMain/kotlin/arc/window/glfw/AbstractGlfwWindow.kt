@@ -19,6 +19,7 @@ import arc.window.WindowEvents
 import arc.window.WindowException
 import arc.window.WindowHandler
 import arc.window.WindowMetrics
+import arc.window.forwardPointerEvents
 import arc.window.resetPointer
 import io.github.oshai.kotlinlogging.KLogger
 import korlibs.math.geom.Vector2I
@@ -77,16 +78,7 @@ abstract class AbstractGlfwWindow(
     override val events = WindowEvents()
 
     init {
-        // Compatibility input is a lower-priority listener, so UI consumption also protects
-        // applications still using Window.handler for camera movement or scrolling.
-        events.subscribe(priority = Int.MIN_VALUE) { event ->
-            when (event) {
-                is PointerMotion -> handler.cursorMove(event.x, event.y)
-                is PointerWheel -> handler.scroll(event.deltaX, event.deltaY)
-                is PointerBoundary -> if (event.entered) handler.cursorEntered() else handler.cursorLeaved()
-            }
-            false
-        }
+        forwardPointerEvents()
     }
 
     final override var metrics = WindowMetrics(width, height, width, height)
@@ -287,7 +279,8 @@ abstract class AbstractGlfwWindow(
         }
     }
 
-    fun waitEvents(timeout: Double) {
+    override fun waitEvents(timeout: Double) {
+        require(timeout.isFinite() && timeout > 0)
         glfwWaitEventsTimeout(timeout)
         events.drainAutomatically()
     }
