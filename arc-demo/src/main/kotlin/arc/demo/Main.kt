@@ -34,8 +34,8 @@ fun main() {
         graphics(graphicsId)
     }
 
-    // The terrain shaders require desktop GLSL. Use the existing ES shaders for EGL.
-    if (triangle) {
+    // EGL runs the headless triangle. SDL uses the same terrain with the embedded shader profile.
+    if (triangle && windowId != "sdl") {
         runTriangle()
         return
     }

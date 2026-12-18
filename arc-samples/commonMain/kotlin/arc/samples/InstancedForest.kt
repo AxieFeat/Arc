@@ -137,7 +137,7 @@ private fun GeometrySample.drawTrees(mesh: Mesh): RgbaImage {
 }
 
 @Suppress("MagicNumber")
-private fun transform(index: Int): Matrix4 {
+internal fun transform(index: Int): Matrix4 {
     val x = (index % SIDE + 0.5f) * 2f / SIDE - 1f
     val y = 1f - (index / SIDE + 0.5f) * 2f / SIDE
     val scale = 0.93f / SIDE
@@ -150,13 +150,13 @@ private fun transform(index: Int): Matrix4 {
 }
 
 @Suppress("MagicNumber")
-private fun tint(index: Int, changed: Boolean): Color {
+internal fun tint(index: Int, changed: Boolean): Color {
     if (changed && index == CHANGED) return Color.WHITE
     return Color.of(20 + index * 71 % 112, 80 + index * 23 % 166, 35 + index * 37 % 80)
 }
 
 @Suppress("MagicNumber")
-private fun GeometrySample.treeVertices(order: IntArray): VertexBufferView {
+internal fun GeometrySample.treeVertices(order: IntArray): VertexBufferView {
     val xy = floatArrayOf(-0.9f, -0.5f, 0.9f, -0.5f, 0f, 1f, -0.2f, -1f, 0.2f, -1f, 0.2f, -0.5f, -0.2f, -0.5f)
     val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
     val storage = buffer(order.size * 12, MemoryUsage.STATIC, BufferUsage.VERTEX)
@@ -171,9 +171,9 @@ private fun GeometrySample.treeVertices(order: IntArray): VertexBufferView {
     return own(VertexBufferView(BufferRange(storage), format, vertices = order.size))
 }
 
-private val TREE_INDICES = intArrayOf(0, 1, 2, 3, 4, 5, 5, 6, 3)
+internal val TREE_INDICES = intArrayOf(0, 1, 2, 3, 4, 5, 5, 6, 3)
 
-private fun forestVertex(instanced: Boolean) = """
+internal fun forestVertex(instanced: Boolean) = """
     #version 410
     layout(location = 0) in vec3 position;
     ${if (instanced) "layout(location = 1) in" else "uniform"} mat4 treeMatrix;
@@ -186,7 +186,7 @@ private fun forestVertex(instanced: Boolean) = """
     }
 """
 
-private const val TREE_FRAGMENT = """
+internal const val TREE_FRAGMENT = """
     #version 410
     in vec4 tint;
     out vec4 fragColor;

@@ -47,6 +47,13 @@ internal class PackedInstanceBuffer private constructor(
         }
     }
 
+    override fun publish(count: Int) {
+        check(!closed && !writing && stride == format.nextOffset)
+        require(count in 0..capacity)
+        range.buffer.requireInitialized(range.offset, count.toLong() * stride)
+        this.count = count
+    }
+
     override fun checkRange(first: Int, count: Int) {
         check(!closed && stride == format.nextOffset) { "Invalid instance buffer" }
         require(first >= 0 && count >= 0 && first <= this.count - count) { "Instance range exceeds active count" }

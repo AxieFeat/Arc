@@ -70,6 +70,9 @@ interface DrawBuffer : VertexConsumer, Cleanable {
      */
     val format: VertexFormat
 
+    /** Validate the last vertex and expose the initialized range for a suballocated upload. */
+    fun finish(): PlatformBuffer = byteBuffer
+
     /**
      * Clear current vertex info in the buffer.
      */

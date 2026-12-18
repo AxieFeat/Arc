@@ -4,8 +4,8 @@ import arc.demo.world.block.Block
 import arc.graphics.DrawBuffer
 import arc.graphics.Drawer
 import arc.graphics.DrawerMode
-import arc.graphics.vertex.VertexArrayBuffer
-import arc.graphics.vertex.VertexBuffer
+import arc.renderer.GreedySlice
+import arc.renderer.VertexArena
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.model.Face
@@ -13,22 +13,23 @@ import arc.texture.TextureAtlas
 import arc.util.Color
 import arc.util.pattern.Cleanable
 import korlibs.math.geom.Matrix4
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.Executors
 
 class WorldModelDispatcher(
     val world: World,
     val drawer: Drawer,
     var cubes: Array<Block?>,
-    val texture: TextureAtlas,
     val ambientOcclusion: Boolean = true
 ) : Cleanable {
 
-    companion object {
-        private val executor = Executors.newFixedThreadPool(4)
-    }
-
-    private val matrix = Matrix4()
+    private val tile = GreedySlice(16)
+    private val geometry = mutableMapOf<TextureAtlas, VertexArena.Lease>()
+    private val offsets = Face.entries.associateWith(::faceAOOffsets)
+    private val flat = FloatArray(8)
+    val vegetation = mutableListOf<Matrix4>()
+    var visibleFaces = 0
+        private set
+    var emittedQuads = 0
+        private set
     private val aoFactor = 0.15f
 
     private val vertexFormat = VertexFormat.builder()
@@ -37,61 +38,88 @@ class WorldModelDispatcher(
         .add(VertexFormatElement.COLOR)
         .build()
 
-    private var vertexBuffer: VertexBuffer? = generateBuffer(texture).join().use { it.build() }
+    init {
+        rebuild(cubes)
+    }
 
     fun render() {
-        vertexBuffer?.let {
+        for ((texture, lease) in geometry) {
             texture.bind()
-            drawer.draw(it)
+            drawer.draw(lease.vertices)
         }
     }
 
-    private fun generateBuffer(atlas: TextureAtlas): CompletableFuture<DrawBuffer> {
-        return CompletableFuture.supplyAsync({
-            val buffer = drawer.begin(DrawerMode.TRIANGLES, vertexFormat, cubes.size * 250)
+    private fun cell(face: Face, plane: Int, u: Int, v: Int): Block? {
+        val index = when (face) {
+            Face.UP, Face.DOWN -> plane * 256 + v * 16 + u
+            Face.NORTH, Face.SOUTH -> v * 256 + plane * 16 + u
+            Face.WEST, Face.EAST -> v * 256 + u * 16 + plane
+        }
+        return cubes[index]
+    }
 
-            cubes.filterNotNull().forEach { block ->
-                val posX = block.x
-                val posY = block.y
-                val posZ = block.z
+    private fun generate(buffer: DrawBuffer, face: Face, plane: Int, texture: TextureAtlas) {
+        val (dx, dy, dz) = face.normal
+        val light = when (face) {
+            Face.UP -> 1.0f
+            Face.DOWN -> 0.75f
+            Face.NORTH -> 0.8f
+            Face.SOUTH -> 0.9f
+            Face.WEST -> 0.85f
+            Face.EAST -> 0.95f
+        }
 
-                block.model.cubes.forEach { cube ->
+        for (v in 0 until 16) {
+            for (u in 0 until 16) {
+                val block = cell(face, plane, u, v) ?: continue
+                if (world.atlas(block.model) !== texture) continue
+                val x = block.x
+                val y = block.y
+                val z = block.z
+                if (isBlocked(x + dx.toInt(), y + dy.toInt(), z + dz.toInt())) continue
+
+                for (cube in block.model.cubes) {
+                    val region = cube.faces[face] ?: continue
                     val (x1, y1, z1) = cube.from
                     val (x2, y2, z2) = cube.to
+                    val uMin = region.uvMin.x.toFloat() / texture.width
+                    val vMin = region.uvMin.y.toFloat() / texture.height
+                    val uMax = region.uvMax.x.toFloat() / texture.width
+                    val vMax = region.uvMax.y.toFloat() / texture.height
+                    val ao = if (ambientOcclusion) calculateAO(face, x, y, z) else flat
+                    visibleFaces++
 
-                    cube.faces.forEach { (face, cubeFace) ->
-                        val (dx, dy, dz) = face.normal
-                        if (isBlocked(posX + dx.toInt(), posY + dy.toInt(), posZ + dz.toInt())) return@forEach
-
-                        val uMin = cubeFace.uvMin.x.toFloat() / atlas.width
-                        val vMin = cubeFace.uvMin.y.toFloat() / atlas.height
-                        val uMax = cubeFace.uvMax.x.toFloat() / atlas.width
-                        val vMax = cubeFace.uvMax.y.toFloat() / atlas.height
-
-                        val light = when (face) {
-                            Face.UP -> 1.0f
-                            Face.DOWN -> 0.75f
-                            Face.NORTH -> 0.8f
-                            Face.SOUTH -> 0.9f
-                            Face.WEST -> 0.85f
-                            Face.EAST -> 0.95f
+                    // Repeating a whole tile is safe. Atlas regions and AO gradients need their own corners.
+                    val full = block.model.cubes.size == 1 && x1 == x.toFloat() && y1 == y.toFloat() && z1 == z.toFloat() &&
+                            x2 == x + 1f && y2 == y + 1f && z2 == z + 1f
+                    val repeats = uMin == 0f && vMin == 0f && uMax == 1f && vMax == 1f
+                    if (full && repeats && cube.lightLevel.toInt() == 0 && ao.all { it == 0f }) {
+                        tile[u, v] = 1
+                        if (face == Face.UP && (x * 37 + z * 17) and 7 == 0) {
+                            vegetation.add(Matrix4.IDENTITY.translated(x + 0.5f, y2, z + 0.5f))
                         }
-
-                        val ao = if (ambientOcclusion) calculateAO(face, posX, posY, posZ) else FloatArray(8)
-
+                    } else {
                         val vertices = getFaceVertices(face, x1, y1, z1, x2, y2, z2, ao, light)
-
-                        addQuad(buffer, uMin, vMin, uMax, vMax, vertices)
+                        val emission = if (cube.lightLevel > 0) cube.lightColor else null
+                        addQuad(buffer, uMin, vMin, uMax, vMax, vertices, emission)
                     }
                 }
             }
+        }
 
-            buffer
-        }, executor)
+        tile.drain { u, v, width, height, _ ->
+            val start = checkNotNull(cell(face, plane, u, v))
+            val end = checkNotNull(cell(face, plane, u + width - 1, v + height - 1))
+            val vertices = getFaceVertices(
+                face, start.x.toFloat(), start.y.toFloat(), start.z.toFloat(),
+                end.x + 1f, end.y + 1f, end.z + 1f, flat, light
+            )
+            addQuad(buffer, 0f, 0f, width.toFloat(), height.toFloat(), vertices)
+        }
     }
 
     private fun calculateAO(face: Face, x: Int, y: Int, z: Int): FloatArray {
-        val offsets = faceAOOffsets(face)
+        val offsets = offsets.getValue(face)
         return FloatArray(8) { i ->
             if (isBlocked(x + offsets[i][0], y + offsets[i][1], z + offsets[i][2])) aoFactor else 0f
         }
@@ -145,15 +173,22 @@ class WorldModelDispatcher(
     private fun addQuad(
         buffer: DrawBuffer,
         uMin: Float, vMin: Float, uMax: Float, vMax: Float,
-        vertices: Array<FloatArray>
+        vertices: Array<FloatArray>,
+        emission: Color? = null
     ) {
+        emittedQuads++
         fun toColorValue(v: Float) = (v.coerceIn(0f, 1f) * 255).toInt()
-        fun color(v: Float) = Color.of(toColorValue(v), toColorValue(v), toColorValue(v))
 
         fun addVertex(x: Float, y: Float, z: Float, u: Float, v: Float, light: Float) {
-            buffer.addVertex(matrix, x, y, z)
+            val intensity = toColorValue(light)
+            buffer.addVertex(x, y, z)
                 .setTexture(u, v)
-                .setColor(color(light))
+                .setColor(
+                    maxOf(intensity, emission?.red ?: 0),
+                    maxOf(intensity, emission?.green ?: 0),
+                    maxOf(intensity, emission?.blue ?: 0),
+                    255
+                )
         }
 
         addVertex(vertices[0][0], vertices[0][1], vertices[0][2], uMin, vMax, vertices[0][3])
@@ -165,13 +200,13 @@ class WorldModelDispatcher(
     }
 
     private fun isBlocked(x: Int, y: Int, z: Int): Boolean {
-        return world.getBlock(x, y, z) != null
+        return world.getChunk(x shr 4, z shr 4)?.takeIf { it.isLoaded }?.getBlock(x and 15, y, z and 15) != null
     }
 
     private fun faceAOOffsets(face: Face): Array<IntArray> = when (face) {
         Face.UP, Face.DOWN -> arrayOf(
-            intArrayOf(1, 1, 0), intArrayOf(0, 1, 1), intArrayOf(-1, 1, 0), intArrayOf(0, 1, -1),
-            intArrayOf(-1, 1, -1), intArrayOf(-1, 1, 1), intArrayOf(1, 1, 1), intArrayOf(1, 1, -1)
+            intArrayOf(1, face.normal.y.toInt(), 0), intArrayOf(0, face.normal.y.toInt(), 1), intArrayOf(-1, face.normal.y.toInt(), 0), intArrayOf(0, face.normal.y.toInt(), -1),
+            intArrayOf(-1, face.normal.y.toInt(), -1), intArrayOf(-1, face.normal.y.toInt(), 1), intArrayOf(1, face.normal.y.toInt(), 1), intArrayOf(1, face.normal.y.toInt(), -1)
         )
         Face.NORTH, Face.SOUTH -> arrayOf(
             intArrayOf(0, 1, face.z()), intArrayOf(1, 0, face.z()), intArrayOf(0, -1, face.z()), intArrayOf(-1, 0, face.z()),
@@ -198,15 +233,32 @@ class WorldModelDispatcher(
     fun rebuild(cubes: Array<Block?>) {
         this.cubes = cubes
 
-        val oldBuffer = vertexBuffer
-        vertexBuffer = generateBuffer(texture).join().use {
-            if (it.vertexCount > 0) it.build() else null
+        visibleFaces = 0
+        emittedQuads = 0
+        vegetation.clear()
+        val faces = mutableMapOf<TextureAtlas, Int>()
+        for (block in cubes) {
+            if (block == null) continue
+            val atlas = world.atlas(block.model)
+            faces[atlas] = faces.getOrElse(atlas) { 0 } + block.model.cubes.sumOf { it.faces.size }
         }
-        oldBuffer?.cleanup()
+        for (removed in geometry.keys - faces.keys) geometry.remove(removed)?.close()
+
+        for ((texture, count) in faces) {
+            val words = count * 6 * vertexFormat.nextOffset / Int.SIZE_BYTES
+            drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, words)).use { buffer ->
+                for (face in Face.entries) {
+                    for (plane in 0 until 16) generate(buffer, face, plane, texture)
+                }
+                val next = world.arena.upload(buffer, geometry[texture])
+                if (next == null) geometry.remove(texture) else geometry[texture] = next
+            }
+        }
     }
 
     override fun cleanup() {
-        texture.cleanup()
-        vertexBuffer?.cleanup()
+        geometry.values.forEach { it.close() }
+        geometry.clear()
+        vegetation.clear()
     }
 }

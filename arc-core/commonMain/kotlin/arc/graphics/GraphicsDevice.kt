@@ -26,6 +26,14 @@ interface GraphicsDevice : ContextResource {
      */
     fun createBuffer(description: BufferDescription): GraphicsBuffer
 
+    /** Compile a compute module for the selected driver, with [words] 32-bit constants. */
+    fun createComputePipeline(source: String, bindings: List<ComputeBinding>, words: Int = 0): ComputePipeline =
+        throw UnsupportedOperationException("Compute unavailable")
+
+    /** Create uninitialized storage for a kernel, writable before sampling. */
+    fun createStorageImage(width: Int, height: Int): StorageImage =
+        throw UnsupportedOperationException("Storage images unavailable")
+
     /**
      * Upload a tightly packed RGBA8 image.
      */
@@ -36,10 +44,22 @@ interface GraphicsDevice : ContextResource {
      */
     fun createSampler(sampling: TextureSampling): TextureSampler
 
+    /** Create a sampler with explicit addressing. */
+    fun createSampler(description: SamplerDescription): TextureSampler {
+        require(!description.repeat) { "Repeating samplers are unavailable" }
+        return createSampler(description.filtering)
+    }
+
     /**
      * Create an offscreen color target with optional depth and stencil.
      */
     fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean = false): RenderTarget
+
+    /** Allocate an explicit configuration. Use [Attachment.supportedBy] for automatic fallback. */
+    fun createRenderTarget(description: Attachment): RenderTarget {
+        require(description == Attachment(description.width, description.height, description.depthStencil))
+        return createRenderTarget(description.width, description.height, description.depthStencil)
+    }
 }
 
 /**

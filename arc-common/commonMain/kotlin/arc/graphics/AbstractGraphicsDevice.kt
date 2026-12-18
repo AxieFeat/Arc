@@ -19,7 +19,9 @@ abstract class AbstractGraphicsDevice(private val context: RenderContext) : Grap
         require(description.size in 1..maxSize) { "Buffer size must be in 1..$maxSize" }
         val usage = buildSet { addAll(description.usage) }
         require(usage.isNotEmpty()) { "Buffer usage is empty" }
-        require(usage.all { it in SUPPORTED }) { "Unsupported buffer usage: ${usage - SUPPORTED}" }
+        require(usage.all { it in SUPPORTED || it == BufferUsage.STORAGE && capabilities.compute }) {
+            "Unsupported buffer usage: ${usage - SUPPORTED}"
+        }
         if (description.memoryUsage == MemoryUsage.READBACK) {
             require(limits.readback && usage == setOf(BufferUsage.TRANSFER_DESTINATION)) {
                 "READBACK requires a transfer destination without other usages"
@@ -42,12 +44,18 @@ abstract class AbstractGraphicsDevice(private val context: RenderContext) : Grap
 
     final override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget {
         checkCurrent()
-        return allocateTarget(width, height, depthStencil)
+        return createRenderTarget(Attachment(width, height, depthStencil))
+    }
+
+    final override fun createRenderTarget(description: Attachment): RenderTarget {
+        checkCurrent()
+        require(description.supportedBy(capabilities.textures) == description) { "Unsupported attachments: $description" }
+        return allocateTarget(description)
     }
 
     protected abstract fun allocateTexture(width: Int, height: Int, rgba: ByteArray): Texture
     protected abstract fun allocateSampler(sampling: TextureSampling): TextureSampler
-    protected abstract fun allocateTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget
+    protected abstract fun allocateTarget(description: Attachment): RenderTarget
 
     companion object {
 

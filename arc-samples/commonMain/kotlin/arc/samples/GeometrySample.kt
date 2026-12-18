@@ -24,9 +24,13 @@ internal class GeometrySample(
 ) : AutoCloseable {
 
     private val lifetime = DriverLifetime()
+    val embedded get() = captureBeforeSwap
     val context = application.renderContext
     val device = context.device
     val stats = device.statistics
+    val width get() = application.window.width
+    val height get() = application.window.height
+    private val textureUnits = (0 until minOf(device.capabilities.maxTextureUnits, SAMPLE_UNITS)).toSet()
     val aspect get() = application.window.width.toFloat() / application.window.height
     val indexed = "indices" in ArcRuntime.enabledFeatures
     val instancing = "instancing" in ArcRuntime.enabledFeatures
@@ -69,7 +73,7 @@ internal class GeometrySample(
 
     fun render(name: String, submitted: () -> Unit = {}, draw: () -> Unit): RgbaImage {
         val image = application.renderAndCapture(captureBeforeSwap, submitted) {
-            context.beginScopedPass(setOf(0)).use {
+            context.beginScopedPass(textureUnits).use {
                 context.clearTarget(0f, 0f, 0f, 1f, depth = true)
                 draw()
             }
@@ -110,3 +114,5 @@ internal inline fun packed(size: Int, block: (PlatformBuffer) -> Unit) {
         data.freeNativeMemory()
     }
 }
+
+private const val SAMPLE_UNITS = 8

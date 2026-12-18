@@ -66,6 +66,10 @@ extension("audio", "core", "openal")
 extension("profiler", "core", "simple")
 extension("input", "core", "common", "glfw", "sdl")
 
+extension("renderer", "core", "common")
+extension("lighting", "core", "common")
+extension("postprocessing")
+
 project("demo")
 project("samples")
 

@@ -9,13 +9,54 @@ import arc.model.Model
 import arc.model.cube.Cube
 import arc.model.cube.CubeFace
 import arc.model.texture.ModelTexture
+import arc.graphics.DrawerMode
+import arc.graphics.SamplerDescription
+import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.VertexFormat
+import arc.graphics.vertex.VertexFormatElement
+import arc.renderer.ForwardRenderer
+import arc.renderer.Material
+import arc.renderer.VertexArena
 import arc.shader.ShaderInstance
+import arc.texture.TextureAtlas
+import arc.util.Color
 import de.articdive.jnoise.core.api.functions.Interpolation
 import de.articdive.jnoise.generators.noisegen.perlin.PerlinNoiseGenerator
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 
-class World {
+class World : AutoCloseable {
+
+    private val context = VoxelGame.application.renderContext
+    internal val arena = VertexArena(context.device)
+    private val repeat = context.device.createSampler(SamplerDescription(repeat = true))
+    private val textures = mutableMapOf<String, TextureAtlas>()
+    private val grass = Material.unlit(tint = Color.of(56, 149, 49))
+    private val renderer = ForwardRenderer(context, VoxelGame.application.backend.name == "opengles")
+    private val blades = context.drawer.begin(
+        DrawerMode.TRIANGLES, VertexFormat.builder().add(VertexFormatElement.POSITION).build()
+    ).use {
+        it.addVertex(-0.2f, 0f, 0f).addVertex(0.2f, 0f, 0f).addVertex(0.05f, 0.6f, 0f)
+        it.addVertex(0f, 0f, -0.2f).addVertex(0f, 0f, 0.2f).addVertex(0f, 0.5f, 0.05f)
+        it.buildArray()
+    }
+    private val plants = Mesh(blades)
+    private val visible = mutableListOf<WorldModelDispatcher>()
+
+    internal fun atlas(model: Model): TextureAtlas {
+        return textures.getOrPut(model.texture.base64Image) { model.texture.toAtlasTexture() }
+    }
+
+    override fun close() {
+        executor.shutdown()
+        chunks.values.forEach { chunk -> chunk.sections.forEach { it?.unload() } }
+        textures.values.forEach { it.cleanup() }
+        repeat.cleanup()
+        renderer.close()
+        grass.close()
+        blades.cleanup()
+        arena.close()
+    }
 
     private val executor = Executors.newFixedThreadPool(4)
 
@@ -64,7 +105,7 @@ class World {
     }
 
     fun updateChunkSection(chunkX: Int, chunkY: Int, chunkZ: Int) {
-//        getChunk(chunkX, chunkZ)?.sections
+        getChunk(chunkX, chunkZ)?.getSection(chunkY)?.rebuildModel()
     }
 
     fun allChanged() {
@@ -96,13 +137,32 @@ class World {
             chunk?.load()
         }
 
-        val camera = VoxelGame.screen?.camera
-
-        chunks.values.forEach { chunk ->
-            camera?.let { chunk.render(it, player) }
+        val camera = checkNotNull(VoxelGame.screen).camera
+        visible.clear()
+        for (chunk in chunks.values) {
+            if (!player.shouldRender(chunk)) {
+                chunk.unload()
+                if (player.shouldDelete(chunk)) chunk.sections.fill(null)
+                continue
+            }
+            if (!chunk.isLoaded) continue
+            for (section in chunk.sections) {
+                if (section != null && camera.frustum.isBoxInFrustum(section.aabb)) {
+                    section.dispatcher?.let(visible::add)
+                }
+            }
         }
 
+        context.beginScopedPass(setOf(0)).use {
+            context.bindSampler(repeat)
+            visible.forEach { it.render() }
+        }
         shader.unbind()
+        renderer.render(camera) {
+            for (section in visible) {
+                for (model in section.vegetation) draw(plants, grass, model)
+            }
+        }
     }
 
     fun generateChunkAt(chunkX: Int, chunkZ: Int): CompletableFuture<Chunk?> {
@@ -133,6 +193,33 @@ class World {
 
             chunk
         }, executor)
+    }
+
+    fun verifyBoundary() {
+        val west = checkNotNull(generateChunkAt(0, 0).join())
+        val east = checkNotNull(generateChunkAt(1, 0).join())
+        west.setBlock(15, 12, 6, model())
+        east.setBlock(0, 12, 6, model())
+        west.load()
+
+        fun faces(chunk: Chunk) = checkNotNull(chunk.getSection(0)?.dispatcher).visibleFaces
+        val exposed = faces(west)
+        east.load()
+        val left = faces(west)
+        val right = faces(east)
+        check(left < exposed)
+        val start = System.nanoTime()
+        setBlockAndUpdateChunk(15, 12, 6, null)
+        check(faces(west) == left - 5 && faces(east) == right + 1)
+        setBlockAndUpdateChunk(15, 12, 6)
+        check(faces(west) == left && faces(east) == right)
+        val elapsed = System.nanoTime() - start
+        east.unload()
+        check(faces(west) == exposed)
+        east.load()
+        val quads = listOf(west, east).sumOf { checkNotNull(it.getSection(0)?.dispatcher).emittedQuads }
+        check(quads < left + right)
+        println("S20 boundary faces=${left + right} triangles=${2 * quads} editNs=$elapsed bytes=${arena.allocatedBytes}")
     }
 
     fun unload(chunkX: Int, chunkZ: Int) {

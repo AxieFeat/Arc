@@ -35,7 +35,8 @@ abstract class AbstractGraphicsBuffer(
         }
     }
 
-    private fun mark(offset: Long, bytes: Long) {
+    protected fun mark(offset: Long, bytes: Long) {
+        validate(offset, bytes)
         var start = offset
         var end = offset + bytes
         for (i in spans.indices.reversed()) {

@@ -17,6 +17,9 @@ package arc.graphics
  * @property maxClipDistances Number of independently enabled shader clip distances.
  * @property geometry Enabled buffer and vertex input operations.
  * @property textures Supported image uses for the current device.
+ * @property maxUniformBlockSize Maximum size of one uniform block in bytes.
+ * @property compute Supports storage buffers and compute dispatch.
+ * @property storageImages Supports RGBA8 image load and store.
  */
 data class RenderCapabilities(
     val scopedPass: Boolean = false,
@@ -33,6 +36,9 @@ data class RenderCapabilities(
     val maxClipDistances: Int = 0,
     val geometry: GeometryCapabilities = GeometryCapabilities(),
     val textures: TextureCapabilities = TextureCapabilities(),
+    val maxUniformBlockSize: Int = 0,
+    val compute: Boolean = false,
+    val storageImages: Boolean = false,
 )
 
 /**

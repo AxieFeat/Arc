@@ -17,7 +17,8 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
         require(it in 1..device.physical.limits.maxUniformBufferRange().asLimit()) { "Invalid uniform buffer size $it" }
     })
     private var storage: VulkanBuffer? = null
-    private var dirty = true
+    private var first = 0
+    private var end = size
     private var lastUse = 0L
 
     init {
@@ -29,27 +30,34 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
         require(data.remaining() <= size) { "Uniform update exceeds capacity $size" }
         val source = data.nioView()
         this.data.put(0, source, source.position(), source.remaining())
-        dirty = true
+        first = 0
+        end = maxOf(end, source.remaining())
     }
 
-    override fun update(size: Int, data: PlatformBuffer.() -> Unit) {
+    override fun update(size: Int, data: PlatformBuffer.() -> Unit) = update(0, size, data)
+
+    override fun update(offset: Int, size: Int, data: PlatformBuffer.() -> Unit) {
         checkOpen()
-        require(size in 0..this.size) { "Uniform update exceeds capacity" }
-        val view = this.data.slice(0, size).order(ByteOrder.nativeOrder())
-        dirty = true
+        require(size in 0..this.size && offset in 0..this.size - size) { "Uniform update exceeds capacity" }
+        val view = this.data.slice(offset, size).order(ByteOrder.nativeOrder())
         DirectJvmBuffer(view).apply(data)
+        first = minOf(first, offset)
+        end = maxOf(end, offset + view.position())
     }
 
     fun useHandle(): Long {
         checkOpen()
-        if (dirty) {
+        if (first < end) {
             val old = storage
             if (old == null || lastUse > device.completed) {
                 storage = VulkanBuffer(device, size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
                 if (old != null) device.defer(old::cleanup)
+                first = 0
+                end = size
             }
-            storage!!.write(data)
-            dirty = false
+            storage!!.write(data.slice(first, end - first), offset = first)
+            first = size
+            end = 0
         }
         lastUse = device.serial
         return storage!!.handle

@@ -66,6 +66,11 @@ interface InstanceBuffer : Cleanable {
     /** Verify a draw interval against the currently published records. */
     fun checkRange(first: Int, count: Int)
 
+    /** Use the initialized prefix written by a transfer or a compute kernel. */
+    fun publish(count: Int) {
+        throw UnsupportedOperationException("External instance updates are unavailable")
+    }
+
     @InternalApi
     @TypeFactory
     interface Factory {

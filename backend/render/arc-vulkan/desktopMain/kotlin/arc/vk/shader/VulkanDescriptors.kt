@@ -60,8 +60,8 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             val unit = program.units[i]
             val texture = context.texture(unit)
             val image = texture.prepare()
-            val sampler = context.sampler(unit, texture.repeat)
-            key[1 + i * 2] = image.view
+            val sampler = context.sampler(unit, texture)
+            key[1 + i * 2] = image.sampleView
             key[2 + i * 2] = sampler.handle
         }
 
@@ -104,7 +104,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
         return start
     }
 
-    private fun allocate(stack: MemoryStack, layout: Long): Long {
+    fun allocate(stack: MemoryStack, layout: Long): Long {
         val info = VkDescriptorSetAllocateInfo.calloc(stack).`sType$Default`().pSetLayouts(stack.longs(layout))
         val result = stack.mallocLong(1)
 
@@ -124,10 +124,12 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     }
 
     private fun createPool(stack: MemoryStack): Long {
-        val sizes = VkDescriptorPoolSize.calloc(3, stack)
+        val sizes = VkDescriptorPoolSize.calloc(5, stack)
         sizes[0].set(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SET_COUNT)
         sizes[1].set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_COUNT)
         sizes[2].set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, SET_COUNT)
+        sizes[3].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SET_COUNT)
+        sizes[4].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SET_COUNT)
 
         val info = VkDescriptorPoolCreateInfo.calloc(stack).`sType$Default`()
             .maxSets(SET_COUNT)

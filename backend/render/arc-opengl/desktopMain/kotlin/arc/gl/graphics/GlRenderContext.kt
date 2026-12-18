@@ -89,7 +89,17 @@ internal object GlRenderContext : AbstractImmediateRenderContext() {
     override fun createDevice() = GlGraphicsDevice()
 
     override fun queryCapabilities() = RenderCapabilities(
-        textures = TextureCapabilities(rgba8 = true, targets = true),
+        textures = TextureCapabilities(
+            rgba8 = true,
+            targets = true,
+            depthSampling = true,
+            hdr = true,
+            maxColors = minOf(
+                glGetInteger(org.lwjgl.opengl.GL33C.GL_MAX_COLOR_ATTACHMENTS),
+                glGetInteger(org.lwjgl.opengl.GL33C.GL_MAX_DRAW_BUFFERS)
+            ),
+            maxSamples = if (glGetInteger(org.lwjgl.opengl.GL33C.GL_MAX_SAMPLES) >= 4) 4 else 1
+        ),
         geometry = GlGraphicsDevice.limits(),
         scopedPass = true,
         scissor = true,
@@ -99,6 +109,7 @@ internal object GlRenderContext : AbstractImmediateRenderContext() {
         maxTextureDimension = glGetInteger(GL_MAX_TEXTURE_SIZE),
         nonSolidFill = true,
         logicOperations = true,
+        maxUniformBlockSize = glGetInteger(org.lwjgl.opengl.GL31.GL_MAX_UNIFORM_BLOCK_SIZE),
         maxTextureUnits = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS),
         sampleCoverage = true,
         sampleMask = true,

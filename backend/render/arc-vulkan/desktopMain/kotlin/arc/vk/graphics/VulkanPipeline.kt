@@ -64,7 +64,6 @@ import org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_LINE_STRIP
 import org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN
 import org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
 import org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP
-import org.lwjgl.vulkan.VK10.VK_SAMPLE_COUNT_1_BIT
 import org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT
 import org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT
 import org.lwjgl.vulkan.VK10.VK_STENCIL_OP_DECREMENT_AND_CLAMP
@@ -137,7 +136,7 @@ internal object VulkanPipeline {
                 .frontFace(VK_FRONT_FACE_CLOCKWISE)
                 .lineWidth(1f)
             val samples = VkPipelineMultisampleStateCreateInfo.calloc(stack).`sType$Default`()
-                .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT)
+                .rasterizationSamples(key.pass.config.samples)
                 .alphaToCoverageEnable(state.raster.alphaToCoverage)
 
             val depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).`sType$Default`()
@@ -152,7 +151,7 @@ internal object VulkanPipeline {
                 .passOp(state.stencil.pass.nativeValue())
             depth.back().set(depth.front())
 
-            val blend = colorBlend(stack, state)
+            val blend = colorBlend(stack, state, key.pass.config.colors)
 
             val dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).`sType$Default`().pDynamicStates(
                 stack.ints(
@@ -179,8 +178,8 @@ internal object VulkanPipeline {
         }
     }
 
-    private fun colorBlend(stack: MemoryStack, state: VulkanState): VkPipelineColorBlendStateCreateInfo {
-        val color = VkPipelineColorBlendAttachmentState.calloc(1, stack)
+    private fun colorBlend(stack: MemoryStack, state: VulkanState, count: Int): VkPipelineColorBlendStateCreateInfo {
+        val color = VkPipelineColorBlendAttachmentState.calloc(count, stack)
             .colorWriteMask(state.mask.bits())
             .blendEnable(state.blend.enabled)
             .srcColorBlendFactor(state.blend.sourceColor.nativeValue())
@@ -189,6 +188,7 @@ internal object VulkanPipeline {
             .dstAlphaBlendFactor(state.blend.destinationAlpha.nativeValue())
             .colorBlendOp(state.blend.colorEquation.nativeValue())
             .alphaBlendOp(state.blend.alphaEquation.nativeValue())
+        for (i in 1 until count) color[i].set(color[0])
         return VkPipelineColorBlendStateCreateInfo.calloc(stack).`sType$Default`()
             .logicOpEnable(state.raster.logicOperation)
             .logicOp(VK_LOGIC_OP_COPY)

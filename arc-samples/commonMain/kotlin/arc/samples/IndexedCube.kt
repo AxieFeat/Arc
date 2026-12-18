@@ -63,7 +63,7 @@ internal fun GeometrySample.indexedCube() {
 }
 
 @Suppress("MagicNumber")
-private fun GeometrySample.cubeVertices(order: IntArray): VertexBufferView {
+internal fun GeometrySample.cubeVertices(order: IntArray): VertexBufferView {
     val format = VertexFormat.builder()
         .add(VertexFormatElement.POSITION)
         .add(VertexFormatElement.UV)
@@ -93,9 +93,9 @@ private fun GeometrySample.cubeVertices(order: IntArray): VertexBufferView {
     return own(VertexBufferView(BufferRange(storage), format, vertices = order.size))
 }
 
-private val FACE_INDICES = intArrayOf(0, 1, 2, 0, 2, 3)
+internal val FACE_INDICES = intArrayOf(0, 1, 2, 0, 2, 3)
 
-private const val CUBE_VERTEX = """
+internal const val CUBE_VERTEX = """
     #version 410
     layout(location = 0) in vec3 position;
     layout(location = 1) in vec2 uv;
@@ -119,7 +119,7 @@ private const val CUBE_VERTEX = """
     }
 """
 
-private const val CUBE_FRAGMENT = """
+internal const val CUBE_FRAGMENT = """
     #version 410
     uniform sampler2D image;
     in vec2 texCoord;

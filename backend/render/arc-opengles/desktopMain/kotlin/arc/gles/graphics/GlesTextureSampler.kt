@@ -13,16 +13,17 @@ import org.lwjgl.opengles.GLES30.glDeleteSamplers
 import org.lwjgl.opengles.GLES30.glGenSamplers
 import org.lwjgl.opengles.GLES30.glSamplerParameteri
 
-internal class GlesTextureSampler(sampling: TextureSampling) : GlesContextResource(), TextureSampler {
+internal class GlesTextureSampler(sampling: TextureSampling, repeat: Boolean = false) : GlesContextResource(), TextureSampler {
 
     private var id = glGenSamplers()
 
     init {
         val filter = if (sampling == TextureSampling.LINEAR) GL_LINEAR else GL_NEAREST
+        val wrap = if (repeat) org.lwjgl.opengles.GLES20.GL_REPEAT else GL_CLAMP_TO_EDGE
         glSamplerParameteri(id, GL_TEXTURE_MIN_FILTER, filter)
         glSamplerParameteri(id, GL_TEXTURE_MAG_FILTER, filter)
-        glSamplerParameteri(id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glSamplerParameteri(id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glSamplerParameteri(id, GL_TEXTURE_WRAP_S, wrap)
+        glSamplerParameteri(id, GL_TEXTURE_WRAP_T, wrap)
     }
 
     fun checkedId(): Int {

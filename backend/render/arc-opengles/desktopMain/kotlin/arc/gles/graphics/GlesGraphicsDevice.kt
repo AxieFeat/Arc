@@ -1,5 +1,6 @@
 package arc.gles.graphics
 
+import arc.graphics.Attachment
 import arc.gles.graphics.vertex.GlesVertexArrayBuffer
 import arc.gles.graphics.vertex.GlesVertexBuffer
 import arc.graphics.DrawerMode
@@ -8,6 +9,7 @@ import arc.graphics.GeometryDraw
 import arc.graphics.ImmediateGraphicsDevice
 import arc.graphics.ImmediateTransfers
 import arc.graphics.MemoryUsage
+import arc.graphics.SamplerDescription
 import arc.graphics.TextureSampling
 import arc.graphics.TransferCommands
 import arc.graphics.vertex.IndexType
@@ -24,9 +26,14 @@ internal class GlesGraphicsDevice : ImmediateGraphicsDevice(GlesRenderContext) {
     override fun allocateTexture(width: Int, height: Int, rgba: ByteArray) =
         GlesRgbaTexture(width, height, rgba)
 
+    override fun createSampler(description: SamplerDescription): GlesTextureSampler {
+        checkCurrent()
+        return GlesTextureSampler(description.filtering, description.repeat)
+    }
+
     override fun allocateSampler(sampling: TextureSampling) = GlesTextureSampler(sampling)
 
-    override fun allocateTarget(width: Int, height: Int, depthStencil: Boolean) = GlesRenderTarget(width, height, depthStencil)
+    override fun allocateTarget(description: Attachment) = GlesRenderTarget(description)
 
     override fun legacyId(buffer: VertexBuffer): Int {
         val id = when (buffer) {

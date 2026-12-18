@@ -15,8 +15,9 @@ import arc.input.bind
 import arc.input.keyboard
 import arc.math.AABB
 import arc.model.Face
-import arc.shader.ShaderInstance
-import arc.shader.UniformBuffer
+import arc.lighting.ForwardLights
+import arc.lighting.Point
+import arc.lighting.lighting
 import arc.util.Color
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector3F
@@ -35,12 +36,14 @@ object TerrainScreen : Screen("terrain") {
     private val matrix = Matrix4.ortho(0f, application.window.width.toFloat(), 0f, application.window.height.toFloat(), -1f, 1f)
     private val hello = font.prepare(matrix.translated(10f, 10f, 0f).scaled(5f, 5f, 5f), "temez gondon")
 
-    private val lighting = listOf(
-        Light(Color.RED, Vector3F(0f, 5f, -5f), 10f),
-        Light(Color.GREEN, Vector3F(0f, 1f, 5f), 10f),
-        Light(Color.BLUE, Vector3F(5f, 1f, 0f), 10f),
-    )
-    private val ubo = storeUbo(lighting)
+    private val torch = Point(camera.ray.origin, 6f, Color.of(255, 190, 110))
+    private val lighting = lighting {
+        add(Point(Vector3F(0f, 5f, -5f), 10f, Color.RED))
+        add(Point(Vector3F(0f, 1f, 5f), 10f, Color.GREEN))
+        add(Point(Vector3F(5f, 1f, 0f), 10f, Color.BLUE))
+        add(torch)
+    }
+    private val lights = ForwardLights(application.renderContext.device, ShaderContainer.positionTexColor)
 
     val crosshairBuffer = drawer.begin(DrawerMode.LINES, VertexFormatContainer.positionColor).use { buffer ->
         val crossSize = 1f / 20f
@@ -145,7 +148,8 @@ object TerrainScreen : Screen("terrain") {
         renderSky()
 
         ShaderContainer.positionTexColor.bind()
-        uploadLights(ShaderContainer.positionTexColor, lighting, ubo)
+        lighting[lighting.lights.lastIndex] = torch.copy(position = camera.ray.origin)
+        lights.upload(lighting)
         world.render(ShaderContainer.positionTexColor, player)
 
         val aabb = generateAABBForHoveredBlock()
@@ -332,46 +336,10 @@ object TerrainScreen : Screen("terrain") {
         ShaderContainer.sky.unbind()
     }
 
-    fun storeUbo(lights: List<Light>): UniformBuffer {
-        val maxLights = 2048
-        val lightSizeBytes = 32
-        val bufferSize = maxLights * lightSizeBytes
+    fun verifyBoundary() = world.verifyBoundary()
 
-        val ubo = UniformBuffer.of(bufferSize)
-
-        ubo.update {
-            for (i in 0 until maxLights) {
-                val light = lights.getOrNull(i)
-
-                if (light != null && light.color.alpha > 0f) {
-                    this.writeFloat(light.color.red / 255f)
-                    this.writeFloat(light.color.green / 255f)
-                    this.writeFloat(light.color.blue / 255f)
-                    this.writeFloat(light.color.alpha.toFloat())
-
-                    this.writeFloat(light.position.x)
-                    this.writeFloat(light.position.y)
-                    this.writeFloat(light.position.z)
-                    this.writeFloat(light.radius)
-                } else {
-                    this.writeFloat(0f).writeFloat(0f).writeFloat(0f).writeFloat(0f)
-                    this.writeFloat(0f).writeFloat(0f).writeFloat(0f).writeFloat(0f)
-                }
-            }
-        }
-
-        return ubo
+    fun release() {
+        world.close()
+        lights.close()
     }
-
-    fun uploadLights(shader: ShaderInstance, lights: List<Light>, uniformBuffer: UniformBuffer) {
-        shader.uploadUniformBuffer("Lights", uniformBuffer)
-        shader.setUniform("lightCount", lights.size)
-    }
-
-    data class Light(
-        val color: Color,
-        val position: Vector3F,
-        val radius: Float
-    )
-
 }

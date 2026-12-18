@@ -55,9 +55,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     private var scissor: PixelRect? = null
     private var stencil: StencilState? = null
     private val layouts = mutableMapOf<VertexLayout, VulkanVertexLayout>()
-    private val maskedClear = lazy {
-        VulkanProgram(context.gpu, VulkanShaderSource(CLEAR_VERTEX, CLEAR_FRAGMENT, context.gpu.physical.limits.maxPushConstantsSize()))
-    }
+    private val maskedClear = mutableMapOf<Int, VulkanProgram>()
 
     fun reset() {
         pipeline = VK_NULL_HANDLE
@@ -207,7 +205,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
         // A full clear at pass entry avoids reading the previous color and depth contents.
         if (target.canClearOnLoad(active, clip, clearColor, clearDepth, stencilMask)) {
-            target.begin(command, context.clearPass(target.pass.depth), context.clearValue)
+            target.begin(command, context.clearPass(target.pass), context.clearValue)
             active = target
         } else {
             beginPass(target)
@@ -217,11 +215,14 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
     private fun clearAttachments(clip: PixelRect, clearColor: Boolean, clearDepth: Boolean, stencilMask: Int) {
         MemoryStack.stackPush().use { stack ->
-            val attachments = VkClearAttachment.calloc(2, stack)
+            val outputs = context.attachments.pass.config.colors
+            val attachments = VkClearAttachment.calloc(outputs + 1, stack)
             var count = 0
             if (clearColor) {
-                val attachment = attachments[count++].aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                for (i in 0..3) attachment.clearValue().color().float32(i, context.clearValue[i])
+                for (output in 0 until outputs) {
+                    val attachment = attachments[count++].aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).colorAttachment(output)
+                    for (i in 0..3) attachment.clearValue().color().float32(i, context.clearValue[i])
+                }
             }
             if (clearDepth || stencilMask != 0) {
                 var aspect = if (clearDepth) VK_IMAGE_ASPECT_DEPTH_BIT else 0
@@ -242,7 +243,13 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             mask = mask,
             stencil = StencilState(enabled = stencilMask != 0, writeMask = stencilMask, pass = StencilOperation.REPLACE)
         )
-        val program = maskedClear.value
+        val count = target.pass.config.colors
+        val program = maskedClear.getOrPut(count) {
+            val outputs = (0 until count).joinToString("\n") { "layout(location=$it) out vec4 color$it;" }
+            val writes = (0 until count).joinToString("\n") { "color$it = clearColor;" }
+            val fragment = "uniform vec4 clearColor;\n$outputs\nvoid main() { $writes }"
+            VulkanProgram(context.gpu, VulkanShaderSource(CLEAR_VERTEX, fragment, context.gpu.physical.limits.maxPushConstantsSize()))
+        }
         for (i in 0..3) program.values!!.putFloat(4 * i, context.clearValue[i])
 
         MemoryStack.stackPush().use { stack ->
@@ -254,7 +261,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     }
 
     override fun cleanup() {
-        if (maskedClear.isInitialized()) maskedClear.value.cleanup()
+        maskedClear.values.forEach { it.cleanup() }
     }
 
     companion object {
@@ -266,14 +273,6 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             }
         """
 
-        private const val CLEAR_FRAGMENT = """
-            uniform vec4 clearColor;
-            out vec4 color;
-
-            void main() {
-                color = clearColor;
-            }
-        """
     }
 }
 

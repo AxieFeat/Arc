@@ -10,12 +10,12 @@ out vec4 fragColor;
 
 struct Light {
     vec4 color;
-    vec3 position;
-    float radius;
+    vec4 positionRadius;
+    vec4 directionCone;
 };
 
-uniform Lights {
-    Light lights[2048];
+layout(std140) uniform Lights {
+    Light lights[16];
 };
 
 uniform int lightCount;
@@ -25,7 +25,7 @@ vec3 collect_light(vec3 fragPos, vec4 vertex_color) {
     for (int i = 0; i < lightCount; i++) {
         Light l = lights[i];
         if (l.color.w > 0.0) {
-            float intensity = smoothstep(0., 1., 1. - distance(l.position, fragPos) / l.radius);
+            float intensity = smoothstep(0., 1., 1. - distance(l.positionRadius.xyz, fragPos) / l.positionRadius.w);
             lightColor += l.color.rgb * l.color.a * intensity;
         }
     }
@@ -50,7 +50,7 @@ void main() {
     vec4 baseColor = color * texColor;
     vec4 colorLight = color_light(worldPos, baseColor);
 
-    if(colorLight.a <= 0) {
+    if(colorLight.a <= 0.0) {
         discard;
     }
 

@@ -23,7 +23,9 @@ internal fun GeometrySample.mutableGeometry() {
     val result = buffer(TRIANGLE_BYTES * 2, MemoryUsage.READBACK, BufferUsage.TRANSFER_DESTINATION)
     val vertices = own(VertexBufferView(BufferRange(storage, 0, TRIANGLE_BYTES.toLong()), format, vertices = 3))
 
-    check(runCatching { device.createBuffer(BufferDescription(1, setOf(BufferUsage.STORAGE))) }.isFailure)
+    val shaderStorage = runCatching { device.createBuffer(BufferDescription(1, setOf(BufferUsage.STORAGE))) }
+    shaderStorage.getOrNull()?.cleanup()
+    check(shaderStorage.isSuccess == device.capabilities.compute)
     check(runCatching { source.copyTo(storage, Long.MAX_VALUE, 1) }.isFailure)
     check(runCatching { storage.requireInitialized(0, 1) }.isFailure)
     val expected = ByteArray(TRIANGLE_BYTES * 2)

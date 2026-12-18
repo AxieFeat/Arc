@@ -1,5 +1,6 @@
 package arc.gl.graphics
 
+import arc.graphics.Attachment
 import arc.gl.graphics.vertex.GlVertexArrayBuffer
 import arc.gl.graphics.vertex.GlVertexBuffer
 import arc.graphics.DrawerMode
@@ -8,6 +9,7 @@ import arc.graphics.GeometryDraw
 import arc.graphics.ImmediateGraphicsDevice
 import arc.graphics.ImmediateTransfers
 import arc.graphics.MemoryUsage
+import arc.graphics.SamplerDescription
 import arc.graphics.TextureSampling
 import arc.graphics.TransferCommands
 import arc.graphics.vertex.IndexType
@@ -24,9 +26,14 @@ internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
     override fun allocateTexture(width: Int, height: Int, rgba: ByteArray) =
         GlRgbaTexture(width, height, rgba)
 
+    override fun createSampler(description: SamplerDescription): GlTextureSampler {
+        checkCurrent()
+        return GlTextureSampler(description.filtering, description.repeat)
+    }
+
     override fun allocateSampler(sampling: TextureSampling) = GlTextureSampler(sampling)
 
-    override fun allocateTarget(width: Int, height: Int, depthStencil: Boolean) = GlRenderTarget(width, height, depthStencil)
+    override fun allocateTarget(description: Attachment) = GlRenderTarget(description)
 
     override fun legacyId(buffer: VertexBuffer): Int {
         val id = when (buffer) {

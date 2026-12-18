@@ -125,6 +125,12 @@ interface UniformBuffer : Cleanable, Bindable, ContextResource {
     @Throws(IllegalArgumentException::class)
     fun update(size: Int = this.size, data: PlatformBuffer.() -> Unit)
 
+    /** Replace a byte range starting at [offset] and preserve all other records. */
+    fun update(offset: Int, size: Int, data: PlatformBuffer.() -> Unit) {
+        require(offset == 0) { "Partial uniform updates are unavailable" }
+        update(size, data)
+    }
+
     @TypeFactory
     @InternalApi
     interface Factory {

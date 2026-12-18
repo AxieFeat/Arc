@@ -42,7 +42,12 @@ object VoxelGame : WindowHandler {
 //
 //                sound.play(volume = 0.3f, loop = true)
 
-                loop(frames)
+                try {
+                    if (java.lang.Boolean.getBoolean("arc.demo.boundary")) TerrainScreen.verifyBoundary()
+                    loop(frames)
+                } finally {
+                    TerrainScreen.release()
+                }
             } finally {
                 input.unhook()
                 soundEngine.stop()

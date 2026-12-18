@@ -1,5 +1,10 @@
 plugins {
     id("arc.base")
+    id("arc.shaders")
+}
+
+sourceSets.main {
+    resources.srcDir(layout.buildDirectory.dir("generated/arcShaders"))
 }
 
 val useSdl = providers.gradleProperty("arc.window").orNull == "sdl"
@@ -15,6 +20,7 @@ if (useSdl) {
 dependencies {
     implementation(libs.gson)
     implementation(projects.arcExtra)
+    implementation(projects.arcExtensions.arcLighting.arcLightingCommon)
     if (useSdl) {
         implementation(projects.arcExtensions.arcInput.arcInputSdl)
     } else {
@@ -60,5 +66,6 @@ tasks.register<JavaExec>("runDemo") {
         systemProperty("java.library.path", rootProject.file("natives").absolutePath)
     }
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
+    systemProperty("arc.demo.boundary", providers.gradleProperty("arc.demo.boundary").getOrElse("false"))
     providers.gradleProperty("arc.demo.frames").orNull?.let { systemProperty("arc.demo.frames", it) }
 }

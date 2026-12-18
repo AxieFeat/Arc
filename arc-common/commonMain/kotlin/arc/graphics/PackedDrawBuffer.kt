@@ -40,6 +40,11 @@ internal open class PackedDrawBuffer(
     private var yOffset = 0.0f
     private var zOffset = 0.0f
 
+    override fun finish(): PlatformBuffer {
+        endWriting()
+        return byteBuffer
+    }
+
     override fun build(): VertexBuffer {
         endWriting()
 

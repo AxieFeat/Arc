@@ -18,6 +18,8 @@ import org.lwjgl.vulkan.VK10.vkCmdCopyBufferToImage
 internal interface VkSampledTexture : Texture {
 
     val repeat: Boolean
+    val depth: Boolean get() = false
+    fun checkReadable() = Unit
     fun prepare(): VulkanImage
 }
 

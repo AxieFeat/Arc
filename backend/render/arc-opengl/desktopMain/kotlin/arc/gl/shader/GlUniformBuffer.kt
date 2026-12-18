@@ -39,7 +39,7 @@ internal class GlUniformBuffer(override val size: Int) : GlContextResource(), Un
 
     override fun update(data: PlatformBuffer) {
         requireCurrentContext()
-        check(!closed) { "Uniform buffer is closed" }
+        check(!closed) { CLOSED }
         require(data.remaining() <= size) { "Uniform update exceeds capacity $size" }
         cachedBuffer.clear()
         cachedBuffer.put(data.nioView())
@@ -53,22 +53,26 @@ internal class GlUniformBuffer(override val size: Int) : GlContextResource(), Un
         }
     }
 
-    override fun update(size: Int, data: PlatformBuffer.() -> Unit) {
-        require(size in 0..this.size) { "Uniform update size exceeds capacity" }
-        val temporary = MemoryUtil.memAlloc(size)
+    override fun update(size: Int, data: PlatformBuffer.() -> Unit) = update(0, size, data)
+
+    override fun update(offset: Int, size: Int, data: PlatformBuffer.() -> Unit) {
+        requireCurrentContext()
+        check(!closed) { CLOSED }
+        require(size in 0..this.size && offset in 0..this.size - size) { "Uniform update exceeds capacity" }
+        val view = cachedBuffer.clear().slice(0, size).order(java.nio.ByteOrder.nativeOrder())
+        DirectJvmBuffer(view).apply(data)
+        val previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING)
         try {
-            val buffer = DirectJvmBuffer(temporary)
-            buffer.apply(data)
-            buffer.resetForRead()
-            update(buffer)
+            bind()
+            glBufferSubData(GL_UNIFORM_BUFFER, offset.toLong(), view.flip())
         } finally {
-            MemoryUtil.memFree(temporary)
+            glBindBuffer(GL_UNIFORM_BUFFER, previous)
         }
     }
 
     override fun bind() {
         requireCurrentContext()
-        check(!closed) { "Uniform buffer is closed" }
+        check(!closed) { CLOSED }
         glBindBuffer(GL_UNIFORM_BUFFER, id)
     }
 
@@ -90,3 +94,5 @@ internal class GlUniformBuffer(override val size: Int) : GlContextResource(), Un
         override fun create(size: Int): UniformBuffer = GlUniformBuffer(size)
     }
 }
+
+private const val CLOSED = "Uniform buffer is closed"

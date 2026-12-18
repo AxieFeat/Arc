@@ -12,7 +12,7 @@ import org.lwjgl.vulkan.VK10.vkCreateSampler
 import org.lwjgl.vulkan.VK10.vkDestroySampler
 import org.lwjgl.vulkan.VkSamplerCreateInfo
 
-internal class VkTextureSampler(sampling: TextureSampling, repeat: Boolean = false) : VkResource(), TextureSampler {
+internal class VkTextureSampler(val sampling: TextureSampling, repeat: Boolean = false) : VkResource(), TextureSampler {
 
     val handle: Long
 

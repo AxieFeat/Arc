@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 plugins {
     id("arc.multiplatform")
     id("arc.detekt")
+    id("arc.shaders")
 }
 
 kotlin {
@@ -11,8 +12,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.arcCommon)
+            implementation(projects.arcExtensions.arcRenderer.arcRendererCommon)
+            implementation(projects.arcExtensions.arcLighting.arcLightingCommon)
+            implementation(projects.arcExtensions.arcPostprocessing)
             implementation(projects.arcExtensions.arcInput.arcInputCommon)
         }
+        desktopMain.get().resources.srcDir(layout.buildDirectory.dir("generated/arcShaders"))
         desktopMain.dependencies {
             runtimeOnly(projects.arcGlfw)
             implementation(projects.arcOpengl)
@@ -78,6 +83,7 @@ val useSdl = windowId == "sdl" || (windowId == "auto" && defaultWindow == "sdl")
 
 // S01-S04 must still run without input extensions.
 val runtime = inputRuntime.filter {
+    listOf("renderer", "lighting", "postprocessing", "model").none { name -> it.name.startsWith("arc-$name") } &&
     !it.name.startsWith("arc-input-core-desktop-") && !it.name.startsWith("arc-input-common-desktop-")
 }
 
@@ -153,7 +159,7 @@ fun JavaExec.configureSample(backend: String, sample: String = sampleId, window:
 
     val libraries = when {
         sdl -> sdlRuntime
-        sampleId == "S05" || sampleId == "S06" -> inputRuntime
+        sampleId >= "S05" -> inputRuntime
         else -> runtime
     }
     classpath(desktop.output.allOutputs, libraries)
@@ -258,4 +264,26 @@ tasks.register("verifyGeometry") {
     group = "verification"
     description = "Run S07-S10 on GL, GLES and Vulkan with the SDL host, including AUTO and compatibility profiles"
     dependsOn("desktopTest", verifySdl, verifySdlAuto, geometryChecks, compatibilityChecks)
+}
+
+val renderingChecks = (11..20).flatMap { number ->
+    val sample = "S$number"
+    listOf("opengl", "opengles", "vulkan").map { backend ->
+        tasks.register<JavaExec>("verify$sample${backend.replaceFirstChar { it.uppercase() }}") {
+            configureSample(backend, sample, "sdl")
+        }
+    }
+}
+
+val renderingCompatibility = listOf("S14", "S19").map { sample ->
+    tasks.register<JavaExec>("verify${sample}Compatible") {
+        configureSample("opengl", sample, "sdl")
+        systemProperty("arc.sample.compatible", true)
+    }
+}
+
+tasks.register("verifyRendering") {
+    group = "verification"
+    description = "Run S11-S20 on GL, GLES and Vulkan with the SDL host"
+    dependsOn("desktopTest", verifySdl, renderingChecks, renderingCompatibility)
 }

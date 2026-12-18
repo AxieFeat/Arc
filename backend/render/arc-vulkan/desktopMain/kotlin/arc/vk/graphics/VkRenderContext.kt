@@ -53,7 +53,14 @@ internal class VkRenderContext(
         private set
 
     override val capabilities = RenderCapabilities(
-        textures = TextureCapabilities(rgba8 = true, targets = true),
+        textures = TextureCapabilities(
+            rgba8 = true,
+            targets = true,
+            depthSampling = true,
+            hdr = gpu.physical.profile.hdr,
+            maxSamples = gpu.physical.profile.samples,
+            maxColors = minOf(limits.maxColorAttachments().asLimit(), limits.maxFragmentOutputAttachments().asLimit())
+        ),
         geometry = GeometryCapabilities(
             maxBufferSize = Int.MAX_VALUE.toLong(),
             maxVertexBindings = limits.maxVertexInputBindings().asLimit(),
@@ -73,6 +80,9 @@ internal class VkRenderContext(
         stencilMasks = true,
         nonSolidFill = gpu.physical.features.fillModeNonSolid(),
         logicOperations = gpu.physical.features.logicOp(),
+        compute = gpu.physical.profile.compute,
+        storageImages = gpu.physical.profile.storageImages,
+        maxUniformBlockSize = limits.maxUniformBufferRange().asLimit(),
         maxTextureUnits = gpu.physical.maxTextureUnits,
         maxTextureDimension = minOf(
             limits.maxImageDimension2D().asLimit(), limits.maxFramebufferWidth().asLimit(), limits.maxFramebufferHeight().asLimit()
@@ -100,11 +110,12 @@ internal class VkRenderContext(
     }
 
     private val encoder = VulkanEncoder(this)
-    private val passes = mutableMapOf<Boolean, VulkanPass>()
-    private val clearPasses = mutableMapOf<Boolean, VulkanPass>()
+    private val passes = mutableMapOf<PassFormat, VulkanPass>()
+    private val clearPasses = mutableMapOf<PassFormat, VulkanPass>()
     private val frames = mutableListOf<VulkanFrame>()
     private val scopes = ArrayDeque<Snapshot>()
     private val linear = lazy { VkTextureSampler(TextureSampling.LINEAR) }
+    private val nearest = lazy { VkTextureSampler(TextureSampling.NEAREST) }
     private val repeating = lazy { VkTextureSampler(TextureSampling.LINEAR, repeat = true) }
 
     private var frameIndex = 0
@@ -147,9 +158,11 @@ internal class VkRenderContext(
         repeat(FRAMES_IN_FLIGHT) { frames.add(VulkanFrame(gpu)) }
     }
 
-    fun pass(depth: Boolean) = passes.getOrPut(depth) { VulkanPass(gpu, depth) }
+    fun pass(format: PassFormat) = passes.getOrPut(format) { VulkanPass(gpu, format) }
 
-    fun clearPass(depth: Boolean) = clearPasses.getOrPut(depth) { VulkanPass(gpu, depth, clear = true) }
+    fun clearPass(pass: VulkanPass) = clearPasses.getOrPut(pass.config) {
+        VulkanPass(gpu, pass.config, clear = true)
+    }
 
     fun endPass() = encoder.endPass()
 
@@ -181,7 +194,7 @@ internal class VkRenderContext(
         started = true
         if (chain == null) return
 
-        screen = frame.begin(chain, pass(true))
+        screen = frame.begin(chain, pass(PassFormat.SCREEN))
         encoder.reset()
         resetViewport()
         clear(depth = true)
@@ -291,6 +304,7 @@ internal class VkRenderContext(
         gpu.checkThread()
         require(unit in textureUnits) { "Invalid texture unit $unit" }
         require(texture == null || texture is VkSampledTexture) { "Texture belongs to a different backend" }
+        if (unit != 0) texture?.checkReadable()
         if (unit == 0) {
             bindTexture(texture ?: EmptyTexture)
         } else if (texture == null) {
@@ -319,8 +333,13 @@ internal class VkRenderContext(
         if (sampler == null) samplers.remove(unit) else samplers[unit] = sampler
     }
 
-    fun sampler(unit: Int, repeat: Boolean): VkTextureSampler {
-        val sampler = samplers[unit] ?: if (repeat) repeating.value else linear.value
+    fun sampler(unit: Int, texture: VkSampledTexture): VkTextureSampler {
+        val sampler = samplers[unit] ?: when {
+            texture.depth -> nearest.value
+            texture.repeat -> repeating.value
+            else -> linear.value
+        }
+        require(!texture.depth || sampler.sampling == TextureSampling.NEAREST) { "Depth requires nearest filtering" }
         sampler.checkOpen()
         return sampler
     }

@@ -2,6 +2,7 @@ package arc.vk.shader
 
 import arc.graphics.DrawerMode
 import arc.graphics.GraphicsStatistics
+import arc.shader.spirvVertexLocations
 import arc.util.pattern.Cleanable
 import arc.vk.device.VulkanDevice
 import arc.vk.graphics.VulkanPass
@@ -53,9 +54,11 @@ import org.lwjgl.vulkan.VkShaderModuleCreateInfo
 
 internal class VulkanProgram(
     val device: VulkanDevice,
-    val source: VulkanShaderSource
+    val source: VulkanShaderSource,
+    binary: Pair<ByteArray, ByteArray>? = null
 ) : Cleanable {
 
+    private var inputs: Set<Int>? = null
     private var vertex = VK_NULL_HANDLE
     private var fragment = VK_NULL_HANDLE
     var descriptors = VK_NULL_HANDLE
@@ -74,28 +77,49 @@ internal class VulkanProgram(
     init {
         try {
             checkLimits()
-            val compiler = shaderc_compiler_initialize()
-            check(compiler != 0L) { "Could not initialize shaderc" }
-            try {
-                val options = shaderc_compile_options_initialize()
-                check(options != 0L) { "Could not initialize shaderc options" }
+            if (binary != null) {
+                inputs = spirvVertexLocations(ByteBuffer.wrap(binary.first))
+                vertex = module(binary.first)
+                fragment = module(binary.second)
+            } else {
+                val compiler = shaderc_compiler_initialize()
+                check(compiler != 0L) { "Could not initialize shaderc" }
                 try {
-                    shaderc_compile_options_set_auto_map_locations(options, true)
-                    shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance)
-                    shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1)
+                    val options = shaderc_compile_options_initialize()
+                    check(options != 0L) { "Could not initialize shaderc options" }
+                    try {
+                        shaderc_compile_options_set_auto_map_locations(options, true)
+                        shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance)
+                        shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1)
 
-                    vertex = compile(compiler, options, source.vertexCode, shaderc_glsl_vertex_shader, "vertex")
-                    fragment = compile(compiler, options, source.fragmentCode, shaderc_glsl_fragment_shader, "fragment")
+                        vertex = compile(compiler, options, source.vertexCode, shaderc_glsl_vertex_shader, "vertex")
+                        fragment = compile(compiler, options, source.fragmentCode, shaderc_glsl_fragment_shader, "fragment")
+                    } finally {
+                        shaderc_compile_options_release(options)
+                    }
                 } finally {
-                    shaderc_compile_options_release(options)
+                    shaderc_compiler_release(compiler)
                 }
-            } finally {
-                shaderc_compiler_release(compiler)
             }
             createLayout()
         } catch (failure: Throwable) {
             cleanup()
             throw failure
+        }
+    }
+
+    private fun module(bytes: ByteArray): Long {
+        val code = MemoryUtil.memAlloc(bytes.size)
+        try {
+            code.put(bytes).flip()
+            MemoryStack.stackPush().use { stack ->
+                val info = VkShaderModuleCreateInfo.calloc(stack).`sType$Default`().pCode(code)
+                val result = stack.mallocLong(1)
+                vkCheck(vkCreateShaderModule(device.handle, info, null, result), "Create packaged shader module")
+                return result[0]
+            }
+        } finally {
+            MemoryUtil.memFree(code)
         }
     }
 
@@ -121,7 +145,9 @@ internal class VulkanProgram(
             }
 
             MemoryStack.stackPush().use { stack ->
-                val info = VkShaderModuleCreateInfo.calloc(stack).`sType$Default`().pCode(checkNotNull(shaderc_result_get_bytes(compiled)))
+                val bytes = checkNotNull(shaderc_result_get_bytes(compiled))
+                if (kind == shaderc_glsl_vertex_shader) inputs = spirvVertexLocations(bytes)
+                val info = VkShaderModuleCreateInfo.calloc(stack).`sType$Default`().pCode(bytes)
                 val result = stack.mallocLong(1)
                 vkCheck(vkCreateShaderModule(device.handle, info, null, result), "Create $stage shader module")
                 return result[0]
@@ -177,7 +203,12 @@ internal class VulkanProgram(
 
         val key = VulkanPipelineKey(pass, vertices, mode, state.pipelineState())
         lastPipeline = pipelines.getOrPut(key) {
-            VulkanPipeline.create(device, key, vertex, fragment, layout).also { statistics?.recordGeometryCacheMiss() }
+            val active = inputs?.let { locations ->
+                val attributes = vertices.attributes.filter { it.location in locations }
+                key.copy(vertices = vertices.copy(attributes = attributes))
+            } ?: key
+
+            VulkanPipeline.create(device, active, vertex, fragment, layout).also { statistics?.recordGeometryCacheMiss() }
         }
         lastKey = key
         return lastPipeline

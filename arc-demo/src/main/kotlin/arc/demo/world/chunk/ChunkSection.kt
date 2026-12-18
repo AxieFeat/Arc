@@ -61,19 +61,19 @@ class ChunkSection(
     fun isEmpty(): Boolean = blocks.all { it == null }
 
     fun rebuildModel() {
-        if(isEmpty()) {
+        if (!isLoaded) return
+        if (isEmpty()) {
             dispatcher?.cleanup()
             dispatcher = null
             return
         }
 
         dispatcher?.rebuild(blocks) ?: run {
-           dispatcher = WorldModelDispatcher(
+            dispatcher = WorldModelDispatcher(
                 chunk.world,
                 VoxelGame.application.renderContext.drawer,
-                blocks,
-                blocks.filterNotNull().first().model.texture.toAtlasTexture()
-           )
+                blocks
+            )
         }
     }
 

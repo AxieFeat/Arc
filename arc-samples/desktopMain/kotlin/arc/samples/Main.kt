@@ -22,7 +22,8 @@ fun main() = runBlocking {
     val sample = System.getProperty("arc.sample", "S01")
     val backend = System.getProperty("arc.application", OPENGL)
     val seed = System.getProperty("arc.sample.seed", "0").toInt()
-    require(sample in setOf("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10")) { "Unknown sample '$sample'" }
+    require(sample in setOf("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10",
+        "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20")) { "Unknown sample '$sample'" }
     require(backend.isNotEmpty() && backend.all { it.isLetterOrDigit() || it == '-' }) { "Invalid backend '$backend'" }
 
     // Keep every result, including failed frames, separate from previous runs.
@@ -99,7 +100,8 @@ private suspend fun Application.renderSample(
 ) {
     when (sample) {
         "S07" -> runSurfaceCycles(frame, directory, report)
-        "S08", "S09", "S10" -> runGeometry(sample, directory, report)
+        "S08", "S09", "S10",
+        "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20" -> runGeometry(sample, directory, report)
         "S03" -> runRecovery(frame, directory, report)
         "S05", "S06" -> runCamera(frame, directory, report, interactive)
         else -> runControlFrame(frame, sample, directory, report)
@@ -113,9 +115,25 @@ private fun Application.runGeometry(sample: String, directory: File, report: Pro
             "S08" -> it.mutableGeometry()
             "S09" -> it.indexedCube()
             "S10" -> it.instancedForest()
-            else -> error("Unknown geometry sample $sample")
+            "S11" -> it.packagedMaterial()
+            "S12" -> it.attachments()
+            "S13" -> it.unlitModel()
+            "S14" -> it.automaticForest()
+            "S15" -> it.customEffect()
+            else -> it.advancedSample(sample)
         }
         report.putAll(it.report)
+    }
+}
+
+private fun GeometrySample.advancedSample(sample: String) {
+    when (sample) {
+        "S16" -> forwardLights()
+        "S17" -> shadows()
+        "S18" -> effects()
+        "S19" -> computedForest()
+        "S20" -> chunkBoundary()
+        else -> error("Unknown geometry sample $sample")
     }
 }
 

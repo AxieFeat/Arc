@@ -2,6 +2,7 @@ package arc.vk.shader
 
 import arc.asset.StringAsset
 import arc.graphics.EmptyShaderInstance
+import arc.shader.BinaryShader
 import arc.shader.ShaderInstance
 import arc.shader.ShaderSettings
 import arc.shader.UniformBuffer
@@ -19,7 +20,7 @@ internal class VkShaderInstance(
     override val vertex: String,
     override val fragment: String,
     override val settings: ShaderSettings
-) : VkResource(), ShaderInstance {
+) : VkResource(), ShaderInstance, BinaryShader {
 
     private val providers = mutableListOf<UniformProvider>()
     private var compiled: VulkanProgram? = null
@@ -32,6 +33,15 @@ internal class VkShaderInstance(
 
     init {
         device.track(this)
+    }
+
+    override fun load(vertexCode: ByteArray, fragmentCode: ByteArray, pushLimit: Int) {
+        checkOpen()
+        require(pushLimit in 0..device.physical.limits.maxPushConstantsSize())
+        val source = VulkanShaderSource(vertex, fragment, pushLimit)
+        val replacement = VulkanProgram(device, source, vertexCode to fragmentCode)
+        compiled?.let { device.defer(it::cleanup) }
+        compiled = replacement
     }
 
     override fun compileShaders() {

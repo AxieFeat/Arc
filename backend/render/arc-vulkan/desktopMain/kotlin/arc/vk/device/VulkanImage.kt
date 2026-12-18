@@ -2,6 +2,9 @@ package arc.vk.device
 
 import arc.util.pattern.Cleanable
 import arc.vk.util.VkUtils.vkCheck
+import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_GENERAL
+import org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+import org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_WRITE_BIT
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE
 import org.lwjgl.util.vma.Vma.vmaCreateImage
@@ -51,11 +54,14 @@ internal class VulkanImage(
     val width: Int,
     val height: Int,
     usage: Int,
-    val depth: Boolean = false
+    colorFormat: Int = VK_FORMAT_R8G8B8A8_UNORM,
+    samples: Int = VK_SAMPLE_COUNT_1_BIT
 ) : Cleanable {
 
+    val depth = usage and org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT != 0
     val handle: Long
     val view: Long
+    val sampleView: Long
     private val allocation: Long
     private val aspect = if (depth) VK_IMAGE_ASPECT_DEPTH_BIT or VK_IMAGE_ASPECT_STENCIL_BIT else VK_IMAGE_ASPECT_COLOR_BIT
     private var layout = VK_IMAGE_LAYOUT_UNDEFINED
@@ -67,13 +73,13 @@ internal class VulkanImage(
         require(width in 1..maximum && height in 1..maximum) { "Image dimensions must be in 1..$maximum" }
 
         MemoryStack.stackPush().use { stack ->
-            val format = if (depth) device.physical.depthFormat else VK_FORMAT_R8G8B8A8_UNORM
+            val format = if (depth) device.physical.depthFormat else colorFormat
             val info = VkImageCreateInfo.calloc(stack).`sType$Default`()
                 .imageType(VK_IMAGE_TYPE_2D)
                 .format(format)
                 .mipLevels(1)
                 .arrayLayers(1)
-                .samples(VK_SAMPLE_COUNT_1_BIT)
+                .samples(samples)
                 .tiling(VK_IMAGE_TILING_OPTIMAL)
                 .usage(usage)
                 .sharingMode(VK_SHARING_MODE_EXCLUSIVE)
@@ -94,6 +100,13 @@ internal class VulkanImage(
                 create.subresourceRange().set(aspect, 0, 1, 0, 1)
                 vkCheck(vkCreateImageView(device.handle, create, null, result), "Create image view")
                 view = result[0]
+                if (depth && samples == 1) {
+                    create.subresourceRange().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT)
+                    val status = vkCreateImageView(device.handle, create, null, result)
+                    if (status != 0) vkDestroyImageView(device.handle, view, null)
+                    vkCheck(status, "Create sampled depth view")
+                }
+                sampleView = result[0]
             } catch (failure: Throwable) {
                 vmaDestroyImage(device.allocator, handle, allocation)
                 throw failure
@@ -116,6 +129,7 @@ internal class VulkanImage(
     }
 
     override fun cleanup() {
+        if (sampleView != view) vkDestroyImageView(device.handle, sampleView, null)
         vkDestroyImageView(device.handle, view, null)
         vmaDestroyImage(device.allocator, handle, allocation)
     }
@@ -141,20 +155,24 @@ internal class VulkanImage(
 
         private fun stages(layout: Int): Int = when (layout) {
             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL -> VK_PIPELINE_STAGE_TRANSFER_BIT
+            VK_IMAGE_LAYOUT_GENERAL -> VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_PIPELINE_STAGE_VERTEX_SHADER_BIT or VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL -> VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ->
-                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT or VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
+                VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT or VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT or
+                        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
             else -> VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT
         }
 
         private fun access(layout: Int): Int = when (layout) {
             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL -> VK_ACCESS_TRANSFER_READ_BIT
             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL -> VK_ACCESS_TRANSFER_WRITE_BIT
+            VK_IMAGE_LAYOUT_GENERAL -> VK_ACCESS_SHADER_READ_BIT or VK_ACCESS_SHADER_WRITE_BIT
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_ACCESS_SHADER_READ_BIT
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL -> VK_ACCESS_COLOR_ATTACHMENT_READ_BIT or VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ->
-                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT or VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+                VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT or VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT or
+                        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
             else -> 0
         }
     }

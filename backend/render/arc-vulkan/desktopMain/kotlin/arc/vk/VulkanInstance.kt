@@ -19,7 +19,8 @@ import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
 import org.lwjgl.vulkan.VK10.vkCreateInstance
 import org.lwjgl.vulkan.VK10.vkDestroyInstance
 import org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties
-import org.lwjgl.vulkan.VK11.VK_API_VERSION_1_1
+import org.lwjgl.vulkan.VK
+import org.lwjgl.vulkan.VK12.VK_API_VERSION_1_2
 import org.lwjgl.vulkan.VkApplicationInfo
 import org.lwjgl.vulkan.VkDebugUtilsMessengerCallbackDataEXT
 import org.lwjgl.vulkan.VkDebugUtilsMessengerCallbackEXT
@@ -30,6 +31,7 @@ import org.lwjgl.vulkan.VkInstanceCreateInfo
 
 internal class VulkanInstance(surfaceExtensions: List<String>, validate: Boolean) : Cleanable {
 
+    val version = minOf(VK.getInstanceVersionSupported(), VK_API_VERSION_1_2)
     val vkInstance: VkInstance
     @Volatile
     var validationError: String? = null
@@ -68,7 +70,7 @@ internal class VulkanInstance(surfaceExtensions: List<String>, validate: Boolean
             val app = VkApplicationInfo.calloc(stack).`sType$Default`()
                 .pApplicationName(name)
                 .pEngineName(name)
-                .apiVersion(VK_API_VERSION_1_1)
+                .apiVersion(version)
 
             val names = stack.mallocPointer(required.size)
             required.forEach { names.put(stack.UTF8(it)) }

@@ -219,7 +219,7 @@ class GeometryTest {
         }
 
         override fun allocateTexture(width: Int, height: Int, rgba: ByteArray) = error("Unexpected texture")
-        override fun allocateTarget(width: Int, height: Int, depthStencil: Boolean) = error("Unexpected target")
+        override fun allocateTarget(description: arc.graphics.Attachment) = error("Unexpected target")
         override fun allocateSampler(sampling: TextureSampling) = error("Unexpected sampler")
     }
 

@@ -38,6 +38,14 @@ import org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties
 import org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceQueueFamilyProperties
 import org.lwjgl.vulkan.VK11.VK_API_VERSION_1_1
 import org.lwjgl.vulkan.VkExtensionProperties
+import org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+import org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT
+import org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+import org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SFLOAT
+import org.lwjgl.vulkan.VK12 as VK
+import org.lwjgl.vulkan.VkPhysicalDeviceDepthStencilResolveProperties
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties2
+import org.lwjgl.vulkan.VkImageFormatProperties
 import org.lwjgl.vulkan.VkFormatProperties
 import org.lwjgl.vulkan.VkPhysicalDevice
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures
@@ -51,8 +59,11 @@ internal class VulkanPhysicalDevice private constructor(
     val graphics: Int,
     val present: Int,
     val depthFormat: Int,
+    val profile: Profile,
     val portability: Boolean
 ) {
+
+    data class Profile(val compute: Boolean, val storageImages: Boolean, val hdr: Boolean, val samples: Int)
 
     private val properties = VkPhysicalDeviceProperties.create().also { vkGetPhysicalDeviceProperties(handle, it) }
     val features = VkPhysicalDeviceFeatures.create().also { vkGetPhysicalDeviceFeatures(handle, it) }
@@ -92,13 +103,13 @@ internal class VulkanPhysicalDevice private constructor(
                 val devices = stack.mallocPointer(count[0])
                 vkCheck(vkEnumeratePhysicalDevices(instance.vkInstance, count, devices), "Get physical devices")
                 return (0 until count[0]).mapNotNull {
-                    inspect(VkPhysicalDevice(devices[it], instance.vkInstance), surface)
+                    inspect(VkPhysicalDevice(devices[it], instance.vkInstance), surface, instance.version)
                 }.maxByOrNull { it.score }
                     ?: throw VulkanUnavailableException("No Vulkan 1.1 device supports drawing and presenting to this window")
             }
         }
 
-        private fun inspect(device: VkPhysicalDevice, surface: Long): VulkanPhysicalDevice? {
+        private fun inspect(device: VkPhysicalDevice, surface: Long, version: Int): VulkanPhysicalDevice? {
             MemoryStack.stackPush().use { stack ->
                 val properties = VkPhysicalDeviceProperties.calloc(stack)
                 vkGetPhysicalDeviceProperties(device, properties)
@@ -133,14 +144,46 @@ internal class VulkanPhysicalDevice private constructor(
                 vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_R8G8B8A8_UNORM, format)
                 if (format.optimalTilingFeatures() and VK_FORMAT_FEATURE_BLIT_SRC_BIT == 0) return null
 
+                val compute = families[drawQueue].queueFlags() and org.lwjgl.vulkan.VK10.VK_QUEUE_COMPUTE_BIT != 0
+                val storage = compute && format.optimalTilingFeatures() and org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT != 0
+                vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_R16G16B16A16_SFLOAT, format)
+                val hdrFeatures = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT or VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT or
+                        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+                val hdr = format.optimalTilingFeatures() and hdrFeatures == hdrFeatures
+                val depthFeatures = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT or VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
                 val depth = intArrayOf(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT).firstOrNull {
                     vkGetPhysicalDeviceFormatProperties(device, it, format)
-                    format.optimalTilingFeatures() and VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT != 0
+                    format.optimalTilingFeatures() and depthFeatures == depthFeatures
                 } ?: return null
 
                 val portability = extensions.any { it.extensionNameString() == VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME }
-                return VulkanPhysicalDevice(device, drawQueue, presentQueue, depth, portability)
+                val api = minOf(version, properties.apiVersion())
+                val profile = Profile(compute, storage, hdr, sampleCount(stack, device, api, depth))
+                return VulkanPhysicalDevice(device, drawQueue, presentQueue, depth, profile, portability)
             }
+        }
+
+        private fun sampleCount(stack: MemoryStack, device: VkPhysicalDevice, version: Int, depth: Int): Int {
+            if (version < VK.VK_API_VERSION_1_2) return 1
+            val resolve = VkPhysicalDeviceDepthStencilResolveProperties.calloc(stack).`sType$Default`()
+            val properties = VkPhysicalDeviceProperties2.calloc(stack).`sType$Default`().pNext(resolve)
+            VK.vkGetPhysicalDeviceProperties2(device, properties)
+            val modes = resolve.supportedDepthResolveModes() and resolve.supportedStencilResolveModes()
+            if (modes and VK.VK_RESOLVE_MODE_SAMPLE_ZERO_BIT == 0) return 1
+
+            val image = VkImageFormatProperties.calloc(stack)
+            fun counts(format: Int, usage: Int): Int {
+                val status = VK.vkGetPhysicalDeviceImageFormatProperties(
+                    device, format, VK.VK_IMAGE_TYPE_2D, VK.VK_IMAGE_TILING_OPTIMAL, usage, 0, image
+                )
+                return if (status == VK.VK_SUCCESS) image.sampleCounts() else 1
+            }
+
+            val flags = counts(VK_FORMAT_R8G8B8A8_UNORM, VK.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) and
+                    counts(depth, VK.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+            // Advertise a contiguous range of sample counts for the portable profile.
+            if (flags and VK.VK_SAMPLE_COUNT_2_BIT == 0) return 1
+            return if (flags and VK.VK_SAMPLE_COUNT_4_BIT != 0) VK.VK_SAMPLE_COUNT_4_BIT else VK.VK_SAMPLE_COUNT_2_BIT
         }
 
         fun surfaceFormat(device: VkPhysicalDevice, surface: Long): Int? {

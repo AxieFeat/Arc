@@ -77,3 +77,10 @@ class Mesh(
 
     constructor(vertices: VertexBuffer, indices: IndexBuffer? = null) : this(listOf(vertices), indices)
 }
+
+/** Geometry exposed by model loaders without depending on the optional renderer. */
+interface MeshProvider {
+
+    /** Borrowed model primitives. */
+    val meshes: List<Mesh>
+}

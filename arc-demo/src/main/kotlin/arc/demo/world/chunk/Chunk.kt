@@ -1,9 +1,7 @@
 package arc.demo.world.chunk
 
-import arc.demo.entity.Player
 import arc.demo.world.World
 import arc.demo.world.block.Block
-import arc.graphics.Camera
 import arc.model.Model
 
 class Chunk(
@@ -33,32 +31,15 @@ class Chunk(
         val sectionIndex = y shr 4
         val section = getOrCreateSection(sectionIndex)
         section.setBlock(x and 15, y and 15, z and 15, model)
-        section.rebuildModel()
+        if (isLoaded && !section.isLoaded) section.load() else section.rebuildModel()
 
-        if (x and 15 == 0) {
-            world.getChunk(this.x - 1, this.z)
-                ?.getSection(sectionIndex)
-                ?.rebuildModel()
-        } else if (x and 15 == 15) {
-            world.getChunk(this.x + 1, this.z)
-                ?.getSection(sectionIndex)
-                ?.rebuildModel()
-        }
-
-        if (z and 15 == 0) {
-            world.getChunk(this.x, this.z - 1)
-                ?.getSection(sectionIndex)
-                ?.rebuildModel()
-        } else if (z and 15 == 15) {
-            world.getChunk(this.x, this.z + 1)
-                ?.getSection(sectionIndex)
-                ?.rebuildModel()
-        }
-
-        if (y and 15 == 0 && sectionIndex > 0) {
-            getSection(sectionIndex - 1)?.rebuildModel()
-        } else if (y and 15 == 15 && sectionIndex < 15) {
-            getSection(sectionIndex + 1)?.rebuildModel()
+        // Ambient occlusion also samples diagonally adjacent sections.
+        for (dx in ((x - 1) shr 4)..((x + 1) shr 4)) {
+            for (dz in ((z - 1) shr 4)..((z + 1) shr 4)) {
+                for (sy in ((y - 1) shr 4)..((y + 1) shr 4)) {
+                    if (dx != 0 || dz != 0 || sy != sectionIndex) world.updateChunkSection(this.x + dx, sy, this.z + dz)
+                }
+            }
         }
     }
 
@@ -70,38 +51,41 @@ class Chunk(
         return section
     }
 
-    fun render(camera: Camera, player: Player) {
-        sections.forEach { section ->
-            if(section != null) {
-                if (player.shouldRender(this)) {
-
-                    if (!isLoaded) load()
-
-                    if (camera.frustum.isBoxInFrustum(section.aabb)) {
-                        section.dispatcher?.render()
-                    }
-
-                } else {
-                    unload()
-                    if(player.shouldDelete(this)) {
-                        sections = Array(16) { null }
-                        println("Deleted data in chunk [$x:$z]")
-                    }
-                    return
-                }
-            }
-        }
-    }
-
     fun unload() {
+        if (!isLoaded) return
         isLoaded = false
         sections.forEach { it?.unload() }
+        refreshNeighbours()
     }
 
     fun load() {
+        if (isLoaded) return
         isLoaded = true
         sections.forEach { it?.load() }
-        println("Loaded chunk at [$x:$z]")
+        refreshNeighbours()
+    }
+
+    private fun refreshNeighbours() {
+        for (dx in -1..1) {
+            for (dz in -1..1) {
+                if (dx == 0 && dz == 0) continue
+                val neighbour = world.getChunk(x + dx, z + dz) ?: continue
+                if (!neighbour.isLoaded) continue
+                val dirty = BooleanArray(sections.size)
+                for ((sy, section) in sections.withIndex()) {
+                    if (section == null) continue
+                    for (block in section.blocks) {
+                        if (block == null) continue
+                        if (dx != 0 && block.x and 15 != (if (dx < 0) 0 else 15)) continue
+                        if (dz != 0 && block.z and 15 != (if (dz < 0) 0 else 15)) continue
+                        dirty[sy] = true
+                        if (sy > 0 && block.y and 15 == 0) dirty[sy - 1] = true
+                        if (sy < dirty.lastIndex && block.y and 15 == 15) dirty[sy + 1] = true
+                    }
+                }
+                dirty.forEachIndexed { index, changed -> if (changed) neighbour.getSection(index)?.rebuildModel() }
+            }
+        }
     }
 
     fun isEmpty(): Boolean {

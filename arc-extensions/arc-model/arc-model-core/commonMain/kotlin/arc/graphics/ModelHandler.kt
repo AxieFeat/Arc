@@ -5,6 +5,7 @@ import arc.Application
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.MeshProvider
 import arc.math.AABB
 import arc.model.Model
 import arc.shader.ShaderInstance
@@ -15,7 +16,7 @@ import arc.annotations.Range
 /**
  * This interface represents renderer of models.
  */
-interface ModelHandler : Cleanable {
+interface ModelHandler : Cleanable, MeshProvider {
 
     /**
      * Drawer of model handler.
@@ -35,7 +36,7 @@ interface ModelHandler : Cleanable {
     /**
      * Borrowed local geometry in model section order. Valid until the handler is released.
      */
-    val meshes: List<Mesh> get() = emptyList()
+    override val meshes: List<Mesh> get() = emptyList()
 
     /**
      * Tick animation. Call it before [render].
