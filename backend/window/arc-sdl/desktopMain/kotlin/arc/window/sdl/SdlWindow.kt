@@ -35,7 +35,7 @@ internal abstract class SdlWindow(
     private var closing = false
     private var closed = false
 
-    @Suppress("OVERRIDE_DEPRECATION")
+    @Suppress("OVERRIDE_DEPRECATION") // Expose the legacy window handle for existing clients.
     final override var handle = NULL
         private set
 

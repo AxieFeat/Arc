@@ -69,7 +69,9 @@ internal object SdlRuntime : WindowBackend {
         MemoryStack.stackPush().use { stack ->
             val event = SDL_Event.malloc(stack)
             if (timeoutMillis > 0 && SDLEvents.SDL_WaitEventTimeout(event, timeoutMillis)) dispatch(event)
-            while (users > 0 && SDLEvents.SDL_PollEvent(event)) dispatch(event)
+            while (users > 0 && SDLEvents.SDL_PollEvent(event)) {
+                dispatch(event)
+            }
         }
     }
 

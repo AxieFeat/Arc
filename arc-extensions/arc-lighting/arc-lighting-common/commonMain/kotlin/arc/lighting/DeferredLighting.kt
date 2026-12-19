@@ -14,15 +14,6 @@ import arc.renderer.program
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector3F
 
-enum class GBufferView {
-
-    LIGHTING,
-    ALBEDO,
-    NORMAL,
-    MATERIAL,
-    DEPTH
-}
-
 /**
  * The graph owns the input G-buffer. Resolve writes both the shaded color and depth into
  * the current target, so transparent geometry can use the regular Forward pass afterwards.
@@ -72,7 +63,9 @@ class DeferredLighting(private val context: RenderContext, embedded: Boolean = f
         }
     }
 
-    override fun close() = lifetime.close()
+    override fun close() {
+        lifetime.close()
+    }
 
     companion object {
 

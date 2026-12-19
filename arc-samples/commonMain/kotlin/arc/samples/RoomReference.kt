@@ -6,8 +6,10 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Analytic unit box. No triangles, instance transforms or acceleration structures are shared with the GPU. */
-@Suppress("MagicNumber")
+/**
+ * Analytic unit box. No triangles, instance transforms or acceleration structures are shared with the GPU.
+ */
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 internal class RoomReference(private val seed: Int) {
 
     private var state = 0
@@ -79,25 +81,42 @@ internal class RoomReference(private val seed: Int) {
         return color
     }
 
-    /** Compare raw linear sums before image quantization and tone mapping. */
+    /**
+     * Compare raw linear sums before image quantization and tone mapping.
+     *
+     * @param data Readback of the accumulated linear radiance.
+     * @param samples Sample count used by the operation.
+     * @param light Light intensity used by the reference calculation.
+     * @param indirect Whether the reference includes indirect illumination.
+     *
+     * @return Error between the accumulated radiance and the reference solution.
+     */
     fun error(data: ByteArray, samples: Int, light: Float, indirect: Boolean): Float {
         require(data.size == SIDE * SIDE * STRIDE && samples > 0)
         var error = 0f
-        for (y in PROBES) for (x in PROBES) {
-            val pixel = y * SIDE + x
-            var expected = Vector3F(0f, 0f, 0f)
-            repeat(samples) { expected += trace(pixel, it, light, indirect) }
-            val offset = pixel * STRIDE
-            check(Float.fromBits(data.intAt(offset + 12)) == samples.toFloat())
-            fun difference(channel: Int, sum: Float) = abs(Float.fromBits(data.intAt(offset + 4 * channel)) - sum) / samples
-            val deviation = maxOf(difference(0, expected.x), difference(1, expected.y), difference(2, expected.z))
-            check(deviation < 0.002f) { "Secondary ray error $deviation at ($x, $y) for $samples samples" }
-            error = maxOf(error, deviation)
+        for (y in PROBES) {
+            for (x in PROBES) {
+                val pixel = y * SIDE + x
+                var expected = Vector3F(0f, 0f, 0f)
+                repeat(samples) { expected += trace(pixel, it, light, indirect) }
+                val offset = pixel * STRIDE
+                check(Float.fromBits(data.intAt(offset + 12)) == samples.toFloat())
+                val deviation = maxOf(
+                    data.difference(offset, expected.x),
+                    data.difference(offset + 4, expected.y),
+                    data.difference(offset + 8, expected.z)
+                ) / samples
+                check(deviation < 0.002f) { "Secondary ray error $deviation at ($x, $y) for $samples samples" }
+                error = maxOf(error, deviation)
+            }
         }
         return error
     }
 
+    private fun ByteArray.difference(offset: Int, sum: Float) = abs(Float.fromBits(intAt(offset)) - sum)
+
     companion object {
+
         const val SIDE = 128
         const val STRIDE = 16
         private val PROBES = intArrayOf(11, 33, 64, 86, 117)

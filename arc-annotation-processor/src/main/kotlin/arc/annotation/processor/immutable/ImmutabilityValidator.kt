@@ -9,5 +9,4 @@ interface ImmutabilityValidator {
     fun validateClass(type: KSClassDeclaration, resolver: Resolver)
 
     fun validateProperty(property: KSPropertyDeclaration, declaringType: KSClassDeclaration, resolver: Resolver)
-
 }

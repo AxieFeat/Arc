@@ -1,7 +1,6 @@
 package arc
 
 import arc.graphics.GraphicsDriver
-import arc.window.Window
 import arc.window.WindowDriver
 
 /**
@@ -62,9 +61,4 @@ class DriverCatalog {
 
         const val AUTO = "auto"
     }
-}
-
-internal class DriverPair(val window: String, val graphics: GraphicsDriver, val factory: Window.Factory) {
-
-    override fun toString() = "$window + ${graphics.id}"
 }

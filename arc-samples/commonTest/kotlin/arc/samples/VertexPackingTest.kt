@@ -20,7 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 class VertexPackingTest {
 
     @BeforeTest
@@ -35,6 +35,7 @@ class VertexPackingTest {
     @Test
     fun packsTheControlScene() {
         val drawer = object : Drawer {
+
             override fun draw(buffer: VertexBuffer) = error("Unexpected draw")
             override fun draw(matrix: Matrix4, buffer: VertexBuffer) = error("Unexpected draw")
         }

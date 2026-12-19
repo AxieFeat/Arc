@@ -9,7 +9,7 @@ import arc.window.android.AndroidRenderer
 import java.nio.ByteBuffer
 import android.opengl.GLES30 as GL
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 internal class GlesFrames(surface: Surface, private val scene: PortableScene, pixels: ByteArray) : AndroidRenderer {
 
     private val egl = AndroidEgl()

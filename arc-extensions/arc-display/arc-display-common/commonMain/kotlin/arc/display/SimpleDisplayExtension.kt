@@ -13,6 +13,8 @@ object SimpleDisplayExtension {
 
     /**
      * Registers the display and its virtual mouse.
+     *
+     * @param provider Registry of engine factories.
      */
     @JvmStatic
     fun bootstrap(provider: ObjectProvider) {

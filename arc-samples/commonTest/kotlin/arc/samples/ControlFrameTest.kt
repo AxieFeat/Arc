@@ -5,7 +5,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 class ControlFrameTest {
 
     // Independent ARGB reference for seed zero, in screenshot row order.

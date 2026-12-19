@@ -37,29 +37,10 @@ class HttpAssetSource(baseUrl: String = "") : AssetSource {
     }
 }
 
-private external class AbortController : JsAny {
-
-    fun abort()
-}
-
-private external interface AssetResponse : JsAny {
-
-    val ok: Boolean
-    val status: Int
-
-    fun arrayBuffer(): Promise<JsAny>
-}
-
-@Suppress("UnusedPrivateProperty")
-private external class Int8Array(buffer: JsAny) : JsAny {
-
-    val length: Int
-}
-
-@Suppress("UnusedParameter")
+@Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
 private fun byteAt(bytes: Int8Array, index: Int): Byte = js("bytes[index]")
 
-@Suppress("UnusedParameter")
+@Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
 private fun fetchAsset(root: String, path: String, controller: AbortController): Promise<AssetResponse> = js("""{
     const url = new URL(root + path.split('/').map(encodeURIComponent).join('/'), globalThis.location?.href);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Expected HTTP or HTTPS');

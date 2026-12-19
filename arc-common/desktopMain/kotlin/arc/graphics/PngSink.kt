@@ -23,8 +23,15 @@ object PngSink {
     )
 
     /**
+     * Encodes an RGBA image without overwriting an existing file.
+     *
+     * @param image Pixels to encode in the output file.
+     * @param folder Directory in which to create the image.
+     * @param name Name of the output PNG file.
+     *
      * @throws IllegalStateException If the file already exists or no PNG writer is available.
      */
+    @Throws(IllegalStateException::class)
     fun write(image: RgbaImage, folder: Path, name: String) {
         val file = java.nio.file.Path.of(Path(folder, name).toString())
         val duplicate = "Can not take screenshot. File with name '$name' already exists!"

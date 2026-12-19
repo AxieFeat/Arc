@@ -24,8 +24,3 @@ object GLFW : WindowDriver {
         }
     }
 }
-
-/**
- * Entry point for desktop applications using the default window driver.
- */
-class GlfwWindowDriver : WindowDriver by GLFW

@@ -1,34 +1,5 @@
 package arc.window
 
-/** A gesture retains its pointer ID through its final UP or CANCEL event. */
-enum class ContactPhase {
-
-    /** Initial contact. */
-    DOWN,
-
-    /** Position changed. */
-    MOVE,
-
-    /** Normal release. */
-    UP,
-
-    /** The system interrupted this gesture. */
-    CANCEL
-}
-
-/** Source of a contact on the drawing surface. */
-enum class ContactDevice {
-
-    /** Finger on a touch screen. */
-    TOUCH,
-
-    /** Pen or stylus. */
-    PEN,
-
-    /** Mouse drag without pointer capture. */
-    MOUSE
-}
-
 /**
  * Coordinates are logical pixels from the top left.
  * @property id Stable identity within this surface.
@@ -51,20 +22,8 @@ data class Contact(
     val device: ContactDevice = ContactDevice.TOUCH
 ) : WindowEvent {
 
-    /** True when the host may reuse the ID. */
+    /**
+     * True when the host may reuse the ID.
+     */
     val ended get() = phase == ContactPhase.UP || phase == ContactPhase.CANCEL
-}
-
-/**
- * Unusable edges in logical display units.
- * @property left Left inset.
- * @property top Top inset.
- * @property right Right inset.
- * @property bottom Bottom inset.
- */
-data class SafeArea(val left: Float = 0f, val top: Float = 0f, val right: Float = 0f, val bottom: Float = 0f) {
-
-    init {
-        require(left >= 0f && top >= 0f && right >= 0f && bottom >= 0f)
-    }
 }

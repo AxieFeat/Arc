@@ -1,7 +1,6 @@
 package arc.graphics.vertex
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.factory
 import arc.annotations.InternalApi
 
@@ -144,6 +143,8 @@ interface VertexFormat {
 
         /**
          * Create new instance of [Builder].
+         *
+         * @return Builder for a vertex format.
          */
         @JvmStatic
         fun builder(): Builder {

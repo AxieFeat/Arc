@@ -58,14 +58,15 @@ class DeviceResourceTest {
         val context = TestRenderContext()
         var closed = 0
         var recursive = true
-        lateinit var resource: DeviceResource<Unit>
-        resource = DeviceResource { current, scope ->
+        var pending: DeviceResource<Unit>? = null
+        val resource = DeviceResource<Unit> { current, scope ->
             scope.own(AutoCloseable { closed++ })
             if (recursive) {
                 recursive = false
-                resource.get(current)
+                checkNotNull(pending).get(current)
             }
         }
+        pending = resource
 
         assertFailsWith<IllegalStateException> { resource.get(context) }
         assertEquals(1, closed)
@@ -78,11 +79,12 @@ class DeviceResourceTest {
     fun rejectsCloseDuringBuild() {
         val context = TestRenderContext()
         var closed = 0
-        lateinit var resource: DeviceResource<Unit>
-        resource = DeviceResource { _, scope ->
+        var pending: DeviceResource<Unit>? = null
+        val resource = DeviceResource<Unit> { _, scope ->
             scope.own(AutoCloseable { closed++ })
-            resource.close()
+            checkNotNull(pending).close()
         }
+        pending = resource
         assertFailsWith<IllegalStateException> { resource.get(context) }
         assertEquals(1, closed)
     }

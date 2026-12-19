@@ -1,4 +1,4 @@
-@file:Suppress("DuplicatedCode")
+@file:Suppress("DuplicatedCode") // This KDoc sample must make sense when displayed on its own.
 package arc.sample
 
 import arc.Application

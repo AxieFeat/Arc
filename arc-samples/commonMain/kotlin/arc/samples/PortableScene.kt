@@ -4,8 +4,10 @@ import arc.input.CameraActions
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Shared vertex data and camera for the embedded samples. */
-@Suppress("MagicNumber")
+/**
+ * Shared vertex data and camera for the embedded samples.
+ */
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 internal class PortableScene(val forest: Boolean) {
 
     private val control = ControlFrame(0)

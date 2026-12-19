@@ -48,7 +48,5 @@ internal data class SimpleKeyframe(
         override fun build(): Keyframe {
             return SimpleKeyframe(channel, interpolation, time, dataPoints)
         }
-
     }
-
 }

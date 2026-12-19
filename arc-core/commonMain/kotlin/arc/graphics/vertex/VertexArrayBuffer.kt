@@ -1,7 +1,6 @@
 package arc.graphics.vertex
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.graphics.DrawerMode

@@ -54,6 +54,7 @@ internal class SimpleRootSection(
     }
 
     companion object {
+
         private fun SimpleSectionResult.recurse(root: SimpleTreeSectionResult) {
             val startSection = root.getResult(this.name).also {
                 it?.name = this.name

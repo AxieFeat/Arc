@@ -15,6 +15,10 @@ class DeviceResource<T : Any>(private val descriptor: ResourceDescriptor<T>) : A
 
     /**
      * Returns a borrowed value. A failed build never publishes a partially initialized resource.
+     *
+     * @param context Render context for the current device generation.
+     *
+     * @return Borrowed value for the current device generation.
      */
     fun get(context: RenderContext): T {
         check(!closed) { "Device resource is closed" }

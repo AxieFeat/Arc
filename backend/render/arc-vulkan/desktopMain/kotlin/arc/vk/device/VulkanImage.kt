@@ -140,7 +140,7 @@ internal class VulkanImage(
 
     companion object {
 
-        @Suppress("LongParameterList")
+        @Suppress("LongParameterList") // The argument list follows the native call signature.
         fun barrier(command: VkCommandBuffer, image: Long, aspect: Int, from: Int, to: Int, compute: Boolean = false) {
             MemoryStack.stackPush().use { stack ->
                 val barrier = VkImageMemoryBarrier.calloc(1, stack).`sType$Default`()

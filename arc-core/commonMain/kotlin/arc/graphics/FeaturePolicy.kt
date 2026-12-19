@@ -5,13 +5,19 @@ package arc.graphics
  */
 enum class FeaturePolicy {
 
-    /** Enable when supported by the selected device. */
+    /**
+     * Enable when supported by the selected device.
+     */
     AUTO,
 
-    /** Reject a device that cannot provide the requested feature. */
+    /**
+     * Reject a device that cannot provide the requested feature.
+     */
     REQUIRED,
 
-    /** Skip the feature and its resources. */
+    /**
+     * Skip the feature and its resources.
+     */
     DISABLED;
 
     companion object {
@@ -19,6 +25,12 @@ enum class FeaturePolicy {
         /**
          * Explicit effect settings take priority over a profile. Enabling an effect by itself
          * allows automatic selection, while a required effect cannot be turned off.
+         *
+         * @param profile Default policy supplied by the selected profile.
+         * @param policy Explicit policy overriding the profile default.
+         * @param enabled Explicit feature switch, when supplied.
+         *
+         * @return Effective policy after applying explicit overrides.
          */
         fun resolve(profile: FeaturePolicy, policy: FeaturePolicy? = null, enabled: Boolean? = null): FeaturePolicy {
             if (enabled == null) return policy ?: profile

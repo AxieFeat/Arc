@@ -60,6 +60,12 @@ abstract class AbstractApplication : Application {
 
     /**
      * The first row in the native buffer is the bottom row of the screen.
+     *
+     * @param width Width in pixels.
+     * @param height Height in pixels.
+     * @param rgba Pixels in red, green, blue and alpha order.
+     *
+     * @return CPU copy of the captured pixels.
      */
     protected fun copyFrame(width: Int, height: Int, rgba: ByteBuffer): RgbaImage {
         val size = RgbaImage.byteCount(width, height)

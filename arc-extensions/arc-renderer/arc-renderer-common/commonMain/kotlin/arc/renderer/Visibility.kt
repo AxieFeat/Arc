@@ -18,15 +18,14 @@ import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.Default
 import korlibs.math.geom.Matrix4
 
-/** Test the support point of an axis-aligned box against each clip plane. */
+/**
+ * Test the support point of an axis-aligned box against each clip plane.
+ *
+ * @param m Transform from mesh space to clip space.
+ *
+ * @return True if no clip plane rejects the entire box.
+ */
 fun MeshBounds.visible(m: Matrix4): Boolean {
-    fun inside(x: Float, y: Float, z: Float, w: Float): Boolean {
-        val px = if (x >= 0f) max.x else min.x
-        val py = if (y >= 0f) max.y else min.y
-        val pz = if (z >= 0f) max.z else min.z
-        return px * x + py * y + pz * z + w >= 0f
-    }
-
     return inside(m.v30 + m.v00, m.v31 + m.v01, m.v32 + m.v02, m.v33 + m.v03) &&
             inside(m.v30 - m.v00, m.v31 - m.v01, m.v32 - m.v02, m.v33 - m.v03) &&
             inside(m.v30 + m.v10, m.v31 + m.v11, m.v32 + m.v12, m.v33 + m.v13) &&
@@ -35,11 +34,18 @@ fun MeshBounds.visible(m: Matrix4): Boolean {
             inside(m.v30 - m.v20, m.v31 - m.v21, m.v32 - m.v22, m.v33 - m.v23)
 }
 
+private fun MeshBounds.inside(x: Float, y: Float, z: Float, w: Float): Boolean {
+    val px = if (x >= 0f) max.x else min.x
+    val py = if (y >= 0f) max.y else min.y
+    val pz = if (z >= 0f) max.z else min.z
+    return px * x + py * y + pz * z + w >= 0f
+}
+
 /**
  * One indexed mesh and one world-space box per instance. The caller owns the mesh and instance stream.
  * Compaction is unordered, so use the fixed list when draw order matters.
  */
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Offsets match the compute shader and indirect command layout.
 class Visibility(
     device: GraphicsDevice,
     private val mesh: Mesh,
@@ -118,7 +124,9 @@ class Visibility(
 
     fun draw(drawer: Drawer, instances: InstanceBuffer) {
         require(instances.count >= size)
-        for (command in commands) drawer.drawIndexedIndirect(mesh, command, instances)
+        for (command in commands) {
+            drawer.drawIndexedIndirect(mesh, command, instances)
+        }
     }
 
     override fun close() {

@@ -98,6 +98,10 @@ interface Window {
     /**
      * Queries a physical key or button independently of UI masking.
      * Hosts without a physical polling API report false.
+     *
+     * @param key Physical key to query.
+     *
+     * @return True if the physical key is currently down.
      */
     fun isPhysicallyPressed(key: KeyCode): Boolean = false
 
@@ -111,6 +115,8 @@ interface Window {
 
     /**
      * Selects a standard cursor shape for the current window.
+     *
+     * @param shape System cursor to display.
      */
     fun setCursor(shape: CursorShape) {
         throw UnsupportedOperationException("Cursor shapes are not supported by this window")
@@ -129,6 +135,8 @@ interface Window {
     /**
      * Wait for input for at most [timeout] seconds while the drawable is unavailable.
      * Event-driven hosts retain control of their own scheduler.
+     *
+     * @param timeout Maximum time to wait for an event.
      */
     fun waitEvents(timeout: Double = IDLE_TIMEOUT) = pollEvents()
 
@@ -139,6 +147,8 @@ interface Window {
 
     /**
      * Is window should close.
+     *
+     * @return True if the window has received a close request.
      */
     fun shouldClose(): Boolean
 

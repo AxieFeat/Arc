@@ -8,5 +8,4 @@ open class ContextualVisitor : KSEmptyVisitor<VisitorContext, Unit>() {
     override fun defaultHandler(node: KSNode, data: VisitorContext) {
         // Nothing by default
     }
-
 }

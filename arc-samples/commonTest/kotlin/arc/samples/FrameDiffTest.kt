@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 class FrameDiffTest {
 
     @Test

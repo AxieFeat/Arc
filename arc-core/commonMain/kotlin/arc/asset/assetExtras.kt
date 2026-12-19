@@ -2,7 +2,6 @@
 package arc.asset
 
 import kotlin.jvm.JvmSynthetic
-
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -10,24 +9,32 @@ import kotlinx.io.readByteArray
 
 /**
  * Create instance of [RuntimeAsset] from a text.
+ *
+ * @return Runtime asset containing the supplied data.
  */
 @JvmSynthetic
 fun String.asRuntimeAsset(): RuntimeAsset = RuntimeAsset.from(this)
 
 /**
  * Create instance of [RuntimeAsset] from bytes.
+ *
+ * @return Runtime asset containing the supplied data.
  */
 @JvmSynthetic
 fun ByteArray.asRuntimeAsset(): RuntimeAsset = RuntimeAsset.from(this)
 
 /**
  * Create instance of [FileAsset] from a file.
+ *
+ * @return File asset pointing to this path.
  */
 @JvmSynthetic
 fun Path.asFileAsset(): FileAsset = FileAsset.from(this)
 
 /**
  * Create instance of [RuntimeAsset] from bytes of a file.
+ *
+ * @return Runtime asset containing the supplied data.
  */
 @JvmSynthetic
 fun Path.asRuntimeAsset(): RuntimeAsset = RuntimeAsset.from(SystemFileSystem.source(this).buffered().use { it.readByteArray() })

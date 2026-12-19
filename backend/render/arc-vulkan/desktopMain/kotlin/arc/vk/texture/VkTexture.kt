@@ -1,7 +1,6 @@
 package arc.vk.texture
 
 import arc.texture.NativeTextureLoader
-import arc.texture.Texture
 import arc.texture.TextureAtlas
 import arc.vk.device.VulkanBuffer
 import arc.vk.device.VulkanImage
@@ -14,14 +13,6 @@ import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
 import org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT
 import org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT
 import org.lwjgl.vulkan.VK10.vkCmdCopyBufferToImage
-
-internal interface VkSampledTexture : Texture {
-
-    val repeat: Boolean
-    val depth: Boolean get() = false
-    fun checkReadable() = Unit
-    fun prepare(): VulkanImage
-}
 
 internal class VkTexture(
     override val width: Int,

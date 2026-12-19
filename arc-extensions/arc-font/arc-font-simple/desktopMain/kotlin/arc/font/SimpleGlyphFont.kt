@@ -78,6 +78,7 @@ internal class SimpleGlyphFont(
     )
 
     object Factory : GlyphFont.Factory {
+
         override fun create(
             drawer: Drawer,
             glyphs: List<Glyph>
@@ -86,7 +87,7 @@ internal class SimpleGlyphFont(
         }
     }
 
-    @Suppress("ArrayInDataClass")
+    @Suppress("ArrayInDataClass") // Glyph storage is shared by reference.
     private data class AtlasData(
         val pixels: IntArray,
         val width: Int,
@@ -95,6 +96,7 @@ internal class SimpleGlyphFont(
     )
 
     companion object {
+
         private val format = VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
             .add(VertexFormatElement.UV)

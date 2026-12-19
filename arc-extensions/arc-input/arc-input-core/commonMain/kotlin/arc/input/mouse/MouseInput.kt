@@ -40,5 +40,7 @@ interface MouseInput : InputDevice {
     /**
      * Discard pending movement and use the next cursor position as a new origin.
      */
-    fun resetTracking() = reset()
+    fun resetTracking() {
+        reset()
+    }
 }

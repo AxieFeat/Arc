@@ -6,22 +6,8 @@ import arc.vk.device.VulkanDevice
 import arc.vk.graphics.VkRenderContext
 import arc.vk.util.VkUtils.vkCheck
 import org.lwjgl.system.MemoryStack
-import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
-import org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-import org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-import org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
-import org.lwjgl.vulkan.VK10.VK_ERROR_FRAGMENTED_POOL
-import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
-import org.lwjgl.vulkan.VK10.VK_PIPELINE_BIND_POINT_GRAPHICS
-import org.lwjgl.vulkan.VK10.vkAllocateDescriptorSets
-import org.lwjgl.vulkan.VK10.vkCmdBindDescriptorSets
-import org.lwjgl.vulkan.VK10.vkCmdPushConstants
-import org.lwjgl.vulkan.VK10.vkCreateDescriptorPool
-import org.lwjgl.vulkan.VK10.vkDestroyDescriptorPool
-import org.lwjgl.vulkan.VK10.vkResetDescriptorPool
-import org.lwjgl.vulkan.VK10.vkUpdateDescriptorSets
-import org.lwjgl.vulkan.VK11.VK_ERROR_OUT_OF_POOL_MEMORY
+import org.lwjgl.vulkan.VK10
+import org.lwjgl.vulkan.VK11
 import org.lwjgl.vulkan.VkDescriptorBufferInfo
 import org.lwjgl.vulkan.VkDescriptorImageInfo
 import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo
@@ -46,8 +32,8 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
 
     fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
         val command = context.frame.command
-        if (program.source.push) vkCmdPushConstants(command, program.layout, program.stages, 0, program.values!!)
-        if (program.descriptors == VK_NULL_HANDLE) return
+        if (program.source.push) VK10.vkCmdPushConstants(command, program.layout, program.stages, 0, program.values!!)
+        if (program.descriptors == VK10.VK_NULL_HANDLE) return
 
         val samplers = program.units.size
         val blocks = program.blocks.size
@@ -90,7 +76,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             allocated
         }
 
-        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, program.layout, 0, stack.longs(set), offsets)
+        VK10.vkCmdBindDescriptorSets(command, VK10.VK_PIPELINE_BIND_POINT_GRAPHICS, program.layout, 0, stack.longs(set), offsets)
     }
 
     private fun writeUniforms(program: VulkanProgram, key: LongArray): Int {
@@ -100,7 +86,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             offset = 0
         }
         if (pageIndex == pages.size) {
-            pages.add(VulkanBuffer(device, maxOf(PAGE_SIZE, size), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
+            pages.add(VulkanBuffer(device, maxOf(PAGE_SIZE, size), VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
         }
         val page = pages[pageIndex]
         val start = offset
@@ -120,8 +106,8 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             if (fresh) pools.add(createPool(stack))
 
             info.descriptorPool(pools[poolIndex])
-            val status = vkAllocateDescriptorSets(device.handle, info, result)
-            if (!fresh && (status == VK_ERROR_OUT_OF_POOL_MEMORY || status == VK_ERROR_FRAGMENTED_POOL)) {
+            val status = VK10.vkAllocateDescriptorSets(device.handle, info, result)
+            if (!fresh && (status == VK11.VK_ERROR_OUT_OF_POOL_MEMORY || status == VK10.VK_ERROR_FRAGMENTED_POOL)) {
                 poolIndex++
                 continue
             }
@@ -133,9 +119,9 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     private fun createPool(stack: MemoryStack): Long {
         val rays = device.physical.rays.enabled
         val sizes = VkDescriptorPoolSize.calloc(if (rays) 6 else 5, stack)
-        sizes[0].set(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SET_COUNT)
-        sizes[1].set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_COUNT)
-        sizes[2].set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, SET_COUNT)
+        sizes[0].set(VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SET_COUNT)
+        sizes[1].set(VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_COUNT)
+        sizes[2].set(VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, SET_COUNT)
         sizes[3].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SET_COUNT)
         sizes[4].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SET_COUNT)
         if (rays) sizes[sizes.limit() - 1].set(org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, SET_COUNT)
@@ -144,7 +130,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             .maxSets(SET_COUNT)
             .pPoolSizes(sizes)
         val result = stack.mallocLong(1)
-        vkCheck(vkCreateDescriptorPool(device.handle, info, null, result), "Create descriptor pool")
+        vkCheck(VK10.vkCreateDescriptorPool(device.handle, info, null, result), "Create descriptor pool")
         return result[0]
     }
 
@@ -162,19 +148,19 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
                 val info = VkDescriptorImageInfo.calloc(1, stack)
                     .imageView(handle)
                     .sampler(value)
-                    .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-                write.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo(info)
+                    .imageLayout(VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                write.descriptorType(VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo(info)
             } else {
                 val type = when {
-                    i < samplers + blocks -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                    i < samplers + blocks -> VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
                     i < samplers + blocks + program.storage.size -> org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-                    else -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
+                    else -> VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
                 }
                 val info = VkDescriptorBufferInfo.calloc(1, stack).buffer(handle).range(value)
                 write.descriptorType(type).pBufferInfo(info)
             }
         }
-        vkUpdateDescriptorSets(device.handle, writes, null)
+        VK10.vkUpdateDescriptorSets(device.handle, writes, null)
     }
 
     fun flush() {
@@ -184,7 +170,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     fun reset() {
         sets.clear()
         for (i in 0..minOf(poolIndex, pools.lastIndex)) {
-            vkCheck(vkResetDescriptorPool(device.handle, pools[i], 0), "Reset descriptor pool")
+            vkCheck(VK10.vkResetDescriptorPool(device.handle, pools[i], 0), "Reset descriptor pool")
         }
         poolIndex = 0
         pageIndex = 0
@@ -192,7 +178,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     }
 
     override fun cleanup() {
-        pools.forEach { vkDestroyDescriptorPool(device.handle, it, null) }
+        pools.forEach { VK10.vkDestroyDescriptorPool(device.handle, it, null) }
         pages.forEach { it.cleanup() }
     }
 

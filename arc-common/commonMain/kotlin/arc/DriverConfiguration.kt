@@ -47,6 +47,11 @@ class DriverConfiguration internal constructor(private val catalog: DriverCatalo
     /**
      * Test the negotiated device capabilities before drawing. The explicit policy overrides
      * the profile. A disabled feature is never probed.
+     *
+     * @param id Identifier to resolve.
+     * @param policy Explicit policy overriding the profile default.
+     * @param enabled Explicit feature switch, when supplied.
+     * @param supported Predicate evaluated against the selected device capabilities.
      */
     fun feature(
         id: String,

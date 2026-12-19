@@ -15,7 +15,7 @@ import arc.window.WindowEvents
 /**
  * Feed a deterministic sequence through the same bindings as the interactive scene.
  */
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 internal class CameraScenario(
     private val scene: CameraScene,
     private val post: (WindowEvent) -> Unit,

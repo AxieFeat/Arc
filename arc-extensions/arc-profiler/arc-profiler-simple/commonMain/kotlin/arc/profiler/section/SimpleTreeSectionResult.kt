@@ -45,6 +45,7 @@ internal class SimpleTreeSectionResult(
     }
 
     companion object {
+
         fun calculateUsage(root: TreeSectionResult?, duration: Long): Double {
             val parent = root ?: return 100.0
             val parentDuration = parent.duration
@@ -55,9 +56,10 @@ internal class SimpleTreeSectionResult(
             return percentage.round()
         }
 
-        @Suppress("MagicNumber")
+        private const val PERCENT_SCALE = 100.0
+
         private fun Double.round(): Double {
-            return (this * 100).roundToInt() / 100.0
+            return (this * PERCENT_SCALE).roundToInt() / PERCENT_SCALE
         }
     }
 }

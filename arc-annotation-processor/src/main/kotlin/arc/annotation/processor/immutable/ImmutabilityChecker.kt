@@ -28,5 +28,4 @@ object ImmutabilityChecker : ContextualVisitor() {
 
         validator.validateProperty(property, type, context.resolver)
     }
-
 }

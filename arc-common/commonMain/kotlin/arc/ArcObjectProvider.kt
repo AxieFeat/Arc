@@ -89,5 +89,4 @@ object ArcObjectProvider : ObjectProvider {
         register<AssetStack.Factory>(SimpleAssetStack.Factory)
         register<MutableAssetStack.Factory>(SimpleAssetStack.MutableFactory)
     }
-
 }

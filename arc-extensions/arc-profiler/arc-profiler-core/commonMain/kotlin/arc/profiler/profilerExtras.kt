@@ -2,13 +2,14 @@
 package arc.profiler
 
 import kotlin.jvm.JvmSynthetic
-
 import arc.profiler.section.ActiveSection
 import arc.profiler.section.SectionResult
 import arc.profiler.section.TreeSectionResult
 
 private var context: Profiler = Profiler.create()
+
 private var parent: ActiveSection = context.root
+
 private val sectionStack = ArrayDeque<ActiveSection>()
 
 /**

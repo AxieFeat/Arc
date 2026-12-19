@@ -16,8 +16,10 @@ import kotlinx.coroutines.launch
 import platform.Metal.MTLTextureProtocol
 import platform.MetalKit.MTKView
 
-/** SwiftUI owns one sample for the lifetime of the represented MTKView. */
-@Suppress("MagicNumber")
+/**
+ * SwiftUI owns one sample for the lifetime of the represented MTKView.
+ */
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 class MetalSample(private val view: MTKView, forest: Boolean, image: MTLTextureProtocol) {
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate)

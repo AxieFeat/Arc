@@ -31,7 +31,7 @@ abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : A
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
+    @Suppress("UNCHECKED_CAST") // The selected window and graphics drivers determine the adapter types.
     private fun open(resources: DriverLifetime) {
         try {
             val created = Window.of("", EmptyWindowHandler, 720, 420)
@@ -48,6 +48,8 @@ abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : A
 
     /**
      * The window is ready. Register device allocations with [lifetime] before the next step.
+     *
+     * @param lifetime Scope that releases driver resources on shutdown or failure.
      */
     protected abstract fun initialize(lifetime: DriverLifetime)
 

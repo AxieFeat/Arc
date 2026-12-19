@@ -157,5 +157,4 @@ internal data class SimpleModelSection(
 
         return buffer
     }
-
 }

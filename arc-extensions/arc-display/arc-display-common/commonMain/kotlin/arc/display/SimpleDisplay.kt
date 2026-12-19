@@ -5,6 +5,8 @@ import arc.graphics.DrawerMode
 import arc.graphics.EmptyShaderInstance
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
+import arc.input.mouse.PLANE_HEIGHT
+import arc.input.mouse.PLANE_WIDTH
 import arc.input.mouse.VirtualMouseInput
 import arc.shader.FrameBuffer
 import arc.shader.ShaderInstance
@@ -38,8 +40,8 @@ class SimpleDisplay(
     private val buffer = context.drawer.begin(DrawerMode.TRIANGLES, format, 256).use { buffer ->
         val minX = 0f
         val minY = 0f
-        val maxX = 20f
-        val maxY = 10f
+        val maxX = PLANE_WIDTH
+        val maxY = PLANE_HEIGHT
         val z = 0f
 
         buffer.addVertex(minX, maxY, z).setTexture(0f, 1f) // top-left

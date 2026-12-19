@@ -31,10 +31,18 @@ interface RenderTarget : Cleanable, ContextResource {
      */
     val colorTexture: Texture
 
-    /** Borrow a nearest-filtered depth view when supported. */
+    /**
+     * Borrow a nearest-filtered depth view when supported.
+     */
     val depthTexture: Texture? get() = null
 
-    /** Borrow the resolved output at [index]. */
+    /**
+     * Borrow the resolved output at [index].
+     *
+     * @param index Zero-based color attachment index.
+     *
+     * @return Borrowed texture for the requested color attachment.
+     */
     fun colorTexture(index: Int): Texture {
         require(index == 0)
         return colorTexture
@@ -43,6 +51,11 @@ interface RenderTarget : Cleanable, ContextResource {
     /**
      * Reallocates attachments only when dimensions change. Existing contents are discarded.
      * The target must be unbound and must not be referenced by an open pass snapshot during resize/cleanup.
+     *
+     * @param width Width in pixels.
+     * @param height Height in pixels.
+     *
+     * @return True if the attachments were reallocated.
      */
     fun resize(width: Int, height: Int): Boolean
 }

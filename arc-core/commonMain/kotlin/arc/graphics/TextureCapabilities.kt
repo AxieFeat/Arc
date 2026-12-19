@@ -1,36 +1,6 @@
 package arc.graphics
 
 /**
- * GPU pixel representation, independent of the source file encoding.
- */
-enum class PixelFormat {
-
-    /** Four linear eight-bit color channels. */
-    RGBA8,
-
-    /** Four half-precision floating-point channels. */
-    RGBA16F,
-
-    /** A combined depth and stencil attachment. */
-    DEPTH_STENCIL
-}
-
-/**
- * Intended image access.
- */
-enum class TextureUsage {
-
-    /** Read with a sampler. */
-    SAMPLED,
-
-    /** Render to a color attachment. */
-    COLOR_ATTACHMENT,
-
-    /** Render with depth and stencil testing. */
-    DEPTH_STENCIL_ATTACHMENT
-}
-
-/**
  * Report combinations exposed by Arc for the current device generation.
  * @property rgba8 Enable linear two-dimensional RGBA8 sampling.
  * @property targets Enable single-sample color targets with optional depth and stencil.
@@ -50,6 +20,14 @@ data class TextureCapabilities(
 
     /**
      * Query one image use.
+     *
+     * @param format Pixel format being queried.
+     * @param usage Operations that the texture must support.
+     * @param dimensions Requested texture dimensions.
+     * @param samples Sample count used by the operation.
+     * @param filtering Filtering mode required by the sampler.
+     *
+     * @return True if all required texture features are available.
      */
     fun supports(
         format: PixelFormat,

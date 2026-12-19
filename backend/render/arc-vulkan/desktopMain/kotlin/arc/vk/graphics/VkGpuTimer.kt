@@ -6,7 +6,9 @@ import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.VK10 as VK
 import org.lwjgl.vulkan.VkQueryPoolCreateInfo
 
-/** Read a slot only after its owning submission completes. Earlier contents can still be available before reset. */
+/**
+ * Read a slot only after its owning submission completes. Earlier contents can still be available before reset.
+ */
 internal class VkGpuTimer(capacity: Int) : VkResource(), GpuTimer {
 
     private val pool: Long

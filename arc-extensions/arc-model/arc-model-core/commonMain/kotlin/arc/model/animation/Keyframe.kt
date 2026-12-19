@@ -43,7 +43,6 @@ interface Keyframe : Copyable<Keyframe> {
 
         fun setDataPoints(dataPoints: Vector3F): Builder = setDataPoints(dataPoints.x, dataPoints.y, dataPoints.z)
         fun setDataPoints(x: Float, y: Float, z: Float): Builder
-
     }
 
     companion object {
@@ -57,7 +56,5 @@ interface Keyframe : Copyable<Keyframe> {
         fun builder(): Builder {
             return factory<Builder>()
         }
-
     }
-
 }

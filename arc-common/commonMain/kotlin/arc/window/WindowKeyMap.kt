@@ -30,6 +30,11 @@ abstract class WindowKeyMap(keyCount: Int, buttonCount: Int, private val unknown
 
     /**
      * Printable shortcuts follow the current layout. Unnamed keys use the token table.
+     *
+     * @param token Key identifier supplied by the window backend.
+     * @param name Printable key name, if provided by the platform.
+     *
+     * @return Logical key symbol for the given platform input.
      */
     fun symbol(token: Int, name: String?): KeySymbol {
         if (name != null) return printable(name)

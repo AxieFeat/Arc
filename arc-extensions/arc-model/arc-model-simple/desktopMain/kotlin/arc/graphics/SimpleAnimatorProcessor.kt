@@ -29,7 +29,7 @@ internal data class SimpleAnimatorProcessor(
                 SimpleKeyframeProcessor(
                     matrix = matrix,
                     keyframe = keyframe,
-                    duration = keyframe.time.toFloat(),
+                    duration = keyframe.time,
                     easing = { it }
                 )
             )
@@ -37,5 +37,4 @@ internal data class SimpleAnimatorProcessor(
 
         return result
     }
-
 }

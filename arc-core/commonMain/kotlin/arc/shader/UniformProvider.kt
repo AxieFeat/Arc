@@ -3,7 +3,7 @@ package arc.shader
 /**
  * This interface represents provider for shader uniforms.
  *
- * @sample arc.sample.UniformProviderSample
+ * @sample arc.sample.CameraUniformSample
  * @sample arc.sample.uniformProviderSample
  */
 interface UniformProvider {
@@ -25,6 +25,8 @@ interface UniformProvider {
      * Provide required uniforms in this shader.
      *
      * For providing used information for [ShaderSettings.uniforms].
+     *
+     * @param shader Program that will receive the uniform values.
      */
     fun provide(shader: ShaderInstance)
 }

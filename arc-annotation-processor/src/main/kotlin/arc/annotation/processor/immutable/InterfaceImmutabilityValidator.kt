@@ -28,5 +28,4 @@ object InterfaceImmutabilityValidator : ImmutabilityValidator {
 
     @JvmStatic
     private fun isBoolean(resolver: Resolver, type: KSTypeReference): Boolean = type.resolve().isAssignableFrom(resolver.builtIns.booleanType)
-
 }

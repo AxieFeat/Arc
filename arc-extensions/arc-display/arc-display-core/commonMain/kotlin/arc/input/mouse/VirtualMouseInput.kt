@@ -45,6 +45,13 @@ interface VirtualMouseInput : MouseInput {
 
     companion object {
 
+        /**
+         * Create an input device for a display in world space.
+         *
+         * @param display Surface receiving pointer events.
+         *
+         * @return Virtual mouse associated with the display.
+         */
         @JvmStatic
         fun of(display: Display): VirtualMouseInput {
             return single<Factory>().create(display)

@@ -6,6 +6,7 @@ import korlibs.math.geom.Matrix4
 private const val CLIP_ROW_OFFSET = 12
 
 internal class KorlibsFrustum : Frustum {
+
     // Six inward-facing clip planes, four coefficients each. Normalization is unnecessary for AABB tests.
     private val planes = FloatArray(24)
     private val matrixRows = FloatArray(16)

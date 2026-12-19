@@ -66,10 +66,12 @@ class DriverCatalogTest {
     }
 
     private class Host(override val id: String) : WindowDriver {
+
         override fun factory(request: SurfaceRequest) = error("Negotiation during registration")
     }
 
     private class Renderer(override val id: String) : GraphicsDriver {
+
         override val surface: SurfaceRequest get() = error("Surface query during registration")
         override fun register(provider: ObjectProvider) = error("Factory publication during registration")
     }

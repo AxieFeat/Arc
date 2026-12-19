@@ -10,8 +10,10 @@ interface VulkanWindow : Window {
 
     /**
      * [instance] is the address of the live Vulkan instance.
+     *
+     * @param instance Vulkan instance that will own the surface.
+     *
+     * @return Native handle of the window surface.
      */
     fun createSurface(instance: Long): Long
 }
-
-data object VulkanSurfaceRequest : SurfaceRequest

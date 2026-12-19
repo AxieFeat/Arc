@@ -7,17 +7,27 @@ package arc.graphics
  * The producer must keep the referenced geometry and instances within their active intervals.
  */
 class IndexedCommands(
-    /** Argument buffer with [BufferUsage.INDIRECT]. */
+    /**
+     * Argument buffer with [BufferUsage.INDIRECT].
+     */
     val arguments: BufferRange,
-    /** Maximum number of records a draw may consume. */
+    /**
+     * Maximum number of records a draw may consume.
+     */
     val capacity: Int,
-    /** Byte distance between records. */
+    /**
+     * Byte distance between records.
+     */
     val stride: Int = BYTES,
-    /** Optional count, clamped to [capacity] by the device. */
+    /**
+     * Optional count, clamped to [capacity] by the device.
+     */
     val count: BufferRange? = null
 ) {
 
-    /** Size of the addressed interval, excluding trailing padding. */
+    /**
+     * Size of the addressed interval, excluding trailing padding.
+     */
     val bytes = (capacity.toLong() - 1) * stride + BYTES
 
     init {
@@ -33,7 +43,9 @@ class IndexedCommands(
 
     companion object {
 
-        /** Size of a packed indexed draw record. */
+        /**
+         * Size of a packed indexed draw record.
+         */
         const val BYTES = 5 * Int.SIZE_BYTES
     }
 }

@@ -43,7 +43,14 @@ internal class GeometrySample(
         report["enabled"] = ArcRuntime.enabledFeatures.joinToString()
     }
 
-    /** Close every resource of the previous path before allocating its replacement. */
+    /**
+     * Close every resource of the previous path before allocating its replacement.
+     *
+     * @param T Type returned by the scoped operation.
+     * @param block Operations to perform within this scope.
+     *
+     * @return Result of the operation performed in the temporary scope.
+     */
     fun <T> scoped(block: () -> T): T {
         val parent = lifetime
         return DriverLifetime().use { child ->

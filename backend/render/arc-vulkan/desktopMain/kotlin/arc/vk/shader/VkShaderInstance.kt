@@ -18,7 +18,7 @@ import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
 
-@Suppress("MethodOverloading")
+@Suppress("MethodOverloading") // Each uniform type implements a separate shader API overload.
 internal class VkShaderInstance(
     override val vertex: String,
     override val fragment: String,

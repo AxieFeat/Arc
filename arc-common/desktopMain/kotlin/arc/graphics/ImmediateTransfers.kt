@@ -2,17 +2,6 @@ package arc.graphics
 
 import java.nio.ByteBuffer
 
-interface TransferCommands {
-
-    fun binding(target: Int): Int
-    fun bind(target: Int, id: Int)
-    fun reserve(size: Long, memory: MemoryUsage)
-    fun update(offset: Long, data: ByteBuffer, orphan: Boolean)
-    fun transfer(from: Long, to: Long, bytes: Long)
-    fun map(offset: Long, bytes: Long): ByteBuffer?
-    fun unmap(): Boolean
-}
-
 /**
  * Both GL APIs use the same copy targets as binding queries. Preserve both bindings even when mapping fails.
  */

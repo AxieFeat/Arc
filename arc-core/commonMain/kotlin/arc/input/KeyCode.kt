@@ -3,17 +3,22 @@ package arc.input
 import kotlin.jvm.JvmStatic
 
 /**
- * Stable Arc identifiers for physical keys and buttons. A layout change affects the
- * key name and committed text, while the same physical key keeps its ID.
+ * Stable physical identifiers remain unchanged when the keyboard layout changes.
  */
-@Suppress("UndocumentedPublicProperty")
+@Suppress("UndocumentedPublicProperty") // The enum entries share the mapping described by the type.
 enum class KeyCode(
-    /** Input device family. */
+    /**
+     * Input device family.
+     */
     val keyType: KeyType,
-    /** Persistent Arc ID, independent of enum order and platform constants. */
+    /**
+     * Stable identifier persisted in bindings.
+     */
     val id: Int,
     private val legacyId: Int,
-    /** Conventional character for legacy binding labels. */
+    /**
+     * Conventional character for saved binding labels.
+     */
     val char: Char? = null,
 ) {
 
@@ -21,7 +26,6 @@ enum class KeyCode(
     ANY_KEY(KeyType.KEY, 3002, -1),
     ANY_MOUSE(KeyType.MOUSE, 3003, -1),
 
-    // Mouse
     MOUSE_LEFT(KeyType.MOUSE, 2001, 0),
     MOUSE_RIGHT(KeyType.MOUSE, 2002, 1),
     MOUSE_MIDDLE(KeyType.MOUSE, 2003, 2),
@@ -29,7 +33,6 @@ enum class KeyCode(
     MOUSE_FORWARD(KeyType.MOUSE, 2005, 4),
     MOUSE_SCROLL(KeyType.MOUSE, 3004, -1),
 
-    // Keyboard
     KEY_ESCAPE(KeyType.KEY, 1001, 256),
     KEY_LMETA(KeyType.KEY, 1002, 343),
     KEY_RMETA(KeyType.KEY, 1003, 347),
@@ -163,25 +166,32 @@ enum class KeyCode(
         /**
          * Reads a saved binding. Old numeric IDs are accepted and can be saved again using [id].
          * Legacy -1 represented several wildcards and defaults to [ANY].
+         *
+         * @param id Identifier to resolve.
+         *
+         * @return Matching key code or the unknown key sentinel.
          */
         @JvmStatic
-        fun fromId(id: Int): KeyCode {
-            if (id == -1) return ANY
-            return byId[id] ?: legacy[id] ?: UNKNOWN
-        }
+        fun fromId(id: Int): KeyCode = if (id == -1) ANY else byId[id] ?: legacy[id] ?: UNKNOWN
 
         /**
          * Decode only the stable IDs carried by window events. Unknown native values are never wildcards.
+         *
+         * @param id Identifier to resolve.
+         *
+         * @return Matching physical key code or the unknown key sentinel.
          */
         @JvmStatic
         fun fromPhysicalId(id: Int): KeyCode = byId[id]?.takeIf { it.legacyId >= 0 } ?: UNKNOWN
 
         /**
          * Returns all keys with this conventional character.
+         *
+         * @param char Character to look up.
+         *
+         * @return Keys associated with this character.
          */
         @JvmStatic
-        fun fromChar(char: Char): List<KeyCode> {
-            return entries.filter { it.char == char }
-        }
+        fun fromChar(char: Char): List<KeyCode> = entries.filter { it.char == char }
     }
 }

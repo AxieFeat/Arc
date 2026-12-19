@@ -40,6 +40,8 @@ interface Profiler {
 
         /**
          * Create new instance of [Profiler].
+         *
+         * @return New profiler instance.
          */
         fun create(): Profiler
     }
@@ -48,6 +50,8 @@ interface Profiler {
 
         /**
          * Create new instance of [Profiler].
+         *
+         * @return New profiler instance.
          */
         @JvmStatic
         fun create(): Profiler {

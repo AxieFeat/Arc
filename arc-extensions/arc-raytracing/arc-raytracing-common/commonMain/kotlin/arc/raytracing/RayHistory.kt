@@ -1,55 +1,10 @@
 package arc.raytracing
 
-import arc.graphics.FeaturePolicy
-import arc.graphics.RenderCapabilities
+internal const val DEFAULT_BYTES = 64L * 1024 * 1024
 
-enum class RayMode {
-
-    RASTER,
-    QUERY,
-    PIPELINE
-}
-
-data class RayPlan(val mode: RayMode, val bytes: Long, val reason: String)
-
-private const val DEFAULT_BYTES = 64L * 1024 * 1024
-
-data class RayRequest(
-    val mode: RayMode,
-    val policy: FeaturePolicy = FeaturePolicy.AUTO,
-    val budget: Long = DEFAULT_BYTES
-) {
-
-    init {
-        require(budget >= 0)
-    }
-
-    /** Count output and history separately from the geometry cache. */
-    fun select(device: RenderCapabilities, width: Int, height: Int): RayPlan {
-        require(width > 0 && height > 0)
-        val pixels = width.toLong() * height
-        val stride = if (mode == RayMode.QUERY) QUERY_BYTES else PIPELINE_BYTES
-        val unavailable = when {
-            mode == RayMode.RASTER || policy == FeaturePolicy.DISABLED -> return RayPlan(RayMode.RASTER, 0, "Disabled")
-            mode == RayMode.QUERY && !device.rayQuery -> "Ray query unavailable"
-            mode == RayMode.PIPELINE && !device.rayPipeline -> "Ray tracing pipeline unavailable"
-            maxOf(width, height) > (device.maxTextureDimension ?: Int.MAX_VALUE) -> "History exceeds texture dimensions"
-            pixels > budget / stride -> "History exceeds budget"
-            pixels > device.maxStorageBufferRange / (stride - Int.SIZE_BYTES) -> "History exceeds storage range"
-            else -> return RayPlan(mode, pixels * stride, "Available")
-        }
-        require(policy != FeaturePolicy.REQUIRED) { unavailable }
-        return RayPlan(RayMode.RASTER, 0, unavailable)
-    }
-
-    companion object {
-
-        private const val QUERY_BYTES = 68
-        private const val PIPELINE_BYTES = 20
-    }
-}
-
-/** History belongs to one camera. Only submitted frames advance the sequence. */
+/**
+ * History belongs to one camera. Only submitted frames advance the sequence.
+ */
 class RayHistory {
 
     data class Key(val generation: Long, val width: Int, val height: Int, val revision: Long, val scale: Float = 1f)

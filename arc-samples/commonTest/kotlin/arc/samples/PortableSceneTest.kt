@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 class PortableSceneTest {
 
     @Test

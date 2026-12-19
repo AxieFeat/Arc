@@ -6,46 +6,12 @@ import arc.graphics.RenderContext
 import arc.graphics.RenderTexture
 import arc.graphics.Subresource
 import arc.graphics.TextureDescription
-import arc.graphics.vertex.Mesh
 import arc.renderer.Fullscreen
 import arc.renderer.program
-import arc.texture.Texture
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.degrees
 import kotlin.math.round
-
-data class ShadowCaster(
-    val mesh: Mesh,
-    val transform: Matrix4,
-    val mask: Texture? = null,
-    val cutoff: Float = 0.5f,
-    val castsShadow: Boolean = true
-)
-
-data class ShadowBudget(val resolution: Int, val cascades: Int, val point: Boolean, val spot: Boolean) {
-
-    val maps = cascades + (if (point) 6 else 0) + (if (spot) 1 else 0)
-    val bytes get() = resolution.toLong() * resolution * maps * 8
-
-    init {
-        require(cascades in 1..4 && resolution > 0)
-    }
-
-    fun fit(memory: Long, units: Int): ShadowBudget {
-        var config = this
-        while (config.maps > units || config.bytes > memory) {
-            config = when {
-                config.maps <= units && config.resolution > 64 -> config.copy(resolution = config.resolution / 2)
-                config.point -> config.copy(point = false)
-                config.cascades > 1 -> config.copy(cascades = config.cascades - 1)
-                config.spot -> config.copy(spot = false)
-                else -> error("Insufficient budget for one shadow map")
-            }
-        }
-        return config
-    }
-}
 
 /**
  * Each point-light face is a separately renderable subresource. A light-space list is independent
@@ -63,7 +29,7 @@ class ShadowMaps(
     private val opaque = context.createRgbaTexture(1, 1, byteArrayOf(-1, -1, -1, -1))
     private val matrices = arrayOfNulls<Matrix4>(config.maps)
     private val revisions = arrayOfNulls<Long>(config.maps)
-    private val resolve = receiver(config)
+    private val resolve = shadowReceiver(config)
     var updates = 0
         private set
 
@@ -76,6 +42,11 @@ class ShadowMaps(
     /**
      * Supply [revision] to reuse maps while casters, masks and visibility are unchanged.
      * Without a revision the contents of dynamic buffers may change on every frame.
+     *
+     * @param projections Light-space transforms for the shadow maps.
+     * @param casters Geometry that can occlude the light.
+     * @param revision Optional revision lookup for each shadow map.
+     * @param visible Predicate selecting casters visible from each light.
      */
     fun update(
         projections: List<Matrix4>,
@@ -117,13 +88,22 @@ class ShadowMaps(
 
     fun depth(index: Int) = checkNotNull(views[view(index)].depthTexture)
 
-    /** Resolve shadow visibility on a receiver plane, from local [-1,1] coordinates to world space. */
+    /**
+     * Resolve shadow visibility on a receiver plane, from local [-1,1] coordinates to world space.
+     *
+     * @param screen Fullscreen renderer used for the shadow resolve.
+     * @param plane Transform for the receiving plane.
+     * @param bias Constant offset for the shadow comparison.
+     * @param normalBias Offset along the surface normal.
+     */
     fun project(screen: Fullscreen, plane: Matrix4, bias: Float = 0.001f, normalBias: Float = 0.002f) {
         screen.drawTextures(resolve, Array(config.maps, ::depth)) {
             setUniform("plane", plane)
             setUniform("bias", bias)
             setUniform("normalBias", normalBias)
-            for (i in matrices.indices) setUniform("light$i", checkNotNull(matrices[i]))
+            for (i in matrices.indices) {
+                setUniform("light$i", checkNotNull(matrices[i]))
+            }
         }
     }
 
@@ -149,7 +129,7 @@ class ShadowMaps(
             ) * lightView
         }
 
-        @Suppress("MagicNumber")
+        @Suppress("MagicNumber") // A cube map needs six faces with a 90 degree field of view.
         fun cube(position: Vector3F, near: Float, far: Float): List<Matrix4> {
             val perspective = Matrix4.perspective(90.degrees, 1f, near, far)
             val translate = Matrix4.IDENTITY.translated(-position.x, -position.y, -position.z)
@@ -170,77 +150,3 @@ class ShadowMaps(
         }
     }
 }
-
-private fun receiver(config: ShadowBudget): String {
-    val slots = 0 until config.maps
-    val resources = slots.joinToString("\n") { "uniform sampler2D source$it;\nuniform mat4 light$it;" }
-    val tests = slots.joinToString("\n") {
-        val group = when {
-            it < config.cascades -> "sun"
-            it == config.cascades && config.spot -> "spot"
-            else -> "point"
-        }
-        "if ($group < 0.0) $group = pcf(source$it, light$it * world);"
-    }
-    return """
-        #version 410
-        $resources
-        uniform mat4 plane;
-        uniform float bias;
-        uniform float normalBias;
-        in vec2 uv;
-        out vec4 result;
-
-        float pcf(sampler2D map, vec4 clip) {
-            if (clip.w <= 0.0) return -1.0;
-            vec3 p = clip.xyz / clip.w * 0.5 + 0.5;
-            if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return -1.0;
-            vec2 texel = 1.0 / vec2(textureSize(map, 0));
-            float visible = 0.0;
-            for (int y = -1; y <= 1; ++y) {
-                for (int x = -1; x <= 1; ++x) {
-                    float d = texture(map, p.xy + vec2(x,y) * texel).r;
-                    visible += step(p.z - bias, d);
-                }
-            }
-            return visible / 9.0;
-        }
-
-        void main() {
-            vec4 world = plane * vec4(uv * 2.0 - 1.0, -normalBias, 1.0);
-            float sun = -1.0;
-            float spot = -1.0;
-            float point = -1.0;
-            $tests
-            vec3 light = vec3(sun < 0.0 ? 1.0 : sun, max(spot, 0.0), max(point, 0.0));
-            result = vec4(vec3(0.1) + light * 0.8, 1.0);
-        }
-    """.trimIndent()
-}
-
-private const val CASTER_VERTEX = """
-    #version 410
-    layout(location = 0) in vec3 position;
-    layout(location = 1) in vec2 uv;
-    uniform mat4 light;
-    uniform mat4 model;
-    out vec2 texCoord;
-
-    void main() {
-        gl_Position = light * model * vec4(position, 1.0);
-        texCoord = uv;
-    }
-"""
-
-private const val CASTER_FRAGMENT = """
-    #version 410
-    uniform sampler2D mask;
-    uniform float cutoff;
-    in vec2 texCoord;
-    out vec4 result;
-
-    void main() {
-        if (texture(mask, texCoord).a < cutoff) discard;
-        result = vec4(1.0);
-    }
-"""

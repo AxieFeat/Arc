@@ -4,17 +4,13 @@ import arc.graphics.ComputeBinding
 import arc.graphics.ComputePipeline
 import arc.graphics.ComputeResource
 import arc.graphics.SampledImage
-import arc.graphics.TextureSampling
 import arc.graphics.StorageAccess
 import arc.graphics.StorageBuffer
-import arc.graphics.StorageImage
-import arc.texture.EmptyTexture
-import arc.vk.device.VulkanImage
+import arc.graphics.TextureSampling
 import arc.vk.texture.VkSampledTexture
 import arc.vk.util.VkUtils.asLimit
 import arc.vk.util.VkUtils.vkCheck
 import org.lwjgl.system.MemoryStack
-import org.lwjgl.util.shaderc.Shaderc
 import org.lwjgl.vulkan.VK10 as VK
 import org.lwjgl.vulkan.VkCommandBuffer
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo
@@ -25,44 +21,7 @@ import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo
 import org.lwjgl.vulkan.VkMemoryBarrier
 import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo
 import org.lwjgl.vulkan.VkPushConstantRange
-import org.lwjgl.vulkan.VkShaderModuleCreateInfo
 import org.lwjgl.vulkan.VkWriteDescriptorSet
-
-internal class VkStorageImage(val width: Int, val height: Int) : VkResource(), StorageImage, VkSampledTexture {
-
-    override val repeat = false
-    private val image = VulkanImage(device, width, height, VK.VK_IMAGE_USAGE_STORAGE_BIT or VK.VK_IMAGE_USAGE_SAMPLED_BIT)
-    var initialized = false
-
-    init {
-        device.track(this)
-    }
-
-    override fun bind() {
-        checkOpen()
-        context.texture = this
-    }
-
-    override fun unbind() {
-        checkOpen()
-        context.texture = EmptyTexture
-    }
-
-    fun storage(command: VkCommandBuffer): Long {
-        checkOpen()
-        image.transition(command, VK.VK_IMAGE_LAYOUT_GENERAL)
-        return image.view
-    }
-
-    override fun prepare(): VulkanImage {
-        checkOpen()
-        check(initialized) { "Uninitialized storage image" }
-        if (!image.sampleable) image.transition(context.transferFrame.command, VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-        return image
-    }
-
-    override fun destroy() = image.cleanup()
-}
 
 internal class VkComputePipeline(
     source: String,
@@ -81,7 +40,7 @@ internal class VkComputePipeline(
         require(bindings.count { !it.image && !it.sampled } <= context.capabilities.maxStorageBuffers)
         require(bindings.count { it.sampled } <= context.capabilities.maxTextureUnits)
         MemoryStack.stackPush().use { stack ->
-            val shader = compile(stack, source)
+            val shader = device.handle.computeModule(stack, source)
             try {
                 createLayout(stack)
                 val info = VkComputePipelineCreateInfo.calloc(1, stack).`sType$Default`().layout(layout)
@@ -96,29 +55,6 @@ internal class VkComputePipeline(
             } finally {
                 VK.vkDestroyShaderModule(device.handle, shader, null)
             }
-        }
-    }
-
-    private fun compile(stack: MemoryStack, source: String): Long {
-        val compiler = Shaderc.shaderc_compiler_initialize()
-        check(compiler != 0L)
-        try {
-            val result = Shaderc.shaderc_compile_into_spv(compiler, source, Shaderc.shaderc_glsl_compute_shader, "compute", "main", 0)
-            check(result != 0L)
-            try {
-                require(Shaderc.shaderc_result_get_compilation_status(result) == Shaderc.shaderc_compilation_status_success) {
-                    Shaderc.shaderc_result_get_error_message(result).orEmpty()
-                }
-                val info = VkShaderModuleCreateInfo.calloc(stack).`sType$Default`()
-                    .pCode(checkNotNull(Shaderc.shaderc_result_get_bytes(result)))
-                val module = stack.mallocLong(1)
-                vkCheck(VK.vkCreateShaderModule(device.handle, info, null, module), "Create compute module")
-                return module[0]
-            } finally {
-                Shaderc.shaderc_result_release(result)
-            }
-        } finally {
-            Shaderc.shaderc_compiler_release(compiler)
         }
     }
 

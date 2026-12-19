@@ -5,6 +5,7 @@ import arc.window.WindowInputState.Boundary
 internal class WindowListeners {
 
     private class Listener(val boundary: Boundary, val callback: (WindowEvent) -> Boolean) {
+
         var active = true
     }
 

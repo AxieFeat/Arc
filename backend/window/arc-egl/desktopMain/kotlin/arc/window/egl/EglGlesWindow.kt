@@ -67,6 +67,7 @@ class EglGlesWindow(
     override fun swapBuffers() = context.swapBuffers()
 
     object Factory : Window.Factory {
+
         override fun create(name: String, handler: WindowHandler, width: Int, height: Int, isResizable: Boolean): Window {
             return EglGlesWindow(name, handler, width, height, isResizable)
         }

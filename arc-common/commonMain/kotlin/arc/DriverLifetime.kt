@@ -9,7 +9,14 @@ class DriverLifetime : AutoCloseable {
     private val releases = mutableListOf<() -> Unit>()
     private var closed = false
 
-    /** Close already acquired resources if the next allocation fails. */
+    /**
+     * Close already acquired resources if the next allocation fails.
+     *
+     * @param T Resource type managed by this lifetime.
+     * @param create Factory invoked before registering ownership.
+     *
+     * @return Newly created value owned by this lifetime.
+     */
     fun <T : AutoCloseable> acquire(create: () -> T): T {
         check(!closed) { "Driver lifetime is closed" }
         try {

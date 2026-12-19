@@ -61,6 +61,8 @@ class WindowInputEngine(
 
     /**
      * Event-only hosts can omit physical polling entirely.
+     *
+     * @param events Event stream of the active window.
      */
     fun hook(events: WindowEvents) {
         unhook()

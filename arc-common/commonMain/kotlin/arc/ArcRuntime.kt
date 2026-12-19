@@ -19,7 +19,11 @@ object ArcRuntime {
      */
     val enabledFeatures: Set<String> get() = application?.enabledFeatures.orEmpty()
 
-    /** Device creation must happen before the final capability check. */
+    /**
+     * Device creation must happen before the final capability check.
+     *
+     * @param id Identifier to resolve.
+     */
     @InternalApi
     fun requested(id: String) = application?.requests?.get(id) ?: FeaturePolicy.DISABLED
 

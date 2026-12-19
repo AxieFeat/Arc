@@ -7,7 +7,7 @@ import kotlin.reflect.KClass
 /**
  * A complete set of bindings can be prepared before it becomes visible to Arc.single().
  */
-@Suppress("UNCHECKED_CAST")
+@Suppress("UNCHECKED_CAST") // The registered class token determines the value type.
 internal class ObjectBindings(private val strict: Boolean = false) : ObjectProvider {
 
     private val storage = providerDefaults()

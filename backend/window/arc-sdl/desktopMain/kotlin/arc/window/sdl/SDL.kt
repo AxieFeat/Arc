@@ -26,8 +26,3 @@ object SDL : WindowDriver {
         }
     }
 }
-
-/**
- * Service entry point for desktop applications.
- */
-class SdlWindowDriver : WindowDriver by SDL

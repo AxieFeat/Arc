@@ -7,17 +7,10 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import arc.ArcSession
-import arc.graphics.RenderFrame
-import arc.window.Contact
-import arc.window.ContactDevice
-import arc.window.ContactPhase
-import arc.window.FocusEvent
 import arc.window.SurfaceHost
-import arc.window.UnicodeCommit
 import arc.window.WindowEvents
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -26,16 +19,9 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 
-/** All callbacks, including disposal, run on the render looper. */
-interface AndroidRenderer : AutoCloseable {
-
-    fun draw(frame: RenderFrame)
-
-    /** Return false after surface or device loss. */
-    fun present(): Boolean
-}
-
-/** A SurfaceView borrows its holder surface only between matching callbacks. */
+/**
+ * A SurfaceView borrows its holder surface only between matching callbacks.
+ */
 class AndroidSurfaceView(
     context: Context,
     private val open: (Surface, WindowEvents) -> AndroidRenderer,
@@ -45,6 +31,7 @@ class AndroidSurfaceView(
     private val thread = HandlerThread("Arc renderer").apply { start() }
     private val render = Handler(thread.looper)
     private val scope = CoroutineScope(object : CoroutineDispatcher() {
+
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             render.post(block)
         }
@@ -54,6 +41,7 @@ class AndroidSurfaceView(
     private val host = Host()
     private var session: ArcSession? = null
     private var closed = false
+    private val input = AndroidSurfaceInput(this, render, events) { closed }
 
     init {
         isFocusableInTouchMode = true
@@ -162,7 +150,7 @@ class AndroidSurfaceView(
         render.post {
             host.resumed = true
             session?.resume()
-            focus(true)
+            input.focus(true)
         }
     }
 
@@ -171,54 +159,18 @@ class AndroidSurfaceView(
         render.post {
             host.resumed = false
             session?.pause()
-            focus(false)
+            input.focus(false)
         }
-    }
-
-    private fun focus(value: Boolean) {
-        events.enqueue(FocusEvent(value, events.nextSequence(), System.nanoTime(), WINDOW))
-        events.drainAutomatically()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!closed) render.post { focus(hasWindowFocus) }
+        if (!closed) render.post { input.focus(hasWindowFocus) }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (closed) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> contact(event, event.actionIndex, ContactPhase.DOWN)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> contact(event, event.actionIndex, ContactPhase.UP)
-            MotionEvent.ACTION_MOVE -> repeat(event.pointerCount) { contact(event, it, ContactPhase.MOVE) }
-            MotionEvent.ACTION_CANCEL -> repeat(event.pointerCount) { contact(event, it, ContactPhase.CANCEL) }
-            else -> return false
-        }
-        return true
-    }
+    override fun onTouchEvent(event: MotionEvent): Boolean = input.onTouchEvent(event)
 
-    private fun contact(event: MotionEvent, index: Int, phase: ContactPhase) {
-        // MotionEvent is recycled before the render thread receives the event.
-        val id = event.getPointerId(index).toLong()
-        val density = resources.displayMetrics.density
-        val x = event.getX(index) / density
-        val y = event.getY(index) / density
-        val nanos = event.eventTime * NANOS_PER_MILLISECOND
-        val device = if (event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS) ContactDevice.PEN else ContactDevice.TOUCH
-        render.post { events.enqueue(Contact(id, phase, x, y, events.nextSequence(), nanos, WINDOW, device)) }
-    }
-
-    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
-        outAttrs.inputType = android.text.InputType.TYPE_CLASS_TEXT
-        return object : BaseInputConnection(this, false) {
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                if (closed || text == null) return false
-                val value = text.toString()
-                render.post { events.enqueue(UnicodeCommit(value, events.nextSequence(), System.nanoTime(), WINDOW)) }
-                return true
-            }
-        }
-    }
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection = input.onCreateInputConnection(outAttrs)
 
     override fun close() {
         if (closed) return
@@ -238,8 +190,4 @@ class AndroidSurfaceView(
         }
     }
 
-    private companion object {
-        const val WINDOW = 1L
-        const val NANOS_PER_MILLISECOND = 1_000_000L
-    }
 }

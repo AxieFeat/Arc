@@ -61,5 +61,4 @@ interface ObjectProvider {
      */
     @Throws(IllegalStateException::class)
     fun <T : Any> register(type: KClass<T>, factory: () -> T, overwrite: Boolean = true)
-
 }

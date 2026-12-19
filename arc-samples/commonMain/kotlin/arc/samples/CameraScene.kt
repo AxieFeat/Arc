@@ -4,7 +4,7 @@ import arc.graphics.Camera
 import arc.input.CameraActions
 import korlibs.math.geom.Vector3F
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 internal class CameraScene(width: Int, height: Int) {
 
     val camera = Camera.of(60f, width.toFloat(), height.toFloat())

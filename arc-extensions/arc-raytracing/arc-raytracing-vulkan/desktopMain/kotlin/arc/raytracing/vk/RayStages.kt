@@ -1,19 +1,16 @@
 package arc.raytracing.vk
 
 import arc.raytracing.RayTracingPipelineDescription
-import arc.raytracing.RayTracingShaderTable
 import arc.vk.VulkanAccess
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.util.shaderc.Shaderc as Compiler
 import org.lwjgl.vulkan.KHRRayTracingPipeline as RT
 import org.lwjgl.vulkan.VK12 as VK
-import org.lwjgl.vulkan.VkCommandBuffer
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo
 import org.lwjgl.vulkan.VkRayTracingPipelineCreateInfoKHR
 import org.lwjgl.vulkan.VkRayTracingShaderGroupCreateInfoKHR
 import org.lwjgl.vulkan.VkShaderModuleCreateInfo
-import org.lwjgl.vulkan.VkStridedDeviceAddressRegionKHR
 
 internal class RayStages(private val driver: VulkanAccess, private val layout: Long) {
 
@@ -28,11 +25,10 @@ internal class RayStages(private val driver: VulkanAccess, private val layout: L
             check(options != 0L)
             Compiler.shaderc_compile_options_set_target_env(options, Compiler.shaderc_target_env_vulkan, Compiler.shaderc_env_version_vulkan_1_2)
             Compiler.shaderc_compile_options_set_target_spirv(options, Compiler.shaderc_spirv_version_1_4)
-            fun module(source: String, kind: Int) = compile(stack, compiler, options, source, kind)
             if (query != null) {
                 val info = VkComputePipelineCreateInfo.calloc(1, stack).`sType$Default`().layout(layout)
                 info.stage().`sType$Default`().stage(VK.VK_SHADER_STAGE_COMPUTE_BIT)
-                    .module(module(query, Compiler.shaderc_glsl_compute_shader))
+                    .module(compile(stack, compiler, options, query, Compiler.shaderc_glsl_compute_shader))
                     .pName(stack.UTF8("main"))
                 val result = stack.mallocLong(1)
                 checkStatus(VK.vkCreateComputePipelines(device, 0, info, null, result), "Create query pipeline")
@@ -40,10 +36,10 @@ internal class RayStages(private val driver: VulkanAccess, private val layout: L
             }
 
             val stages = checkNotNull(pipeline)
-            module(stages.generation, Compiler.shaderc_glsl_raygen_shader)
-            module(stages.miss, Compiler.shaderc_glsl_miss_shader)
-            module(stages.closestHit, Compiler.shaderc_glsl_closesthit_shader)
-            stages.anyHit?.let { module(it, Compiler.shaderc_glsl_anyhit_shader) }
+            compile(stack, compiler, options, stages.generation, Compiler.shaderc_glsl_raygen_shader)
+            compile(stack, compiler, options, stages.miss, Compiler.shaderc_glsl_miss_shader)
+            compile(stack, compiler, options, stages.closestHit, Compiler.shaderc_glsl_closesthit_shader)
+            stages.anyHit?.let { compile(stack, compiler, options, it, Compiler.shaderc_glsl_anyhit_shader) }
             return link(stack, stages.recursion)
         } finally {
             modules.forEach { VK.vkDestroyShaderModule(device, it, null) }
@@ -69,7 +65,7 @@ internal class RayStages(private val driver: VulkanAccess, private val layout: L
         }
     }
 
-    @Suppress("MagicNumber")
+    @Suppress("MagicNumber") // Indices match the ordered Vulkan shader groups.
     private fun link(stack: MemoryStack, recursion: Int): Long {
         val flags = intArrayOf(
             RT.VK_SHADER_STAGE_RAYGEN_BIT_KHR, RT.VK_SHADER_STAGE_MISS_BIT_KHR,
@@ -98,41 +94,4 @@ internal class RayStages(private val driver: VulkanAccess, private val layout: L
         checkStatus(RT.vkCreateRayTracingPipelinesKHR(device, 0, 0, info, null, result), "Link ray stages")
         return result[0]
     }
-}
-
-@Suppress("MagicNumber")
-internal class RayTable(owner: VkRays, pipeline: Long) : RayTracingShaderTable, AutoCloseable {
-
-    private val properties = owner.limits.stages
-    private val bytes = properties.shaderGroupHandleSize()
-    override val alignment = properties.shaderGroupBaseAlignment()
-    override val stride = bytes.toLong().align(maxOf(properties.shaderGroupHandleAlignment(), alignment)).toInt()
-    private val buffer: VulkanAccess.Allocation
-    private val base: Long
-
-    init {
-        require(stride <= properties.maxShaderGroupStride())
-        MemoryStack.stackPush().use { stack ->
-            val handles = stack.malloc(bytes * 3)
-            checkStatus(RT.vkGetRayTracingShaderGroupHandlesKHR(owner.driver.handle, pipeline, 0, 3, handles), "Read ray groups")
-            buffer = owner.driver.allocate((3L * stride + alignment), RT.VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR, mapped = true)
-            base = buffer.address.align(alignment)
-            val offset = (base - buffer.address).toInt()
-            val packed = stack.calloc(offset + stride * 3)
-            repeat(3) { packed.put(offset + stride * it, handles, bytes * it, bytes) }
-            buffer.write(packed)
-        }
-    }
-
-    fun trace(stack: MemoryStack, command: VkCommandBuffer, width: Int, height: Int) {
-        require(width.toLong() * height <= properties.maxRayDispatchInvocationCount().toUInt().toLong())
-        fun record(index: Int) = VkStridedDeviceAddressRegionKHR.calloc(stack)
-            .deviceAddress(base + stride * index)
-            .stride(stride.toLong())
-            .size(stride.toLong())
-
-        RT.vkCmdTraceRaysKHR(command, record(0), record(1), record(2), VkStridedDeviceAddressRegionKHR.calloc(stack), width, height, 1)
-    }
-
-    override fun close() = buffer.close()
 }

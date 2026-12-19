@@ -13,7 +13,7 @@ import arc.graphics.vertex.VertexBufferView
 import arc.graphics.vertex.VertexLayout
 import arc.graphics.vertex.VertexType
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Numeric slots match the Direct3D bridge and shader layout.
 internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(context) {
 
     private val packet = IntArray(29)

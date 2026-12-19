@@ -4,89 +4,95 @@ import arc.graphics.Camera
 import arc.graphics.RenderTarget
 import arc.graphics.vertex.Mesh
 import arc.graphics.vertex.MeshProvider
-import arc.texture.Texture
 import arc.util.Color
 import korlibs.math.geom.Matrix4
 
-class Material private constructor(
-    val texture: Texture?,
-    val tint: Color,
-    val transparent: Boolean,
-    val doubleSided: Boolean,
-    private val ownsTexture: Boolean
-) : AutoCloseable {
-
-    internal var closed = false
-        private set
-
-    fun requireOpen() = check(!closed) { "Material is closed" }
-
-    override fun close() {
-        if (closed) return
-        if (ownsTexture) texture?.cleanup()
-        closed = true
-    }
-
-    class UnlitBuilder {
-
-        var texture: Texture? = null
-        var tint = Color.WHITE
-        var transparent = false
-        var doubleSided = true
-        var ownsTexture = false
-    }
-
-    companion object {
-
-        fun unlit(block: UnlitBuilder.() -> Unit): Material = UnlitBuilder().apply(block).run {
-            unlit(texture, tint, transparent, doubleSided, ownsTexture)
-        }
-
-        fun unlit(
-            texture: Texture? = null,
-            tint: Color = Color.WHITE,
-            transparent: Boolean = false,
-            doubleSided: Boolean = true,
-            ownsTexture: Boolean = false
-        ) = Material(texture, tint, transparent, doubleSided, ownsTexture)
-    }
-}
-
-data class Renderable(val mesh: Mesh, val material: Material, val transform: Matrix4 = Matrix4.IDENTITY)
-
-class RenderStats {
-
-    var submitted = 0
-    var culled = 0
-    var draws = 0
-    var instances = 0
-    var allocatedSlots = 0
-    var growths = 0
-}
-
+/**
+ * Records draw commands within one begin and end pair.
+ */
 interface Renderer : AutoCloseable {
 
+    /**
+     * Counters reported by the renderer.
+     */
     val statistics: RenderStats
 
+    /**
+     * Begin collecting draw commands for the current frame.
+     *
+     * @param viewProjection Combined transform from world space to clip space.
+     * @param target Optional destination for the recorded commands.
+     */
     fun begin(viewProjection: Matrix4, target: RenderTarget? = null)
 
-    fun begin(camera: Camera, target: RenderTarget? = null) = begin(camera.combined, target)
+    /**
+     * Begin recording with the current camera transform.
+     *
+     * @param camera Camera supplying the combined transform.
+     * @param target Optional render target.
+     */
+    fun begin(camera: Camera, target: RenderTarget? = null) {
+        begin(camera.combined, target)
+    }
 
+    /**
+     * Record a mesh in the active session.
+     *
+     * @param mesh Geometry and index ranges.
+     * @param material Surface shared by compatible draws.
+     * @param transform Model transform in world space.
+     * @param tint Per-object color.
+     */
     fun draw(mesh: Mesh, material: Material, transform: Matrix4 = Matrix4.IDENTITY, tint: Color = material.tint)
 
-    fun draw(renderable: Renderable) = draw(renderable.mesh, renderable.material, renderable.transform)
+    /**
+     * Record a prepared renderable.
+     *
+     * @param renderable Mesh, material and transform to submit.
+     */
+    fun draw(renderable: Renderable) {
+        draw(renderable.mesh, renderable.material, renderable.transform)
+    }
 
+    /**
+     * Record every mesh supplied by a model.
+     *
+     * @param model Provider of the meshes to submit.
+     * @param material Surface shared by the model.
+     * @param transform Model transform in world space.
+     */
     fun draw(model: MeshProvider, material: Material, transform: Matrix4 = Matrix4.IDENTITY) {
         model.meshes.forEach { draw(it, material, transform) }
     }
 
+    /**
+     * Submit the pending draw commands and end the session.
+     */
     fun end()
 
+    /**
+     * Discard outstanding commands and release the active session.
+     */
     fun cancel()
 
-    fun render(camera: Camera, target: RenderTarget? = null, block: Renderer.() -> Unit) =
+    /**
+     * Record and submit commands using a camera.
+     *
+     * @param camera Camera supplying the combined transform.
+     * @param target Optional render target.
+     * @param block Commands recorded during this session.
+     */
+    fun render(camera: Camera, target: RenderTarget? = null, block: Renderer.() -> Unit) {
         render(camera.combined, target, block)
+    }
 
+    /**
+     * Run one session and discard unfinished commands if recording fails.
+     *
+     * @param viewProjection Combined transform from world space to clip space.
+     * @param target Optional destination for the submitted commands.
+     * @param block Commands recorded during this session.
+     */
     fun render(viewProjection: Matrix4 = Matrix4.IDENTITY, target: RenderTarget? = null, block: Renderer.() -> Unit) {
         begin(viewProjection, target)
         try {

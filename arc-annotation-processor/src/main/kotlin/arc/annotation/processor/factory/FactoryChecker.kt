@@ -28,5 +28,4 @@ object FactoryChecker : ContextualVisitor() {
     private fun fail(type: KSClassDeclaration, message: String) {
         error("Type factory ${type.simpleName.asString()} is invalid! $message!")
     }
-
 }

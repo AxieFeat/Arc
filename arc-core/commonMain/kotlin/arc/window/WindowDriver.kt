@@ -6,18 +6,18 @@ package arc.window
  */
 interface WindowDriver {
 
-    /** Stable identifier used in configuration and diagnostics. */
+    /**
+     * Stable identifier used in configuration and diagnostics.
+     */
     val id: String
 
     /**
      * Return null for an unsupported surface. The factory prepares an adapter whose [Window.create]
      * opens the window. An externally owned adapter can leave creation and destruction to its host.
+     *
+     * @param request Surface requirements supplied by the graphics backend.
+     *
+     * @return Window factory, or null if the surface is unsupported.
      */
     fun factory(request: SurfaceRequest): Window.Factory?
 }
-
-/**
- * Window properties required before creating the presentation surface.
- * Drivers can define additional request types without changing the catalog.
- */
-interface SurfaceRequest

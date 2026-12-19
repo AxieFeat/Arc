@@ -9,6 +9,10 @@ fun interface ImageDecoder {
 
     /**
      * Returns pixels in top-to-bottom row order. Input bytes remain owned by the caller.
+     *
+     * @param bytes Encoded image data.
+     *
+     * @return Decoded pixels in RGBA order.
      */
     suspend fun decode(bytes: ByteArray): RgbaImage
 }

@@ -58,7 +58,9 @@ abstract class AbstractDrawer(private val context: RenderContext) : Drawer {
         drawGeometry(command)
     }
 
-    protected open fun drawGeometry(draw: GeometryDraw): Unit = throw UnsupportedOperationException("Mesh drawing is unavailable")
+    protected open fun drawGeometry(draw: GeometryDraw) {
+        throw UnsupportedOperationException("Mesh drawing is unavailable")
+    }
 
     protected abstract fun drawVertices(buffer: VertexBuffer)
 }

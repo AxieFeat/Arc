@@ -30,5 +30,4 @@ internal data class SimpleAnimationProcessor(
 
         return result
     }
-
 }

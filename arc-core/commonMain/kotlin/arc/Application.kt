@@ -79,8 +79,11 @@ interface Application {
      * Reads the frame into an independent image on the rendering thread.
      * The pixels remain valid after the next frame and after [close].
      *
+     * @return Image read back from the rendering surface.
+     *
      * @throws UnsupportedOperationException If this backend does not support frame capture.
      */
+    @Throws(UnsupportedOperationException::class)
     fun captureFrame(): RgbaImage {
         throw UnsupportedOperationException("Frame capture is unavailable on this backend")
     }

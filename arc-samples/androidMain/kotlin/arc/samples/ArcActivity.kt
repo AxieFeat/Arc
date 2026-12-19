@@ -125,10 +125,13 @@ class ArcActivity : Activity() {
 
         override fun present() = device.present()
 
-        override fun close() = device.close()
+        override fun close() {
+            device.close()
+        }
     }
 
     private companion object {
+
         const val CAMERA = "arc.camera"
         const val CAMERA_COMPONENTS = 3
         const val VULKAN = "vulkan"

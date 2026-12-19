@@ -19,9 +19,11 @@ Arc Engine is a flexible 3D/2D game engine designed to be implementation-agnosti
 
 \* Only one implementation can be used at runtime
 
-Basic "cave-game" on this engine. (You can see code in `arc-demo`)
+The voxel scene lives in [demos/terrain](demos/terrain).
 ![House](media/house.png)
-#### [Click here to see more demonstrations.](DEMO.md)
+#### [12 API examples and launch commands](demos/README.md)
+
+[Engine audit and verification results (Russian)](docs/GRAPHICS_AUDIT_RU.md) · [Screenshots](DEMO.md)
 
 ### Project Structure
 - **arc-core**: Main engine API interfaces
@@ -39,7 +41,7 @@ Basic "cave-game" on this engine. (You can see code in `arc-demo`)
   - **arc-profiler**: Simple profiling system
 - **arc-annotations**: Utility annotations for better API understanding
 - **arc-annotation-processor**: Processor for annotations
-- **arc-demo**: Demo applications and examples
+- [demos](demos/README.md) contains one module per example. The original `:arc-demo:runDemo` task remains available.
 
 ### Requirements
 - JDK 21 or higher
@@ -112,7 +114,7 @@ Here's a simple example that renders a colored triangle:
 
 ```kotlin
 // Note: Required imports from arc.* packages are omitted for brevity
-// See the full example in arc-demo module
+// See the full example in demos/terrain.
 
 fun main() {
     // Bootstrap the implementations
@@ -204,7 +206,7 @@ private fun createBuffer(application: Application): VertexBuffer {
 }
 ```
 
-For more detailed examples, check the `arc-demo` module.
+For lighting, ray tracing, input and audio examples, see [demos](demos/README.md).
 
 # Engine Philosophy
 

@@ -3,9 +3,11 @@ package arc.d3d
 import arc.annotations.InternalApi
 import java.nio.ByteBuffer
 
-/** Each library owns one device per render thread. Only the window handle is borrowed. */
+/**
+ * Each library owns one device per render thread. Only the window handle is borrowed.
+ */
 @InternalApi
-@Suppress("TooManyFunctions", "LongParameterList")
+@Suppress("TooManyFunctions", "LongParameterList") // Keep JNI entry points on the class exported by the native library.
 interface D3dBridge {
 
     fun open(hwnd: Long, debug: Boolean): String

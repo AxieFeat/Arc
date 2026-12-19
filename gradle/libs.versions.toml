@@ -9,7 +9,7 @@ kotlinx-serialization = "1.12.0"
 kotlinx-coroutines = "1.11.0"
 korlibs = "6.1.0"
 ditchoom-buffer = "6.30.10"
-agp = "9.5.1"
+agp = "9.4.0"
 ksp = "2.3.10" # Not forget to keep in sync with kotlin version
 
 lwjgl = "3.4.3"

@@ -1,0 +1,35 @@
+package arc.gl.graphics
+
+import arc.graphics.MemoryUsage
+import arc.graphics.TransferCommands
+import org.lwjgl.opengl.GL33C as GL
+import java.nio.ByteBuffer
+
+internal object GlTransfers : TransferCommands {
+
+    override fun binding(target: Int) = GL.glGetInteger(target)
+    override fun bind(target: Int, id: Int) = GL.glBindBuffer(target, id)
+
+    override fun reserve(size: Long, memory: MemoryUsage) {
+        val hint = when (memory) {
+            MemoryUsage.STATIC -> GL.GL_STATIC_DRAW
+            MemoryUsage.DYNAMIC -> GL.GL_DYNAMIC_DRAW
+            MemoryUsage.STREAM -> GL.GL_STREAM_DRAW
+            MemoryUsage.READBACK -> GL.GL_STREAM_READ
+        }
+        GL.glBufferData(GL.GL_COPY_WRITE_BUFFER, size, hint)
+    }
+
+    override fun update(offset: Long, data: ByteBuffer, orphan: Boolean) {
+        if (orphan) GL.glBufferData(GL.GL_COPY_WRITE_BUFFER, data, GL.GL_STREAM_DRAW)
+        else GL.glBufferSubData(GL.GL_COPY_WRITE_BUFFER, offset, data)
+    }
+
+    override fun transfer(from: Long, to: Long, bytes: Long) =
+        GL.glCopyBufferSubData(GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER, from, to, bytes)
+
+    override fun map(offset: Long, bytes: Long): ByteBuffer? =
+        GL.glMapBufferRange(GL.GL_COPY_READ_BUFFER, offset, bytes, GL.GL_MAP_READ_BIT)
+
+    override fun unmap() = GL.glUnmapBuffer(GL.GL_COPY_READ_BUFFER)
+}

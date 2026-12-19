@@ -1,69 +1,6 @@
 package arc.graphics.vertex
 
 /**
- * Select when a binding advances.
- */
-enum class VertexInputRate {
-
-    /**
-     * Advance for every vertex.
-     */
-    VERTEX,
-
-    /**
-     * Advance once per instance.
-     */
-    INSTANCE
-}
-
-/**
- * Input stream description.
- * @property format Element sequence to snapshot.
- * @property rate Input frequency.
- * @property locations Optional map from element indices to shader locations.
- */
-data class VertexBinding(
-    val format: VertexFormat,
-    val rate: VertexInputRate = VertexInputRate.VERTEX,
-    val locations: Map<Int, Int> = emptyMap()
-)
-
-/**
- * Input resolved from a vertex format.
- * @property location Shader attribute index.
- * @property type Component encoding.
- * @property count Number of components.
- * @property offset Byte offset in the record.
- * @property padded True when an adjacent padding byte permits a four-component fetch.
- */
-data class VertexAttribute(
-    val location: Int,
-    val type: VertexType,
-    val count: Int,
-    val offset: Int,
-    val padded: Boolean
-) {
-
-    /**
-     * Byte formats map to normalized floats.
-     */
-    val normalized get() = type == VertexType.BYTE || type == VertexType.UBYTE
-
-    /**
-     * Integer shader inputs retain their original bit representation.
-     */
-    val integer get() = type == VertexType.INT || type == VertexType.UINT
-}
-
-/**
- * Resolved input binding.
- * @property stride Byte distance between records.
- * @property rate Input frequency.
- * @property attributes Non-padding elements in declaration order.
- */
-data class VertexStream(val stride: Int, val rate: VertexInputRate, val attributes: List<VertexAttribute>)
-
-/**
  * Immutable pipeline key. No references to mutable source formats or location maps are retained.
  * @property streams Ordered binding snapshots.
  */
@@ -98,7 +35,13 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
         }
     }, bindings.sumOf { it.format.elements.size })
 
-    /** Append an instance stream while preserving explicit locations and padding in the mesh. */
+    /**
+     * Append an instance stream while preserving explicit locations and padding in the mesh.
+     *
+     * @param binding Vertex stream advanced once per instance.
+     *
+     * @return Vertex layout including the additional instance binding.
+     */
     fun withInstances(binding: VertexBinding): VertexLayout {
         require(binding.rate == VertexInputRate.INSTANCE)
         val locations = binding.format.elements.indices.filter { binding.format.elements[it].usage != VertexUsage.PADDING }

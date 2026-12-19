@@ -17,9 +17,7 @@ import platform.Metal.MTLCreateSystemDefaultDevice
 import platform.Metal.MTLDepthStencilDescriptor
 import platform.Metal.MTLPixelFormatBGRA8Unorm
 import platform.Metal.MTLPixelFormatDepth32Float_Stencil8
-import platform.Metal.MTLPixelFormatRGBA8Unorm
 import platform.Metal.MTLPrimitiveTypeTriangle
-import platform.Metal.MTLRegionMake2D
 import platform.Metal.MTLRenderCommandEncoderProtocol
 import platform.Metal.MTLRenderPassDescriptor
 import platform.Metal.MTLRenderPipelineDescriptor
@@ -27,17 +25,17 @@ import platform.Metal.MTLRenderPipelineStateProtocol
 import platform.Metal.MTLResourceStorageModeShared
 import platform.Metal.MTLSamplerDescriptor
 import platform.Metal.MTLSamplerMinMagFilterNearest
-import platform.Metal.MTLTextureDescriptor
 import platform.Metal.MTLTextureProtocol
-import platform.Metal.MTLTextureUsageShaderRead
 import platform.MetalKit.MTKView
 import platform.MetalKit.MTKViewDelegateProtocol
 import platform.QuartzCore.CACurrentMediaTime
 import platform.QuartzCore.CAMetalDrawableProtocol
 import platform.darwin.NSObject
 
-/** One drawable and command buffer per MTKView callback. The owner retains the delegate until close. */
-@Suppress("MagicNumber")
+/**
+ * One drawable and command buffer per MTKView callback. The owner retains the delegate until close.
+ */
+@Suppress("MagicNumber") // Slots and attribute widths follow the Metal shader interface.
 class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, AutoCloseable {
 
     private class Delegate(var host: MetalSurface?) : NSObject(), MTKViewDelegateProtocol {
@@ -150,14 +148,7 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
 
     fun texture(image: RgbaImage): MTLTextureProtocol {
         check(!closed)
-        val descriptor = MTLTextureDescriptor.texture2DDescriptorWithPixelFormat(
-            MTLPixelFormatRGBA8Unorm, image.width.toULong(), image.height.toULong(), false
-        )
-        descriptor.usage = MTLTextureUsageShaderRead
-        val texture = checkNotNull(device.newTextureWithDescriptor(descriptor))
-        val region = MTLRegionMake2D(0u, 0u, image.width.toULong(), image.height.toULong())
-        image.pixels.usePinned { texture.replaceRegion(region, 0u, it.addressOf(0), image.width.toULong() * 4u) }
-        return texture
+        return device.uploadTexture(image)
     }
 
     fun pipeline(vertex: String, fragment: String): MTLRenderPipelineStateProtocol {

@@ -1,23 +1,8 @@
 package arc.gl.texture
 
 import arc.gl.graphics.GlContextResource
-import arc.gl.graphics.GlRenderContext
-import arc.texture.Texture
 import org.lwjgl.opengl.GL11.glDeleteTextures
 import org.lwjgl.opengl.GL11.glGenTextures
-
-internal interface GlTextureBinding : Texture {
-
-    fun checkedId(): Int
-
-    override fun bind() {
-        GlRenderContext.bindTexture(this, 0)
-    }
-
-    override fun unbind() {
-        GlRenderContext.bindTexture(null, 0)
-    }
-}
 
 internal open class GlTexture : GlContextResource(), GlTextureBinding {
 

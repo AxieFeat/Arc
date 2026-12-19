@@ -31,7 +31,7 @@ interface ElementGroup : Copyable<ElementGroup> {
      */
     val pivot: Vector3F
 
-    @Suppress("SpreadOperator")
+    @Suppress("SpreadOperator") // Forward the group elements to the vararg builder.
     @InternalApi
     interface Builder : arc.util.pattern.Builder<ElementGroup> {
 

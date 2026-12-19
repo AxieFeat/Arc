@@ -2,14 +2,8 @@ package arc.d3d
 
 import arc.ArcRuntime
 import arc.graphics.FeaturePolicy
-import arc.graphics.BlendState
-import arc.graphics.CompareFunction
-import arc.graphics.CullMode
-import arc.graphics.DepthState
 import arc.graphics.GeometryCapabilities
-import arc.graphics.PixelRect
 import arc.graphics.RenderCapabilities
-import arc.graphics.RenderContext
 import arc.graphics.RenderTarget
 import arc.graphics.RgbaImage
 import arc.graphics.TextureCapabilities
@@ -19,42 +13,14 @@ import arc.shader.ShaderInstance
 import arc.texture.Texture
 import arc.window.Win32Window
 
-/** A program package contains HLSL for Direct3D 11 and precompiled DXIL for Direct3D 12. */
-interface Direct3DContext : RenderContext {
-
-    /** Byte offsets in b0 are expressed in 32-bit words. */
-    fun program(owner: Class<*>, resource: String, constants: Map<String, Int>): ShaderInstance
-
-    /** Reopen the current HWND, invalidating all resources from the previous device. */
-    fun recreateDevice()
-}
-
-@Suppress("DataClassShouldBeImmutable") // Mutable state is copied once per pass.
-internal data class D3dState(
-    var target: D3dTarget? = null,
-    var shader: D3dShader? = null,
-    var texture: D3dTexture? = null,
-    var sampler: D3dSampler? = null,
-    var viewport: PixelRect? = null,
-    var scissor: PixelRect? = null,
-    var depth: DepthState = DepthState(writeEnabled = true),
-    var blend: Boolean = false,
-    var cull: CullMode = CullMode.NONE,
-    var mask: Int = 15,
-    var red: Float = 0f,
-    var green: Float = 0f,
-    var blue: Float = 0f,
-    var alpha: Float = 0f
-)
-
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Numeric slots match the Direct3D bridge and shader layout.
 internal class D3dContext(
     private val window: Win32Window,
     val driver: String,
-    val bridge: D3dBridge,
+    override val bridge: D3dBridge,
     override val resourceGeneration: Long,
     private val reopen: () -> Unit
-) : Direct3DContext {
+) : D3dRasterContext() {
 
     private val thread = Thread.currentThread()
     private var active = true
@@ -62,7 +28,7 @@ internal class D3dContext(
     private var drawable = false
     private var next = 0
     private val passes = ArrayDeque<D3dState>()
-    var state = D3dState()
+    override var state = D3dState()
         private set
     var width = 0
         private set
@@ -99,7 +65,7 @@ internal class D3dContext(
         check(thread === Thread.currentThread() && active) { "Stale Direct3D generation or incorrect render thread" }
     }
 
-    fun checkFrame() {
+    override fun checkFrame() {
         checkActive()
         check(frame && drawable) { "No drawable frame" }
     }
@@ -112,9 +78,10 @@ internal class D3dContext(
     fun checkFree(target: D3dTarget) {
         if (!active) return
         checkActive()
-        fun D3dState.references() = this.target === target || texture === target.colorTexture
-        check(!state.references() && passes.none { it.references() }) { "Target is referenced by a pass" }
+        check(!state.references(target) && passes.none { it.references(target) }) { "Target is referenced by a pass" }
     }
+
+    private fun D3dState.references(target: D3dTarget) = this.target === target || texture === target.colorTexture
 
     fun invalidate() {
         checkActive()
@@ -139,14 +106,14 @@ internal class D3dContext(
     }
 
     override fun program(owner: Class<*>, resource: String, constants: Map<String, Int>): ShaderInstance {
-        fun read(extension: String) = checkNotNull(owner.getResourceAsStream("$resource.$extension")) {
-            "Missing shader variant $resource.$extension"
-        }.use { it.readBytes() }
-
         checkActive()
-        val source = if (driver == "d3d11") read("hlsl") else null
-        return D3dShader(this, source ?: read("vs.dxil"), source ?: read("ps.dxil"), constants)
+        val source = if (driver == "d3d11") read(owner, resource, "hlsl") else null
+        return D3dShader(this, source ?: read(owner, resource, "vs.dxil"), source ?: read(owner, resource, "ps.dxil"), constants)
     }
+
+    private fun read(owner: Class<*>, resource: String, extension: String) = checkNotNull(owner.getResourceAsStream("$resource.$extension")) {
+        "Missing shader variant $resource.$extension"
+    }.use { it.readBytes() }
 
     override fun beginFrame() {
         checkIdle()
@@ -221,61 +188,4 @@ internal class D3dContext(
 
     override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean) = device.createRenderTarget(width, height, depthStencil)
 
-    override fun clearColor(red: Float, green: Float, blue: Float, alpha: Float) {
-        state.red = red
-        state.green = green
-        state.blue = blue
-        state.alpha = alpha
-    }
-
-    override fun clear(color: Boolean, depth: Boolean, stencil: Boolean) {
-        checkFrame()
-        require(state.scissor == null && (!color || state.mask == 15)) { "Partial clears are unavailable" }
-        val flags = (if (color) 1 else 0) or (if (depth && state.depth.writeEnabled) 2 else 0) or (if (stencil) 4 else 0)
-        bridge.clear(state.target?.colorTexture?.id ?: 0, flags, state.red, state.green, state.blue, state.alpha)
-    }
-
-    override fun setDepth(state: DepthState) {
-        require(state.comparison == CompareFunction.LESS)
-        this.state.depth = state
-    }
-
-    override fun enableDepthTest() = setDepth(state.depth.copy(testEnabled = true))
-
-    override fun disableDepthTest() = setDepth(state.depth.copy(testEnabled = false))
-
-    override fun depthMask(value: Boolean) = setDepth(state.depth.copy(writeEnabled = value))
-
-    override fun setCull(mode: CullMode) {
-        state.cull = mode
-    }
-
-    override fun enableCull() = setCull(CullMode.BACK)
-
-    override fun disableCull() = setCull(CullMode.NONE)
-
-    override fun setBlend(state: BlendState) {
-        require(!state.enabled || state == BlendState.PREMULTIPLIED_ALPHA)
-        this.state.blend = state.enabled
-    }
-
-    override fun enableBlend() = setBlend(BlendState.PREMULTIPLIED_ALPHA)
-
-    override fun disableBlend() = setBlend(BlendState.DISABLED)
-
-    override fun setScissor(rectangle: PixelRect?) {
-        state.scissor = rectangle
-    }
-
-    override fun setViewport(x: Int, y: Int, width: Int, height: Int) {
-        state.viewport = PixelRect(x, y, width, height)
-    }
-
-    override fun resetViewport() {
-        state.viewport = null
-    }
-
-    override fun colorMask(red: Boolean, green: Boolean, blue: Boolean, alpha: Boolean) {
-        state.mask = (if (red) 1 else 0) or (if (green) 2 else 0) or (if (blue) 4 else 0) or (if (alpha) 8 else 0)
-    }
 }

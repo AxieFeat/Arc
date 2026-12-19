@@ -6,7 +6,9 @@ import android.opengl.EGLContext
 import android.opengl.EGLSurface
 import android.view.Surface
 
-/** Owns the display connection and context independently of successive SurfaceView drawables. */
+/**
+ * Owns the display connection and context independently of successive SurfaceView drawables.
+ */
 class AndroidEgl : AutoCloseable {
 
     private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
@@ -28,7 +30,7 @@ class AndroidEgl : AutoCloseable {
         }
     }
 
-    @Suppress("MagicNumber")
+    @Suppress("MagicNumber") // These bit counts describe the requested EGL framebuffer.
     private fun choose(): EGLConfig {
         val attributes = intArrayOf(
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,

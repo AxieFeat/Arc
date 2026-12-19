@@ -58,7 +58,7 @@ class SdlWindowTest {
         assertEquals(0, SDLInit.SDL_WasInit(SDLInit.SDL_INIT_VIDEO))
     }
 
-    @Suppress("MagicNumber")
+    @Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
     private class TestWindow : SdlWindow("S06", object : WindowHandler {}, 320, 240, true) {
 
         override var isVsync = false

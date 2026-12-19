@@ -12,7 +12,7 @@ import org.lwjgl.sdl.SDLScancode
 /**
  * Physical input uses SDL scancodes. Logical keycodes and text depend on the layout.
  */
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Scancodes map adjacent SDL keys to physical key ranges.
 object SdlKeys : WindowKeyMap(SDLScancode.SDL_SCANCODE_COUNT, 9, SDLScancode.SDL_SCANCODE_UNKNOWN) {
 
     init {

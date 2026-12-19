@@ -2,8 +2,10 @@ package arc.raytracing
 
 import korlibs.math.geom.Matrix4
 
-/** Instance IDs, masks and revisions are independent of the native acceleration structure layout. */
-@Suppress("MagicNumber")
+/**
+ * Instance IDs, masks and revisions are independent of the native acceleration structure layout.
+ */
+@Suppress("MagicNumber") // Indices follow the packed instance transform.
 abstract class RayScene(private val limit: Int) : RayTracingScene {
 
     private val entries = linkedMapOf<Int, Instance>()

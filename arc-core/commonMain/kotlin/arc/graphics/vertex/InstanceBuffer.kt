@@ -9,64 +9,68 @@ import arc.graphics.BufferRange
 import arc.graphics.BufferUsage
 import arc.graphics.GraphicsDevice
 import arc.graphics.MemoryUsage
-import arc.util.Color
 import arc.util.checkedProduct
 import arc.util.pattern.Cleanable
-import korlibs.math.geom.Matrix4
-
-/**
- * Standard instance records in column-major order.
- */
-object InstanceFormat {
-
-    /**
-     * Four floating-point columns.
-     */
-    val TRANSFORM get() = transform(false)
-
-    /**
-     * A transform followed by normalized RGBA8.
-     */
-    val TRANSFORM_COLOR get() = transform(true)
-
-    private fun transform(color: Boolean): VertexFormat {
-        val builder = VertexFormat.builder()
-        repeat(4) { builder.add(VertexFormatElement.of("Column$it", it, VertexType.FLOAT, VertexUsage.GENERIC, 4)) }
-        if (color) builder.add(VertexFormatElement.COLOR)
-        return builder.build()
-    }
-}
 
 /**
  * Reuse CPU scratch space. An update publishes exactly one upload after the entire block succeeds.
  */
 interface InstanceBuffer : Cleanable {
 
-    /** Writable instance storage. */
+    /**
+     * Writable instance storage.
+     */
     val range: BufferRange
 
-    /** Format shared by all records. */
+    /**
+     * Format shared by all records.
+     */
     val format: VertexFormat
 
-    /** Maximum number of records. */
+    /**
+     * Maximum number of records.
+     */
     val capacity: Int
 
-    /** Number of published records. */
+    /**
+     * Number of published records.
+     */
     val count: Int
 
-    /** Published byte count. */
+    /**
+     * Published byte count.
+     */
     val activeBytes: Int
 
-    /** Replace the entire active list. */
+    /**
+     * Replace the entire active list.
+     *
+     * @param block Writer that fills the selected instance records.
+     */
     fun update(block: InstanceWriter.() -> Unit)
 
-    /** Replace exactly [count] records without changing the active list size. */
+    /**
+     * Replace exactly [count] records without changing the active list size.
+     *
+     * @param first Zero-based start of the active range.
+     * @param count Number of elements in the active range.
+     * @param block Writer that fills the selected instance records.
+     */
     fun update(first: Int, count: Int, block: InstanceWriter.() -> Unit)
 
-    /** Verify a draw interval against the currently published records. */
+    /**
+     * Verify a draw interval against the currently published records.
+     *
+     * @param first Zero-based start of the active range.
+     * @param count Number of elements in the active range.
+     */
     fun checkRange(first: Int, count: Int)
 
-    /** Use the initialized prefix written by a transfer or a compute kernel. */
+    /**
+     * Use the initialized prefix written by a transfer or a compute kernel.
+     *
+     * @param count Number of elements in the active range.
+     */
     fun publish(count: Int) {
         throw UnsupportedOperationException("External instance updates are unavailable")
     }
@@ -82,6 +86,13 @@ interface InstanceBuffer : Cleanable {
 
         /**
          * Allocate an owned vertex buffer and reusable upload scratch space.
+         *
+         * @param format Layout of one instance record.
+         * @param capacity Maximum number of entries to reserve.
+         * @param memoryUsage Expected access pattern for the underlying allocation.
+         * @param device Graphics device that will own the allocation.
+         *
+         * @return Owned buffer with space for the requested number of instances.
          */
         fun create(
             format: VertexFormat,
@@ -102,6 +113,12 @@ interface InstanceBuffer : Cleanable {
 
         /**
          * Borrow a writable vertex slice with a fixed capacity.
+         *
+         * @param range Existing buffer region to borrow.
+         * @param format Layout of one instance record.
+         * @param capacity Maximum number of entries to reserve.
+         *
+         * @return Instance buffer borrowing the selected range.
          */
         fun view(range: BufferRange, format: VertexFormat, capacity: Int): InstanceBuffer {
             require(BufferUsage.VERTEX in range.buffer.usage && capacity > 0 && format.nextOffset > 0)
@@ -109,16 +126,4 @@ interface InstanceBuffer : Cleanable {
             return single<Factory>().create(range, format, capacity, false)
         }
     }
-}
-
-/**
- * Matrices occupy four consecutive columns. Custom records are supplied as one packed stride.
- */
-interface InstanceWriter {
-
-    /** Append a transform with optional normalized color. */
-    fun add(matrix: Matrix4, color: Color? = null)
-
-    /** Append one custom record in the selected vertex format. */
-    fun add(record: ByteArray)
 }

@@ -6,6 +6,8 @@ import arc.shader.UniformBuffer
 import com.ditchoom.buffer.PlatformBuffer
 import korlibs.math.geom.Vector3F
 
+private const val CHANNEL_MAX = 255f
+
 /**
  * The shader and the host share a std140 array of three vec4s per light.
  * Keep declaration order on overflow so that the retained lights never flicker.
@@ -45,13 +47,19 @@ class ForwardLights(
                 continue
             }
             val first = i
-            while (i < count && previous[i] != lights[i]) i++
+            while (i < count && previous[i] != lights[i]) {
+                i++
+            }
             offset = first * STRIDE
             val size = (i - first) * STRIDE
             buffer.update(offset, size) {
-                for (j in first until i) putLight(lights[j])
+                for (j in first until i) {
+                    putLight(lights[j])
+                }
             }
-            for (j in first until i) previous[j] = lights[j]
+            for (j in first until i) {
+                previous[j] = lights[j]
+            }
             uploadedBytes += size
         }
         shader.uploadUniformBuffer("Lights", buffer)
@@ -79,12 +87,11 @@ class ForwardLights(
 
 private val ZERO = Vector3F(0f, 0f, 0f)
 
-@Suppress("MagicNumber")
 internal fun PlatformBuffer.putLight(light: Light) {
     val color = light.color
-    writeFloat(color.red / 255f)
-    writeFloat(color.green / 255f)
-    writeFloat(color.blue / 255f)
+    writeFloat(color.red / CHANNEL_MAX)
+    writeFloat(color.green / CHANNEL_MAX)
+    writeFloat(color.blue / CHANNEL_MAX)
     writeFloat(light.intensity * color.alpha.toFloat())
     when (light) {
         is Directional -> {

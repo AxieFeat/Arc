@@ -77,6 +77,10 @@ interface Camera {
 
     /**
      * Rotate camera.
+     *
+     * @param pitch Rotation around the local X axis.
+     * @param yaw Rotation around the local Y axis.
+     * @param roll Rotation around the local Z axis.
      */
     fun rotate(pitch: Float, yaw: Float, roll: Float)
 
@@ -87,6 +91,9 @@ interface Camera {
 
     /**
      * Update an aspect in camera with new height and width of a window.
+     *
+     * @param width Width in pixels.
+     * @param height Height in pixels.
      */
     fun updateAspect(width: Int, height: Int)
 

@@ -20,7 +20,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 class GlfwKeysTest {
 
     @Test

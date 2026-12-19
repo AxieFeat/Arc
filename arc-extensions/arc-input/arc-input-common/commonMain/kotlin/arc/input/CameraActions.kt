@@ -19,6 +19,10 @@ data class CameraActions(
 
     /**
      * Resolve the movement on the ground plane without speeding up on diagonals.
+     *
+     * @param direction Forward direction of the camera.
+     *
+     * @return Movement vector projected onto the ground plane.
      */
     fun horizontal(direction: Vector3F): Vector3F {
         val forward = Vector3F(direction.x, 0f, direction.z)
@@ -33,6 +37,9 @@ data class CameraActions(
 
     /**
      * Apply the displacement once. Sensitivity is in degrees per logical unit.
+     *
+     * @param camera Camera used by this operation.
+     * @param sensitivity Degrees of rotation per logical unit of pointer movement.
      */
     fun rotate(camera: Camera, sensitivity: Float) {
         if (captured && look.lengthSquared > 0f) {

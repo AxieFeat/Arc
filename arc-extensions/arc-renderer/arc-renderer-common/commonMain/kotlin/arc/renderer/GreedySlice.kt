@@ -26,11 +26,15 @@ class GreedySlice(val side: Int) {
             val u = start % side
             val v = start / side
             var width = 1
-            while (u + width < side && cells[start + width] == key) width++
+            while (u + width < side && cells[start + width] == key) {
+                width++
+            }
             var height = 1
             rows@ while (v + height < side) {
                 val row = start + height * side
-                for (i in 0 until width) if (cells[row + i] != key) break@rows
+                for (i in 0 until width) {
+                    if (cells[row + i] != key) break@rows
+                }
                 height++
             }
 

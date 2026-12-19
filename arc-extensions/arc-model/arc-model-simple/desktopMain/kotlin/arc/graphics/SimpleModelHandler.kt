@@ -108,7 +108,6 @@ internal data class SimpleModelHandler(
         var maxY = Float.NEGATIVE_INFINITY
         var maxZ = Float.NEGATIVE_INFINITY
 
-
         model.cubes.forEach { element ->
             val x0 = element.from.x
             val y0 = element.from.y
@@ -137,7 +136,6 @@ internal data class SimpleModelHandler(
             }
         }
 
-
         cachedAabb = AABB.of(
             min = Vector3F(minX, minY, minZ),
             max = Vector3F(maxX, maxY, maxZ),
@@ -151,6 +149,7 @@ internal data class SimpleModelHandler(
     }
 
     object Factory : ModelHandler.Factory {
+
         override fun create(drawer: Drawer, model: Model): ModelHandler {
             return SimpleModelHandler(drawer, model)
         }

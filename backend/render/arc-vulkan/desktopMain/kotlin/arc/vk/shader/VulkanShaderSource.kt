@@ -104,7 +104,9 @@ internal class VulkanShaderSource(vertex: String, fragment: String, pushLimit: I
         var next = 0
         for ((name, columns) in widths) {
             if (name in locations) continue
-            while ((next until next + columns).any { it in reserved }) next++
+            while ((next until next + columns).any { it in reserved }) {
+                next++
+            }
             locations[name] = next
             next += columns
         }

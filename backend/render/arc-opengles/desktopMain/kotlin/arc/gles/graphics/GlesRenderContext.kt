@@ -11,59 +11,17 @@ import arc.graphics.Drawer
 import arc.graphics.GeometryDraw
 import arc.graphics.PixelRect
 import arc.graphics.RasterState
-import arc.graphics.RenderCapabilities
 import arc.graphics.RenderTarget
 import arc.graphics.StencilState
-import arc.graphics.TextureCapabilities
 import arc.graphics.TextureSampler
 import arc.graphics.TextureSampling
 import arc.graphics.requireRaster
 import arc.graphics.vertex.VertexBuffer
 import arc.texture.EmptyTexture
 import arc.texture.Texture
-import org.lwjgl.opengles.GLES.getCapabilities
-import org.lwjgl.opengles.GLES20.GL_BACK
-import org.lwjgl.opengles.GLES20.GL_BLEND
-import org.lwjgl.opengles.GLES20.GL_COLOR_BUFFER_BIT
-import org.lwjgl.opengles.GLES20.GL_CULL_FACE
-import org.lwjgl.opengles.GLES20.GL_DEPTH_BUFFER_BIT
-import org.lwjgl.opengles.GLES20.GL_DEPTH_TEST
-import org.lwjgl.opengles.GLES20.GL_FRONT
-import org.lwjgl.opengles.GLES20.GL_FRONT_AND_BACK
-import org.lwjgl.opengles.GLES20.GL_MAX_TEXTURE_SIZE
-import org.lwjgl.opengles.GLES20.GL_SAMPLE_ALPHA_TO_COVERAGE
-import org.lwjgl.opengles.GLES20.GL_SAMPLE_COVERAGE
-import org.lwjgl.opengles.GLES20.GL_SCISSOR_TEST
-import org.lwjgl.opengles.GLES20.GL_STENCIL_BUFFER_BIT
-import org.lwjgl.opengles.GLES20.GL_STENCIL_TEST
-import org.lwjgl.opengles.GLES20.GL_TEXTURE0
-import org.lwjgl.opengles.GLES20.GL_TEXTURE_2D
-import org.lwjgl.opengles.GLES20.glActiveTexture
-import org.lwjgl.opengles.GLES20.glBindTexture
-import org.lwjgl.opengles.GLES20.glBlendFuncSeparate
-import org.lwjgl.opengles.GLES20.glClear
-import org.lwjgl.opengles.GLES20.glClearColor
-import org.lwjgl.opengles.GLES20.glClearDepthf
-import org.lwjgl.opengles.GLES20.glClearStencil
-import org.lwjgl.opengles.GLES20.glColorMask
-import org.lwjgl.opengles.GLES20.glCullFace
-import org.lwjgl.opengles.GLES20.glDepthFunc
-import org.lwjgl.opengles.GLES20.glDepthMask
-import org.lwjgl.opengles.GLES20.glDisable
-import org.lwjgl.opengles.GLES20.glEnable
-import org.lwjgl.opengles.GLES20.glGetInteger
-import org.lwjgl.opengles.GLES20.glScissor
-import org.lwjgl.opengles.GLES20.glStencilFunc
-import org.lwjgl.opengles.GLES20.glStencilMask
-import org.lwjgl.opengles.GLES20.glStencilOp
-import org.lwjgl.opengles.GLES20.glViewport
-import org.lwjgl.opengles.GLES30.GL_FRAMEBUFFER
-import org.lwjgl.opengles.GLES30.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS
-import org.lwjgl.opengles.GLES30.GL_RASTERIZER_DISCARD
-import org.lwjgl.opengles.GLES30.glBindFramebuffer
-import org.lwjgl.opengles.GLES30.glBindSampler
-import org.lwjgl.opengles.GLES30.glBlendEquationSeparate
-import org.lwjgl.opengles.GLES31.GL_SAMPLE_MASK
+import org.lwjgl.opengles.GLES20
+import org.lwjgl.opengles.GLES30
+import org.lwjgl.opengles.GLES31
 
 internal object GlesRenderContext : AbstractImmediateRenderContext() {
 
@@ -81,80 +39,57 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
 
     override fun createDevice() = GlesGraphicsDevice()
 
-    override fun queryCapabilities() = RenderCapabilities(
-        textures = TextureCapabilities(
-            rgba8 = true,
-            targets = true,
-            depthSampling = true,
-            hdr = getCapabilities().GL_EXT_color_buffer_half_float || getCapabilities().GL_EXT_color_buffer_float,
-            maxColors = minOf(
-                glGetInteger(org.lwjgl.opengles.GLES30.GL_MAX_COLOR_ATTACHMENTS),
-                glGetInteger(org.lwjgl.opengles.GLES30.GL_MAX_DRAW_BUFFERS)
-            ),
-            maxSamples = if (glGetInteger(org.lwjgl.opengles.GLES30.GL_MAX_SAMPLES) >= 4) 4 else 1
-        ),
-        geometry = GlesGraphicsDevice.limits(),
-        scopedPass = true,
-        scissor = true,
-        typedState = true,
-        renderTargets = true,
-        stencilMasks = true,
-        maxTextureDimension = glGetInteger(GL_MAX_TEXTURE_SIZE),
-        maxUniformBlockSize = glGetInteger(org.lwjgl.opengles.GLES30.GL_MAX_UNIFORM_BLOCK_SIZE),
-        maxTextureUnits = glGetInteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS),
-        sampleCoverage = true,
-        sampleMask = getCapabilities().GLES31,
-    )
+    override fun queryCapabilities() = glesCapabilities()
 
     override fun captureState(textureUnits: Set<Int>?): AutoCloseable = GlesRenderStateSnapshot(textureUnits)
 
     override fun setScissor(rectangle: PixelRect?) {
-        glesToggle(GL_SCISSOR_TEST, rectangle != null)
-        rectangle?.let { glScissor(it.x, it.y, it.width, it.height) }
+        glesToggle(GLES20.GL_SCISSOR_TEST, rectangle != null)
+        rectangle?.let { GLES20.glScissor(it.x, it.y, it.width, it.height) }
     }
 
     override fun setRaster(state: RasterState) {
         val supported = capabilities
         supported.requireRaster(state)
 
-        glesToggle(GL_RASTERIZER_DISCARD, state.discard)
-        glesToggle(GL_SAMPLE_ALPHA_TO_COVERAGE, state.alphaToCoverage)
-        glesToggle(GL_SAMPLE_COVERAGE, state.sampleCoverage)
-        if (supported.sampleMask) glesToggle(GL_SAMPLE_MASK, state.sampleMask)
+        glesToggle(GLES30.GL_RASTERIZER_DISCARD, state.discard)
+        glesToggle(GLES20.GL_SAMPLE_ALPHA_TO_COVERAGE, state.alphaToCoverage)
+        glesToggle(GLES20.GL_SAMPLE_COVERAGE, state.sampleCoverage)
+        if (supported.sampleMask) glesToggle(GLES31.GL_SAMPLE_MASK, state.sampleMask)
     }
 
     override fun setBlend(state: BlendState) {
-        glesToggle(GL_BLEND, state.enabled)
-        glBlendFuncSeparate(
+        glesToggle(GLES20.GL_BLEND, state.enabled)
+        GLES20.glBlendFuncSeparate(
             state.sourceColor.glesValue(), state.destinationColor.glesValue(),
             state.sourceAlpha.glesValue(), state.destinationAlpha.glesValue()
         )
-        glBlendEquationSeparate(state.colorEquation.glesValue(), state.alphaEquation.glesValue())
+        GLES30.glBlendEquationSeparate(state.colorEquation.glesValue(), state.alphaEquation.glesValue())
     }
 
     override fun setDepth(state: DepthState) {
-        glesToggle(GL_DEPTH_TEST, state.testEnabled)
-        glDepthMask(state.writeEnabled)
-        glDepthFunc(state.comparison.glesValue())
+        glesToggle(GLES20.GL_DEPTH_TEST, state.testEnabled)
+        GLES20.glDepthMask(state.writeEnabled)
+        GLES20.glDepthFunc(state.comparison.glesValue())
     }
 
     override fun setCull(mode: CullMode) {
-        glesToggle(GL_CULL_FACE, mode != CullMode.NONE)
-        if (mode != CullMode.NONE) glCullFace(
+        glesToggle(GLES20.GL_CULL_FACE, mode != CullMode.NONE)
+        if (mode != CullMode.NONE) GLES20.glCullFace(
             when (mode) {
-                CullMode.FRONT -> GL_FRONT
-                CullMode.BACK -> GL_BACK
-                CullMode.FRONT_AND_BACK -> GL_FRONT_AND_BACK
+                CullMode.FRONT -> GLES20.GL_FRONT
+                CullMode.BACK -> GLES20.GL_BACK
+                CullMode.FRONT_AND_BACK -> GLES20.GL_FRONT_AND_BACK
                 CullMode.NONE -> error("Disabled culling has no face")
             }
         )
     }
 
     override fun setStencil(state: StencilState) {
-        glesToggle(GL_STENCIL_TEST, state.enabled)
-        glStencilFunc(state.comparison.glesValue(), state.reference, state.compareMask)
-        glStencilMask(state.writeMask)
-        glStencilOp(state.stencilFail.glesValue(), state.depthFail.glesValue(), state.pass.glesValue())
+        glesToggle(GLES20.GL_STENCIL_TEST, state.enabled)
+        GLES20.glStencilFunc(state.comparison.glesValue(), state.reference, state.compareMask)
+        GLES20.glStencilMask(state.writeMask)
+        GLES20.glStencilOp(state.stencilFail.glesValue(), state.depthFail.glesValue(), state.pass.glesValue())
     }
 
     override fun createRenderTarget(width: Int, height: Int, depthStencil: Boolean): RenderTarget =
@@ -169,12 +104,12 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
     override fun bindSampler(sampler: TextureSampler?, unit: Int) {
         require(sampler == null || sampler is GlesTextureSampler) { "Sampler belongs to a different backend" }
         require(unit in 0 until capabilities.maxTextureUnits) { "Invalid texture unit $unit" }
-        glBindSampler(unit, sampler?.checkedId() ?: 0)
+        GLES30.glBindSampler(unit, sampler?.checkedId() ?: 0)
     }
 
     override fun bindTarget(target: RenderTarget?) {
         require(target == null || target is GlesRenderTarget) { "Render target belongs to a different backend" }
-        if (target == null) glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        if (target == null) GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         else target.bind()
     }
 
@@ -183,9 +118,9 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
         require(texture == null || texture is GlesTextureBinding) { "Texture belongs to a different backend" }
         val id = texture?.checkedId() ?: 0
 
-        glActiveTexture(GL_TEXTURE0 + unit)
-        glBindTexture(GL_TEXTURE_2D, id)
-        if (unit == 0) this.texture = texture ?: EmptyTexture else glActiveTexture(GL_TEXTURE0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+        if (unit == 0) this.texture = texture ?: EmptyTexture else GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     }
 
     override fun beginFrame() {
@@ -201,39 +136,39 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
     }
 
     override fun enableDepthTest() {
-        glEnable(GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
     override fun disableDepthTest() {
-        glDisable(GL_DEPTH_TEST)
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
     }
 
     override fun enableCull() {
-        glEnable(GL_CULL_FACE)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
     }
 
     override fun disableCull() {
-        glDisable(GL_CULL_FACE)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
     }
 
     override fun enableBlend() {
-        glEnable(GL_BLEND)
+        GLES20.glEnable(GLES20.GL_BLEND)
     }
 
     override fun disableBlend() {
-        glDisable(GL_BLEND)
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     override fun colorMask(red: Boolean, green: Boolean, blue: Boolean, alpha: Boolean) {
-        glColorMask(red, green, blue, alpha)
+        GLES20.glColorMask(red, green, blue, alpha)
     }
 
     override fun depthMask(value: Boolean) {
-        glDepthMask(value)
+        GLES20.glDepthMask(value)
     }
 
     override fun setViewport(x: Int, y: Int, width: Int, height: Int) {
-        glViewport(x, y, width, height)
+        GLES20.glViewport(x, y, width, height)
     }
 
     override fun resetViewport() {
@@ -241,16 +176,16 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
     }
 
     override fun clearColor(red: Float, green: Float, blue: Float, alpha: Float) {
-        glClearColor(red, green, blue, alpha)
+        GLES20.glClearColor(red, green, blue, alpha)
     }
 
     override fun clear(color: Boolean, depth: Boolean, stencil: Boolean) {
-        if (depth) glClearDepthf(1f)
-        if (stencil) glClearStencil(0)
+        if (depth) GLES20.glClearDepthf(1f)
+        if (stencil) GLES20.glClearStencil(0)
 
-        var mask = if (color) GL_COLOR_BUFFER_BIT else 0
-        if (depth) mask = mask or GL_DEPTH_BUFFER_BIT
-        if (stencil) mask = mask or GL_STENCIL_BUFFER_BIT
-        glClear(mask)
+        var mask = if (color) GLES20.GL_COLOR_BUFFER_BIT else 0
+        if (depth) mask = mask or GLES20.GL_DEPTH_BUFFER_BIT
+        if (stencil) mask = mask or GLES20.GL_STENCIL_BUFFER_BIT
+        GLES20.glClear(mask)
     }
 }

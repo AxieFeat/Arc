@@ -2,12 +2,6 @@ package arc
 
 import arc.graphics.RenderFrame
 import arc.window.SurfaceHost
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 
 /**
  * Runs one scene on the surface owner's thread. A session owns its subscription, while the
@@ -18,24 +12,21 @@ class ArcSession private constructor(
     private val scheduler: FrameScheduler?
 ) : AutoCloseable {
 
-    private enum class State { NEW, RUNNING, PAUSED, CLOSED }
+    private enum class State {
 
-    private class Frame : RenderFrame {
-        override var timeNanos = 0L
-        override var deltaSeconds = 0.0
-        override var width = 0
-        override var height = 0
-        override var surfaceGeneration = 0L
-        override var deviceGeneration = 0L
+        NEW,
+        RUNNING,
+        PAUSED,
+        CLOSED
     }
 
-    private val frame = Frame()
+    private val frame = SessionFrame()
     private var state = State.NEW
     private var subscription: AutoCloseable? = null
     private var render: ((RenderFrame) -> Unit)? = null
     private var deviceChanged: ((Long, Long) -> Unit)? = null
     private var deviceGeneration = host.deviceGeneration
-    private val loads = mutableSetOf<Job>()
+    private val loads = SessionLoads(host)
     private var drawing = false
     private var hasPreviousFrame = false
 
@@ -50,6 +41,8 @@ class ArcSession private constructor(
 
     /**
      * Sets the drawing callback before [start]. The session opens and closes each frame.
+     *
+     * @param callback Drawing operation invoked for each active frame.
      */
     fun onFrame(callback: (RenderFrame) -> Unit) {
         check(state == State.NEW) { "Set the frame callback before starting the session" }
@@ -59,6 +52,8 @@ class ArcSession private constructor(
     /**
      * Requests a reload of owner-managed resources before drawing on a replacement device.
      * The callback receives the previous and current device generations.
+     *
+     * @param callback Handler receiving the previous and current device generations.
      */
     fun onDeviceChanged(callback: (previous: Long, current: Long) -> Unit) {
         check(state == State.NEW) { "Set a device callback before starting the session" }
@@ -69,25 +64,14 @@ class ArcSession private constructor(
      * Run on the surface owner's dispatcher. [load] may suspend or switch dispatchers.
      * [upload] runs on the original dispatcher only while the same device is still current.
      * A surface-only change does not invalidate device resources.
+     *
+     * @param T Type of the loaded data.
+     * @param load Suspending operation that loads resource data.
+     * @param upload Operation that publishes the loaded data on the render thread.
      */
     suspend fun <T> loadResource(load: suspend () -> T, upload: (T) -> Unit) {
         check(state != State.CLOSED) { "Session is closed" }
-        val generation = host.deviceGeneration
-        val data = coroutineScope {
-            val job = coroutineContext.job
-            loads.add(job)
-            try {
-                load()
-            } finally {
-                loads.remove(job)
-            }
-        }
-
-        currentCoroutineContext().ensureActive()
-        if (state == State.CLOSED || generation != host.deviceGeneration) {
-            throw CancellationException("The destination device is no longer available")
-        }
-        upload(data)
+        loads.submit(load, upload)
     }
 
     /**
@@ -113,6 +97,8 @@ class ArcSession private constructor(
 
     /**
      * Advances a manual session using the same clock contract as [FrameScheduler.Callback].
+     *
+     * @param timeNanos Frame timestamp in nanoseconds.
      */
     fun frame(timeNanos: Long) {
         check(scheduler == null) { "The host already schedules frames" }
@@ -166,14 +152,7 @@ class ArcSession private constructor(
                     if (!drawable) return
                 }
 
-                frame.width = host.width
-                frame.height = host.height
-                frame.surfaceGeneration = host.surfaceGeneration
-                frame.deviceGeneration = current
-                val elapsed = if (hasPreviousFrame) timeNanos - frame.timeNanos else 0L
-                require(elapsed >= 0L) { "Frame timestamps must be monotonic" }
-                frame.deltaSeconds = elapsed / NANOS_PER_SECOND
-                frame.timeNanos = timeNanos
+                frame.update(host, current, timeNanos, hasPreviousFrame)
                 hasPreviousFrame = true
                 checkNotNull(render).invoke(frame)
             } finally {
@@ -193,8 +172,7 @@ class ArcSession private constructor(
         state = State.CLOSED
         render = null
         deviceChanged = null
-        // Cancelling a suspended load can remove it from the set immediately.
-        if (loads.isNotEmpty()) loads.toList().forEach { it.cancel() }
+        loads.close()
         val handle = subscription
         subscription = null
         handle?.close()
@@ -202,10 +180,13 @@ class ArcSession private constructor(
 
     companion object {
 
-        private const val NANOS_PER_SECOND = 1_000_000_000.0
-
         /**
          * Awaits host initialization. Omit [scheduler] to drive the session manually.
+         *
+         * @param host Owner of the native drawing surface.
+         * @param scheduler Optional source of frame callbacks.
+         *
+         * @return Session prepared for the supplied host.
          */
         suspend fun create(host: SurfaceHost, scheduler: FrameScheduler? = null): ArcSession {
             host.prepare()

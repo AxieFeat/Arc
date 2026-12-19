@@ -9,34 +9,50 @@ import org.lwjgl.stb.STBVorbis
 import org.lwjgl.stb.STBVorbisInfo
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.system.MemoryUtil
-import java.nio.ByteBuffer
-import java.nio.IntBuffer
-import java.nio.ShortBuffer
 
 internal object OggSoundLoader : AbstractSoundLoader(SoundFormat.OGG) {
 
     override fun load(bytes: ByteArray): Sound {
-        val soundBytes: ByteBuffer = MemoryUtil.memAlloc(bytes.size).put(bytes)
-        soundBytes.flip()
+        require(bytes.isNotEmpty())
+        val encoded = MemoryUtil.memAlloc(bytes.size)
+        try {
+            encoded.put(bytes).flip()
+            MemoryStack.stackPush().use { stack ->
+                val error = stack.mallocInt(1)
+                val decoder = STBVorbis.stb_vorbis_open_memory(encoded, error, null)
+                require(decoder != MemoryUtil.NULL) { "Invalid Vorbis stream: ${error[0]}" }
 
-        MemoryStack.stackPush().use { stack ->
-            val error: IntBuffer = stack.mallocInt(1)
-            val info = STBVorbisInfo.malloc(stack)
+                try {
+                    return decode(decoder, STBVorbisInfo.malloc(stack))
+                } finally {
+                    STBVorbis.stb_vorbis_close(decoder)
+                }
+            }
+        } finally {
+            MemoryUtil.memFree(encoded)
+        }
+    }
 
-            val decoder = STBVorbis.stb_vorbis_open_memory(soundBytes, error, null)
+    private fun decode(decoder: Long, info: STBVorbisInfo): Sound {
+        STBVorbis.stb_vorbis_get_info(decoder, info)
 
-            STBVorbis.stb_vorbis_get_info(decoder, info)
+        val channels = info.channels()
+        val rate = info.sample_rate()
+        require(channels in 1..2 && rate > 0)
 
-            val channels = info.channels()
-            val sampleRate = info.sample_rate()
-            val samples = STBVorbis.stb_vorbis_stream_length_in_samples(decoder)
+        val samples = STBVorbis.stb_vorbis_stream_length_in_samples(decoder)
+        require(samples in 1..Int.MAX_VALUE / Short.SIZE_BYTES / channels)
 
-            val pcm: ShortBuffer = MemoryUtil.memAllocShort(samples * channels)
-            STBVorbis.stb_vorbis_get_samples_short_interleaved(decoder, channels, pcm)
-            STBVorbis.stb_vorbis_close(decoder)
+        val pcm = MemoryUtil.memAllocShort(samples * channels)
+        try {
+            val decoded = STBVorbis.stb_vorbis_get_samples_short_interleaved(decoder, channels, pcm)
+            require(decoded in 1..samples) { "Empty Vorbis stream" }
+            pcm.limit(decoded * channels)
+            val layout = if (channels == 1) AL_FORMAT_MONO16 else AL_FORMAT_STEREO16
 
-            val format = if (channels == 1) AL_FORMAT_MONO16 else AL_FORMAT_STEREO16
-            return AlSound(pcm, format, sampleRate)
+            return AlSound(pcm, layout, rate)
+        } finally {
+            MemoryUtil.memFree(pcm)
         }
     }
 }

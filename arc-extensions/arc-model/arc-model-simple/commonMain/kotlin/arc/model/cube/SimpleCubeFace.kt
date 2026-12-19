@@ -43,7 +43,5 @@ internal data class SimpleCubeFace(
         override fun build(): CubeFace {
             return SimpleCubeFace(uvMin, uvMax, rotation, isCullable)
         }
-
     }
-
 }

@@ -2,7 +2,6 @@
 package arc.input
 
 import kotlin.jvm.JvmSynthetic
-
 import arc.input.mouse.MouseBinding
 import arc.input.mouse.MouseInput
 
@@ -20,7 +19,9 @@ fun InputDevice.bind(binding: BindingLike) = bindingProcessor.bind(binding)
  * @param binding Binding for unbind.
  */
 @JvmSynthetic
-fun InputDevice.unbind(binding: BindingLike) = bindingProcessor.unbind(binding)
+fun InputDevice.unbind(binding: BindingLike) {
+    bindingProcessor.unbind(binding)
+}
 
 /**
  * Just unbind some binding to input device.
@@ -28,7 +29,9 @@ fun InputDevice.unbind(binding: BindingLike) = bindingProcessor.unbind(binding)
  * @param id ID of binding for unbind.
  */
 @JvmSynthetic
-fun InputDevice.unbind(id: String) = bindingProcessor.unbind(id)
+fun InputDevice.unbind(id: String) {
+    bindingProcessor.unbind(id)
+}
 
 /**
  * Execute some action on pressing keycode.
@@ -72,6 +75,7 @@ inline fun MouseInput.onScroll(crossinline action: (Double, Double) -> Unit) {
 inline fun BindingProcessor.onPress(keyCode: KeyCode, crossinline action: (KeyCode) -> Unit) {
     this.bind(
         object : Binding {
+
             override val id: String = "inline.onPress.${keyCode.name}.${this.hashCode()}"
             override val key: KeyCode = keyCode
 
@@ -92,6 +96,7 @@ inline fun BindingProcessor.onPress(keyCode: KeyCode, crossinline action: (KeyCo
 inline fun BindingProcessor.onRelease(keyCode: KeyCode, crossinline action: (KeyCode) -> Unit) {
     this.bind(
         object : Binding {
+
             override val id: String = "inline.onRelease.${keyCode.name}.${this.hashCode()}"
             override val key: KeyCode = keyCode
 
@@ -111,6 +116,7 @@ inline fun BindingProcessor.onRelease(keyCode: KeyCode, crossinline action: (Key
 inline fun BindingProcessor.onScroll(crossinline action: (Double, Double) -> Unit) {
     this.bind(
         object : MouseBinding {
+
             override val id: String = "inline.onScroll.${this.hashCode()}"
             override val key: KeyCode = KeyCode.MOUSE_SCROLL
 

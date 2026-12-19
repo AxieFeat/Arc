@@ -24,7 +24,13 @@ data class Attachment(
         require(format != PixelFormat.DEPTH_STENCIL)
     }
 
-    /** Choose the best supported configuration without silently dropping required depth testing. */
+    /**
+     * Choose the best supported configuration without silently dropping required depth testing.
+     *
+     * @param profile Texture capabilities reported by the selected backend.
+     *
+     * @return Attachment description adjusted to the available texture features.
+     */
     fun supportedBy(profile: TextureCapabilities): Attachment {
         require(profile.targets)
         val hdr = format == PixelFormat.RGBA16F && profile.hdr
@@ -36,33 +42,4 @@ data class Attachment(
     }
 }
 
-/**
- * Address one independently renderable view of an image.
- * @property mip Zero-based mip level.
- * @property layer Zero-based array layer.
- * @property face Cube face in +X, -X, +Y, -Y, +Z, -Z order.
- */
-data class Subresource(val mip: Int = 0, val layer: Int = 0, val face: Int = 0)
-
-/**
- * Storage for a collection of renderable views.
- * @property base Largest view.
- * @property levels Number of mip levels.
- * @property layers Number of layers.
- * @property cube Allocate six square faces per layer.
- */
-data class TextureDescription(val base: Attachment, val levels: Int = 1, val layers: Int = 1, val cube: Boolean = false) {
-
-    init {
-        require(levels in 1..(Int.SIZE_BITS - maxOf(base.width, base.height).countLeadingZeroBits()))
-        require(layers > 0 && (!cube || base.width == base.height))
-    }
-
-    /** Validate and compute the actual dimensions of a view. */
-    fun view(key: Subresource): Attachment {
-        require(key.layer in 0 until layers && key.face in 0 until (if (cube) CUBE_FACES else 1) && key.mip in 0 until levels)
-        return base.copy(width = maxOf(1, base.width shr key.mip), height = maxOf(1, base.height shr key.mip))
-    }
-}
-
-private const val CUBE_FACES = 6
+internal const val CUBE_FACES = 6

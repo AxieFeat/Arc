@@ -6,6 +6,10 @@ internal class FrameDiff(val image: RgbaImage, val mismatches: Int)
 
 /**
  * Allow one pixel of coverage variation along the triangle only. Colors must still match exactly.
+ *
+ * @param actual Frame read back from the device.
+ *
+ * @return Coverage and color differences relative to this reference.
  */
 internal fun RgbaImage.compareFrame(actual: RgbaImage): FrameDiff {
     require(width == actual.width && height == actual.height) { "Frame sizes differ" }

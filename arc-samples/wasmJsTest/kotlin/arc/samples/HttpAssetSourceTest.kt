@@ -35,13 +35,6 @@ class HttpAssetSourceTest {
     }
 }
 
-private external interface MockRequests : JsAny {
-
-    val aborted: Boolean
-
-    fun restore()
-}
-
 private fun mockFetch(): MockRequests = js("""{
     const previous = globalThis.fetch;
     const requests = { aborted: false, restore: () => { globalThis.fetch = previous; } };

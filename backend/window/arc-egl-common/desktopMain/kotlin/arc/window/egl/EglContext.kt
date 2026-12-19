@@ -139,5 +139,4 @@ class EglContext : AutoCloseable {
     fun swapBuffers() {
         check(eglSwapBuffers(display, surface)) { "eglSwapBuffers failed: ${eglGetError()}" }
     }
-
 }

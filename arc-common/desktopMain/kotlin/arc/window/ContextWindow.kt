@@ -12,6 +12,8 @@ interface ContextWindow : Window {
 
     /**
      * Deliver input before drawing. A resize during delivery can change the drawable state.
+     *
+     * @return True if the surface is drawable after event processing.
      */
     fun prepareFrame(): Boolean {
         if (metrics.drawable) pollEvents() else waitEvents()
@@ -20,29 +22,3 @@ interface ContextWindow : Window {
 
     fun swapBuffers()
 }
-
-/**
- * An already initialized context owned by an external host. Polling and presentation can
- * be delegated to Arc independently. The host always retains ownership of the window.
- */
-class ExternalContextWindow(
-    window: Window,
-    private val poll: () -> Unit = {},
-    private val present: () -> Unit = {}
-) : ContextWindow, Window by window {
-
-    override val externalContext = true
-
-    override fun create() = Unit
-    override fun pollEvents() = poll()
-    override fun waitEvents(timeout: Double) = poll()
-    override fun swapBuffers() = present()
-    override fun close() = Unit
-}
-
-/**
- * Desktop OpenGL version requested before the window is created.
- */
-data class OpenGLSurfaceRequest(val major: Int, val minor: Int) : SurfaceRequest
-
-data object OpenGLESSurfaceRequest : SurfaceRequest

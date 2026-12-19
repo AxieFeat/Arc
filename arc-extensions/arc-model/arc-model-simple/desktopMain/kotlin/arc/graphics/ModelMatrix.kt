@@ -6,6 +6,8 @@ internal class ModelMatrix(var value: Matrix4 = Matrix4())
 
 /**
  * Returns the inverse-transpose of the upper 3x3 part with identity translation.
+ *
+ * @return Matrix for transforming surface normals.
  */
 internal fun Matrix4.normalMatrix(): Matrix4 = Matrix4.fromRows(
     v00, v01, v02, 0f,

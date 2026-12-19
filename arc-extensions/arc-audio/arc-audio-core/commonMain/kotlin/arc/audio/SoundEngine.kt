@@ -1,7 +1,6 @@
 package arc.audio
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.InternalApi
 
@@ -46,16 +45,22 @@ interface SoundEngine {
 
     /**
      * Play some sound.
+     *
+     * @param sound Sound instance controlled by the engine.
      */
     fun play(sound: Sound)
 
     /**
      * Stop some sound.
+     *
+     * @param sound Sound instance controlled by the engine.
      */
     fun stop(sound: Sound)
 
     /**
      * Pause some sound.
+     *
+     * @param sound Sound instance controlled by the engine.
      */
     fun pause(sound: Sound)
 

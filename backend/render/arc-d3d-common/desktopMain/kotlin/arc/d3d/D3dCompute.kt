@@ -6,8 +6,10 @@ import arc.graphics.ComputeResource
 import arc.graphics.StorageAccess
 import arc.graphics.StorageBuffer
 
-/** Each storage range maps to a raw UAV at the same register index. */
-@Suppress("MagicNumber")
+/**
+ * Each storage range maps to a raw UAV at the same register index.
+ */
+@Suppress("MagicNumber") // Numeric slots match the Direct3D bridge and shader layout.
 internal class D3dCompute(
     private val context: D3dContext,
     source: String,

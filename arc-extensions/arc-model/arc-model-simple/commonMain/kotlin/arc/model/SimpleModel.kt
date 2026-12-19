@@ -14,60 +14,57 @@ internal data class SimpleModel(
 ) : Model {
 
     override fun hasNearFace(cube: Cube, face: Face): Boolean {
-        val epsilon = 0.001f
+        if (cube.rotation.lengthSquared != 0f) return false
+
         val from = cube.from
         val to = cube.to
 
-        fun rangesOverlap(aMin: Float, aMax: Float, bMin: Float, bMax: Float): Boolean {
-            return aMin < bMax - epsilon && aMax > bMin + epsilon
-        }
-
         for (other in cubes) {
-            if (other == cube) continue
+            if (other === cube || other.rotation.lengthSquared != 0f) continue
 
             val oFrom = other.from
             val oTo = other.to
 
             when (face) {
                 Face.NORTH -> {
-                    if (abs(from.z - oTo.z) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
+                    if (abs(from.z - oTo.z) <= EPSILON &&
+                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
+                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
                     ) return true
                 }
 
                 Face.SOUTH -> {
-                    if (abs(to.z - oFrom.z) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
+                    if (abs(to.z - oFrom.z) <= EPSILON &&
+                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
+                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
                     ) return true
                 }
 
                 Face.WEST -> {
-                    if (abs(from.x - oTo.x) <= epsilon &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
+                    if (abs(from.x - oTo.x) <= EPSILON &&
+                        coveredBy(from.z, to.z, oFrom.z, oTo.z) &&
+                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
                     ) return true
                 }
 
                 Face.EAST -> {
-                    if (abs(to.x - oFrom.x) <= epsilon &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
+                    if (abs(to.x - oFrom.x) <= EPSILON &&
+                        coveredBy(from.z, to.z, oFrom.z, oTo.z) &&
+                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
                     ) return true
                 }
 
                 Face.DOWN -> {
-                    if (abs(from.y - oTo.y) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z)
+                    if (abs(from.y - oTo.y) <= EPSILON &&
+                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
+                        coveredBy(from.z, to.z, oFrom.z, oTo.z)
                     ) return true
                 }
 
                 Face.UP -> {
-                    if (abs(to.y - oFrom.y) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z)
+                    if (abs(to.y - oFrom.y) <= EPSILON &&
+                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
+                        coveredBy(from.z, to.z, oFrom.z, oTo.z)
                     ) return true
                 }
             }
@@ -76,8 +73,11 @@ internal data class SimpleModel(
         return false
     }
 
-    override fun greedy() {
+    private fun coveredBy(aMin: Float, aMax: Float, bMin: Float, bMax: Float): Boolean {
+        return aMin >= bMin - EPSILON && aMax <= bMax + EPSILON
+    }
 
+    override fun greedy() {
     }
 
     override fun reset() {
@@ -99,8 +99,7 @@ internal data class SimpleModel(
         private val groups = mutableListOf<ElementGroup>()
         private val animations = mutableListOf<Animation>()
 
-        private var isTextureSet = false
-        private lateinit var texture: ModelTexture
+        private var texture: ModelTexture? = null
 
         override fun addCube(vararg cube: Cube): Model.Builder {
             this.cubes.addAll(cube)
@@ -122,17 +121,19 @@ internal data class SimpleModel(
 
         override fun setTexture(texture: ModelTexture): Model.Builder {
             this.texture = texture
-            this.isTextureSet = true
 
             return this
         }
 
         override fun build(): Model {
-            if (!isTextureSet) throw IllegalStateException("Can not build model, texture not set")
+            val image = checkNotNull(texture) { "Can not build model, texture not set" }
 
-            return SimpleModel(cubes, groups, animations, texture)
+            return SimpleModel(cubes.toList(), groups.toList(), animations.toList(), image)
         }
-
     }
 
+    private companion object {
+
+        const val EPSILON = 0.001f
+    }
 }

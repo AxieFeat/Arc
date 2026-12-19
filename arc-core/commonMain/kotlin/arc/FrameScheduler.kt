@@ -8,6 +8,10 @@ fun interface FrameScheduler {
     /**
      * Registers one repeating callback. Closing the returned subscription stops delivery.
      * Callbacks must be serialized and may start before this function returns.
+     *
+     * @param callback Frame handler receiving each timestamp.
+     *
+     * @return Handle that cancels subsequent callbacks when closed.
      */
     fun schedule(callback: Callback): AutoCloseable
 

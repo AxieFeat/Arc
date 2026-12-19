@@ -2,14 +2,16 @@ package arc.vk
 
 import android.view.Surface
 
-/** An Android surface is borrowed for the lifetime of a swapchain. */
+/**
+ * An Android surface is borrowed for the lifetime of a swapchain.
+ */
 internal object AndroidVulkan {
 
     init {
         System.loadLibrary("arc-vulkan")
     }
 
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList") // The argument list follows the native call signature.
     external fun open(
         surface: Surface,
         vertex: ByteArray,

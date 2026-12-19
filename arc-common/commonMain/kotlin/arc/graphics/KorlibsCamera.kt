@@ -13,6 +13,7 @@ internal class KorlibsCamera(
     override var windowWidth: Float,
     override var windowHeight: Float,
 ) : Camera {
+
     override var ray: Ray = Ray.of(Vector3F(0f, 0f, 0f), Vector3F(0f, 0f, 0f))
     override var view: Matrix4 = Matrix4()
     override var projection: Matrix4 = Matrix4()
@@ -80,10 +81,12 @@ internal class KorlibsCamera(
     }
 
     object Factory : Camera.Factory {
+
         override fun create(fov: Float, width: Float, height: Float): Camera = KorlibsCamera(fov, width, height)
     }
 
     companion object {
+
         const val MIN_CAMERA_PITCH = -89f
         const val MAX_CAMERA_PITCH = 89f
     }

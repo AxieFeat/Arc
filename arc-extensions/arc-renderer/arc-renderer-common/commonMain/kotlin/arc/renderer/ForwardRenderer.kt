@@ -14,6 +14,8 @@ import arc.util.Color
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector4F
 
+private const val CHANNEL_MAX = 255f
+
 class ForwardRenderer(
     private val context: RenderContext,
     private val embedded: Boolean = false,
@@ -63,7 +65,9 @@ class ForwardRenderer(
                 var first = 0
                 while (first < commands.size) {
                     var end = first + 1
-                    while (end < commands.size && commands[first].compatible(commands[end])) end++
+                    while (end < commands.size && commands[first].compatible(commands[end])) {
+                        end++
+                    }
                     submit(commands, first, end)
                     first = end
                 }
@@ -101,7 +105,9 @@ class ForwardRenderer(
         if (batch) {
             val stream = stream(end - first)
             stream.update {
-                for (i in first until end) add(commands[i].transform, commands[i].tint)
+                for (i in first until end) {
+                    add(commands[i].transform, commands[i].tint)
+                }
             }
             context.drawer.draw(command.mesh, instances = stream)
             statistics.draws++
@@ -160,8 +166,7 @@ class ForwardRenderer(
         }
     }
 
-    @Suppress("MagicNumber")
-    private fun Color.vector() = Vector4F(red / 255f, green / 255f, blue / 255f, alpha.toFloat())
+    private fun Color.vector() = Vector4F(red / CHANNEL_MAX, green / CHANNEL_MAX, blue / CHANNEL_MAX, alpha.toFloat())
 
     override fun close() {
         cancel()

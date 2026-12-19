@@ -6,7 +6,7 @@ import kotlin.math.abs
 /**
  * S01 uses the same clip coordinates and top-to-bottom RGBA8 texture on every platform.
  */
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
 internal class ControlFrame(val seed: Int) {
 
     data class Vertex(val x: Float, val y: Float, val u: Float, val v: Float)
@@ -36,6 +36,11 @@ internal class ControlFrame(val seed: Int) {
 
     /**
      * Independent CPU reference sampled at pixel centers. Never use a captured frame as the reference.
+     *
+     * @param width Width in pixels.
+     * @param height Height in pixels.
+     *
+     * @return Expected frame for the supplied dimensions.
      */
     fun reference(width: Int, height: Int): RgbaImage {
         val pixels = ByteArray(RgbaImage.byteCount(width, height))
@@ -62,36 +67,40 @@ internal class ControlFrame(val seed: Int) {
 
     /**
      * Read opaque ARGB pixels from a top-left origin. Keep the probes away from triangle and texel edges.
+     *
+     * @param width Width in pixels.
+     * @param height Height in pixels.
+     * @param pixel Pixel reader used to check the rendered output.
      */
     fun verify(width: Int, height: Int, pixel: (Int, Int) -> Int) {
         require(width >= 32 && height >= 32) { "S01 requires at least 32 x 32 pixels" }
 
-        fun expect(x: Int, y: Int, rgb: Int) {
-            val expected = rgb or 0xFF000000.toInt()
-            val actual = pixel(x, y)
-            check(actual == expected) {
-                "S01 seed=$seed at ($x, $y) expected ARGB #${expected.toHexString()}, got #${actual.toHexString()}"
-            }
-        }
-
         for (row in 0 until HEIGHT) {
             val y = height * (2 * row + 1) / (2 * HEIGHT)
-            expect(width / 4, y, colors[row * WIDTH])
-            expect(width * 3 / 4, y, colors[row * WIDTH + 1])
+            expect(pixel, width / 4, y, colors[row * WIDTH])
+            expect(pixel, width * 3 / 4, y, colors[row * WIDTH + 1])
         }
 
-        expect(0, 0, colors[0])
-        expect(width - 1, 0, colors[1])
-        expect(0, height - 1, colors[4])
-        expect(width - 1, height - 1, colors[5])
+        expect(pixel, 0, 0, colors[0])
+        expect(pixel, width - 1, 0, colors[1])
+        expect(pixel, 0, height - 1, colors[4])
+        expect(pixel, width - 1, height - 1, colors[5])
 
         // The narrow tip points up. These checks also reject an inverted or missing triangle.
-        expect(width / 2, height / 4, TRIANGLE_COLOR)
-        expect(width / 2, height / 2, TRIANGLE_COLOR)
-        expect(width * 3 / 8, height * 5 / 8, TRIANGLE_COLOR)
-        expect(width * 5 / 8, height * 5 / 8, TRIANGLE_COLOR)
-        expect(width * 3 / 8, height / 4, colors[0])
-        expect(width * 5 / 8, height / 4, colors[1])
+        expect(pixel, width / 2, height / 4, TRIANGLE_COLOR)
+        expect(pixel, width / 2, height / 2, TRIANGLE_COLOR)
+        expect(pixel, width * 3 / 8, height * 5 / 8, TRIANGLE_COLOR)
+        expect(pixel, width * 5 / 8, height * 5 / 8, TRIANGLE_COLOR)
+        expect(pixel, width * 3 / 8, height / 4, colors[0])
+        expect(pixel, width * 5 / 8, height / 4, colors[1])
+    }
+
+    private fun expect(pixel: (Int, Int) -> Int, x: Int, y: Int, rgb: Int) {
+        val expected = rgb or 0xFF000000.toInt()
+        val actual = pixel(x, y)
+        check(actual == expected) {
+            "S01 seed=$seed at ($x, $y) expected ARGB #${expected.toHexString()}, got #${actual.toHexString()}"
+        }
     }
 
     companion object {

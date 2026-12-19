@@ -10,7 +10,7 @@ import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
 
-@Suppress("MagicNumber", "MethodOverloading")
+@Suppress("MagicNumber", "MethodOverloading") // Numeric slots match the Direct3D bridge and shader layout.
 internal class D3dShader(
     val context: D3dContext,
     private val vs: ByteArray,
@@ -73,9 +73,13 @@ internal class D3dShader(
         words[offset + 3] = w
     }
 
-    override fun setUniform(name: String, value: Boolean) = setUniform(name, if (value) 1 else 0)
+    override fun setUniform(name: String, value: Boolean) {
+        setUniform(name, if (value) 1 else 0)
+    }
 
-    override fun setUniform(name: String, value: Int) = setUniform(name, Float.fromBits(value))
+    override fun setUniform(name: String, value: Int) {
+        setUniform(name, Float.fromBits(value))
+    }
 
     override fun setUniform(name: String, value: Float) = store(name, 1) { words[it] = value }
 

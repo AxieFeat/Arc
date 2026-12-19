@@ -42,12 +42,16 @@ interface Display : Cleanable, Bindable {
      *
      * @param camera Camera of some scene.
      */
-    fun update(camera: Camera) = mouse.update(camera)
+    fun update(camera: Camera) {
+        mouse.update(camera)
+    }
 
     /**
      * Render this display without any shader (You need it bind your own).
      */
-    fun render() = render(EmptyShaderInstance)
+    fun render() {
+        render(EmptyShaderInstance)
+    }
 
     /**
      * Render this display with some shader instance.

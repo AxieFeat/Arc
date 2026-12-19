@@ -34,6 +34,8 @@ class CameraControls(
 
     /**
      * Consume this frame's accumulated movement while keeping held keys active.
+     *
+     * @return Current movement and pointer actions.
      */
     fun read(): CameraActions {
         val move = Vector2F(

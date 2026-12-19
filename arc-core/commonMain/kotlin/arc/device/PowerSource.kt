@@ -3,18 +3,13 @@ package arc.device
 import kotlinx.datetime.LocalDate
 
 /**
- * This interface represents a power source of [Device].
- *
- * Note: On some OC values may not be present.
- *
- * @see Device
+ * Power source reported by the operating system for this [Device].
+ * Some platforms expose only a subset of the readings.
  */
 interface PowerSource {
 
     /**
-     * Name of PowerSource at the operating system level.
-     *
-     * @return The power source name, as reported by the operating system.
+     * Name reported by the operating system.
      */
     val name: String
 

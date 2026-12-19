@@ -3,6 +3,8 @@ package arc.graphics.vertex
 /**
  * Padding contributes to stride and offsets without binding a shader input.
  * A location is the element index in the format.
+ *
+ * @param bind Callback configuring one vertex attribute.
  */
 inline fun VertexFormat.forEachAttribute(bind: (Int, VertexFormatElement, Int) -> Unit) {
     for (index in elements.indices) {

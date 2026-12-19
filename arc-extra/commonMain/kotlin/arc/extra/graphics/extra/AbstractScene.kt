@@ -44,6 +44,8 @@ abstract class AbstractScene(
 
     /**
      * This method is called when fps is updated. Fps updates every second.
+     *
+     * @param fps Frames rendered per second.
      */
     open fun onFpsUpdate(fps: Int) {}
 

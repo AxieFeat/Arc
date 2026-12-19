@@ -1,7 +1,6 @@
 package arc.shader
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.asset.StringAsset
@@ -117,9 +116,15 @@ interface ShaderInstance : Bindable, Cleanable, ContextResource {
      */
     fun uploadUniformBuffer(name: String, buffer: UniformBuffer)
 
-    /** Borrow the entire buffer as a read-only storage block for subsequent draws. */
-    fun bindStorage(name: String, buffer: GraphicsBuffer): Unit =
+    /**
+     * Borrow the entire buffer as a read-only storage block for subsequent draws.
+     *
+     * @param name Name of the storage binding declared by the shader.
+     * @param buffer Storage buffer to expose to the shader.
+     */
+    fun bindStorage(name: String, buffer: GraphicsBuffer) {
         throw UnsupportedOperationException("Graphics storage blocks unavailable")
+    }
 
     /**
      * Compiles the vertex and fragment shaders for this shader instance.

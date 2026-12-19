@@ -20,5 +20,4 @@ object ClassImmutabilityValidator : ImmutabilityValidator {
     override fun validateProperty(property: KSPropertyDeclaration, declaringType: KSClassDeclaration, resolver: Resolver) {
         // Nothing to do
     }
-
 }

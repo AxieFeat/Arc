@@ -52,12 +52,23 @@ if (providers.gradleProperty("arc.consumer").orNull == "true") {
         into(layout.buildDirectory.dir("consumer/application"))
         from("samples/consumer")
         from("arc-samples/commonMain/kotlin/arc/samples") {
-            include("CameraScene.kt", "CameraScenario.kt", "CameraRecording.kt")
+            include("CameraScene.kt", "CameraScenario.kt", "CameraRecording.kt", "CameraFrame.kt")
             into("full/arc/samples")
         }
         from("arc-samples/commonMain/kotlin/arc/samples") {
-            include("ControlFrame.kt", "ControlScene.kt", "DrawControlFrame.kt", "SampleApplication.kt")
+            include("ControlFrame.kt", "ControlScene.kt", "drawControlFrameExtras.kt", "sampleApplicationExtras.kt")
             into("src/main/kotlin/arc/samples")
         }
     }
+}
+
+tasks.register<Exec>("auditStyle") {
+    group = "verification"
+    description = "Inspect Kotlin syntax and file structure across all Arc targets"
+    val compiler = checkNotNull(gradle.gradleHomeDir).resolve("lib/*")
+    val output = layout.buildDirectory.file("reports/style/findings.tsv")
+    val java = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+
+    commandLine(java.get().executablePath.asFile, "-Dfile.encoding=UTF-8", "-cp", compiler, "tools/style/ArcStyle.java", output.get().asFile)
+    if (providers.gradleProperty("arc.style.strict").orNull == "true") args("--strict")
 }

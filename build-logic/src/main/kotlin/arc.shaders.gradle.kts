@@ -10,7 +10,7 @@ val shaderCompiler = configurations.create("shaderCompiler") {
 dependencies.add(shaderCompiler.name, project(":arc-vulkan"))
 
 val sources = layout.projectDirectory.dir("shaders")
-val demoSources = rootProject.layout.projectDirectory.dir("arc-demo/src/main/resources/arc/shader")
+val demoSources = rootProject.layout.projectDirectory.dir("demos/voxel-runtime/src/main/resources/arc/shader")
 val packages = layout.buildDirectory.dir("generated/arcShaders")
 val platform = providers.systemProperty("os.name").get()
 val cpu = providers.systemProperty("os.arch").get()

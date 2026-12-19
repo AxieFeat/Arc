@@ -1,5 +1,7 @@
 @file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
 
+import arc.build.LwjglPlatform
+import arc.build.wasmBrowser
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {

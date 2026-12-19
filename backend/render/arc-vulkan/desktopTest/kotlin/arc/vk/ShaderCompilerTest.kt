@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 class ShaderCompilerTest {
 
     @Test
@@ -44,23 +44,25 @@ class ShaderCompilerTest {
             sources.resolve("$name.vsh").writeText("#version 410\n$body")
             sources.resolve("$name.fsh").writeText("#version 410\nout vec4 color;\nvoid main() { color = vec4(1.0); }")
         }
-        fun compile() = main(arrayOf(output.path, sources.path))
-        fun artifact(name: String) = output.resolve("arc/shaders/$name.arc.shaders")
 
-        compile()
-        val previous = ShaderPackage.read(artifact("cube").inputStream())
+        compile(output, sources)
+        val previous = ShaderPackage.read(artifact(output, "cube").inputStream())
         val old = 1_600_000_000_000L
-        assertTrue(artifact("sky").setLastModified(old))
-        assertTrue(artifact("cube").setLastModified(old))
-        compile()
-        assertEquals(old, artifact("cube").lastModified())
+        assertTrue(artifact(output, "sky").setLastModified(old))
+        assertTrue(artifact(output, "cube").setLastModified(old))
+        compile(output, sources)
+        assertEquals(old, artifact(output, "cube").lastModified())
         include.writeText(vertex.replace("1.0", "0.5"))
-        compile()
-        val next = ShaderPackage.read(artifact("cube").inputStream())
+        compile(output, sources)
+        val next = ShaderPackage.read(artifact(output, "cube").inputStream())
         assertNotEquals(previous.hash, next.hash)
-        assertEquals(old, artifact("sky").lastModified())
+        assertEquals(old, artifact(output, "sky").lastModified())
         include.writeText("#include \"position.glsl\"")
-        assertThrows(IllegalArgumentException::class.java) { compile() }
-        assertEquals(next.hash, ShaderPackage.read(artifact("cube").inputStream()).hash)
+        assertThrows(IllegalArgumentException::class.java) { compile(output, sources) }
+        assertEquals(next.hash, ShaderPackage.read(artifact(output, "cube").inputStream()).hash)
     }
+
+    private fun compile(output: File, sources: File) = main(arrayOf(output.path, sources.path))
+
+    private fun artifact(output: File, name: String) = output.resolve("arc/shaders/$name.arc.shaders")
 }

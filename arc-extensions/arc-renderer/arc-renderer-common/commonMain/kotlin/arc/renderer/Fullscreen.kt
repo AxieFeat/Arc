@@ -10,11 +10,7 @@ import arc.shader.ShaderInstance
 import arc.texture.Texture
 
 fun program(vertex: String, fragment: String, embedded: Boolean): ShaderInstance {
-    fun source(code: String) = code.trimIndent().let {
-        if (embedded) it.replace("#version 410", "#version 300 es\nprecision highp float;\nprecision highp int;") else it
-    }.asRuntimeAsset()
-
-    val shader = ShaderInstance.of(source(vertex), source(fragment))
+    val shader = ShaderInstance.of(source(embedded, vertex), source(embedded, fragment))
     try {
         shader.compileShaders()
         return shader
@@ -23,6 +19,10 @@ fun program(vertex: String, fragment: String, embedded: Boolean): ShaderInstance
         throw failure
     }
 }
+
+private fun source(embedded: Boolean, code: String) = code.trimIndent().let {
+    if (embedded) it.replace("#version 410", "#version 300 es\nprecision highp float;\nprecision highp int;") else it
+}.asRuntimeAsset()
 
 /**
  * Draw a single oversized triangle. The caller owns the target and viewport.

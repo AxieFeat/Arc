@@ -2,7 +2,6 @@ package arc.util
 
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmField
-
 import arc.Arc.single
 import arc.annotations.ImmutableType
 import arc.annotations.TypeFactory
@@ -107,7 +106,7 @@ interface Color : Copyable<Color>, Interpolatable<Color> {
         ): Color
     }
 
-    @Suppress("UndocumentedPublicProperty")
+    @Suppress("UndocumentedPublicProperty") // The enum entries share the mapping described by the type.
     companion object {
 
         @JvmField val BLACK = of(0, 0, 0)

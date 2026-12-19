@@ -17,22 +17,22 @@ internal data class SimpleCube(
     override val faces: MutableMap<Face, CubeFace> = mutableMapOf(),
 ) : Cube {
 
-    // TODO
-    override val aabb: AABB = AABB.of(
-        Vector3F(from.x, from.y, from.z),
-        Vector3F(to.x, to.y, to.z)
-    )
+    override var aabb: AABB = AABB.of(from, to)
+        private set
 
     override fun translate(offsetX: Float, offsetY: Float, offsetZ: Float) {
-        from = Vector3F(from.x + offsetX, from.y + offsetY, from.z + offsetZ)
-        to = Vector3F(to.x + offsetX, to.y + offsetY, to.z + offsetZ)
+        val min = Vector3F(from.x + offsetX, from.y + offsetY, from.z + offsetZ)
+        val max = Vector3F(to.x + offsetX, to.y + offsetY, to.z + offsetZ)
+
+        aabb = AABB.of(min, max)
+        from = min
+        to = max
     }
 
     override fun removeFaceIf(filter: (Map.Entry<Face, CubeFace>) -> Boolean) {
-        faces.toMap().forEach {
-            if(filter(it)) {
-                faces.remove(it.key)
-            }
+        val iterator = faces.entries.iterator()
+        while (iterator.hasNext()) {
+            if (filter(iterator.next())) iterator.remove()
         }
     }
 
@@ -42,7 +42,7 @@ internal data class SimpleCube(
             from,
             to,
             pivot,
-                rotation,
+            rotation,
             lightLevel,
             lightColor.copy(),
             faces.toMutableMap()
@@ -102,10 +102,7 @@ internal data class SimpleCube(
         }
 
         override fun build(): Cube {
-            return SimpleCube(uuid, from, to, pivot, rotation, lightLevel, lightColor, faces)
+            return SimpleCube(uuid, from, to, pivot, rotation, lightLevel, lightColor, faces.toMutableMap())
         }
-
     }
-
-
 }

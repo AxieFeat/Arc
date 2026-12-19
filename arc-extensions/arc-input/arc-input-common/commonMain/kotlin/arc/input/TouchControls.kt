@@ -6,7 +6,9 @@ import arc.window.FocusEvent
 import arc.window.WindowEvents
 import korlibs.math.geom.Vector2F
 
-/** The left contact controls movement. A simultaneous right contact controls the camera. */
+/**
+ * The left contact controls movement. A simultaneous right contact controls the camera.
+ */
 class TouchControls(
     private val events: WindowEvents,
     private val radius: Float,
@@ -90,6 +92,7 @@ class TouchControls(
     }
 
     private companion object {
+
         val ZERO = Vector2F(0f, 0f)
     }
 }

@@ -8,7 +8,9 @@ import arc.graphics.vertex.Mesh
 import arc.renderer.program
 import korlibs.math.geom.Matrix4
 
-/** Draw opaque geometry into a borrowed target. */
+/**
+ * Draw opaque geometry into a borrowed target.
+ */
 class DepthPrepass(private val context: RenderContext, embedded: Boolean = false) : AutoCloseable {
 
     private val shader = program(DEPTH_VERTEX, DEPTH_FRAGMENT, embedded)

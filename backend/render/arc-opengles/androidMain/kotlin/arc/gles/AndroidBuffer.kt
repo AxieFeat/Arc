@@ -4,7 +4,9 @@ import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** An owned vertex stream. All calls require its EGL context to be current. */
+/**
+ * An owned vertex stream. All calls require its EGL context to be current.
+ */
 class AndroidBuffer(data: FloatArray) : AutoCloseable {
 
     private val name = IntArray(1)

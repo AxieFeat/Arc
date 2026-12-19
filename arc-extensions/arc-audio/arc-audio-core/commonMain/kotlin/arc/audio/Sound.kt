@@ -5,7 +5,7 @@ import korlibs.math.geom.Vector3F
 /**
  * Represents a sound that can be played, stopped, and managed.
  */
-interface Sound {
+interface Sound : AutoCloseable {
 
     /**
      * Indicates whether the sound is currently playing.
@@ -48,7 +48,7 @@ interface Sound {
      * @param pitch Pitch of sound.
      * @param position Position for playing.
      * @param loop Loop sound?
-     * @param end Will be called after ending playing this sound.
+     * @param end Called once on natural completion, unless stopped or replaced.
      */
     fun play(
         volume: Float = this.volume,
@@ -68,4 +68,11 @@ interface Sound {
      * Pause playing sound.
      */
     fun pause()
+
+    /**
+     * Stop playback and release the resources owned by this sound.
+     */
+    override fun close() {
+        stop()
+    }
 }

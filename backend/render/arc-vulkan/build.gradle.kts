@@ -1,3 +1,6 @@
+import arc.build.LwjglPlatform
+import arc.build.lwjglDesktop
+
 plugins {
     id("arc.multiplatform")
     id("arc.publishing")

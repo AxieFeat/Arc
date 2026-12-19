@@ -2,6 +2,8 @@ package arc.graphics
 
 /**
  * Checks all optional raster features before changing any native state.
+ *
+ * @param state State to apply to subsequent draws.
  */
 fun RenderCapabilities.requireRaster(state: RasterState) {
     require(state.polygonMode == PolygonMode.FILL || nonSolidFill) { "Unsupported polygon mode" }
@@ -13,6 +15,10 @@ fun RenderCapabilities.requireRaster(state: RasterState) {
 
 /**
  * Clips a pixel rectangle without overflowing when an edge is outside the target.
+ *
+ * @param other Rectangle to intersect with this one.
+ *
+ * @return Rectangle common to both regions.
  */
 fun PixelRect.intersect(other: PixelRect): PixelRect {
     val left = maxOf(x, other.x)

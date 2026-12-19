@@ -1,7 +1,6 @@
 package arc.texture
 
 import kotlin.jvm.JvmStatic
-
 import arc.annotations.ImmutableType
 import arc.asset.AssetLike
 import com.ditchoom.buffer.PlatformBuffer

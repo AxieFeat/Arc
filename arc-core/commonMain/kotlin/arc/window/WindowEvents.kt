@@ -5,7 +5,7 @@ import kotlinx.coroutines.channels.Channel
 /**
  * Ordered render-thread transport. One window owns native callbacks; listeners never install callbacks.
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions") // Dispatch and masking share a single ordered event stream.
 class WindowEvents : AutoCloseable {
 
     private val queue = Channel<WindowEvent>(Channel.UNLIMITED)
@@ -35,6 +35,10 @@ class WindowEvents : AutoCloseable {
 
     /**
      * Detaches a window-owned input service before native resources are released.
+     *
+     * @param callback Handler invoked when the event occurs.
+     *
+     * @return Subscription that unregisters the close handler when closed.
      */
     fun onClose(callback: () -> Unit): AutoCloseable {
         check(!closed)
@@ -49,6 +53,8 @@ class WindowEvents : AutoCloseable {
 
     /**
      * Queues an event for the next ordered drain.
+     *
+     * @param event Event to queue for delivery.
      */
     fun enqueue(event: WindowEvent) {
         check(!closed)
@@ -57,6 +63,11 @@ class WindowEvents : AutoCloseable {
 
     /**
      * Registers a listener; higher priorities run first and true consumes the event.
+     *
+     * @param priority Delivery priority of the input handler.
+     * @param listener Handler returning true to consume an event.
+     *
+     * @return Subscription that removes the listener when closed.
      */
     fun subscribe(priority: Int = 0, listener: (WindowEvent) -> Boolean): AutoCloseable {
         check(!closed)
@@ -65,6 +76,8 @@ class WindowEvents : AutoCloseable {
 
     /**
      * A UI lease defers delivery until its frame has current metrics/layout.
+     *
+     * @return Scope that ends this deferral when closed.
      */
     fun deferAutomaticDelivery(): AutoCloseable {
         check(!closed)
@@ -115,19 +128,29 @@ class WindowEvents : AutoCloseable {
 
     /**
      * Reports a held key only when its gesture is available to gameplay.
+     *
+     * @param physicalCode Physical key identifier reported by the backend.
      */
     fun gameplayKeyDown(physicalCode: Int) = input.gameplayKeyDown(physicalCode)
 
     /**
      * Reports a held pointer button only when its gesture is available to gameplay.
+     *
+     * @param button Pointer button to test.
      */
     fun gameplayButtonDown(button: Int) = input.gameplayButtonDown(button)
 
-    /** Test one active contact after UI consumption. */
+    /**
+     * Test one active contact after UI consumption.
+     *
+     * @param id Identifier of the active pointer contact.
+     */
     fun gameplayContactDown(id: Long) = input.gameplayContactDown(id)
 
     /**
      * Masks currently held gestures until release without synthesizing input events.
+     *
+     * @param priority Priority at which lower-priority consumers are masked.
      */
     fun maskAll(priority: Int = 0) {
         resetPointer()

@@ -3,18 +3,6 @@ package arc.samples
 import arc.input.CameraActions
 import korlibs.math.geom.Vector2F
 
-/**
- * One simulation step. Store resolved actions so a replay needs no window, layout or clock.
- */
-internal data class CameraFrame(val deltaNanos: Long, val actions: CameraActions) {
-
-    init {
-        require(deltaNanos >= 0)
-        require(actions.move.x.isFinite() && actions.move.y.isFinite())
-        require(actions.look.x.isFinite() && actions.look.y.isFinite())
-    }
-}
-
 internal object CameraRecording {
 
     private const val VERSION = "arc-camera-v1"
@@ -28,7 +16,7 @@ internal object CameraRecording {
         }
     }
 
-    @Suppress("MagicNumber")
+    @Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
     fun decode(text: String): List<CameraFrame> {
         val lines = text.trimEnd().lines()
         require(lines.first() == VERSION) { "Unsupported camera recording" }

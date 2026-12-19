@@ -2,7 +2,6 @@ package arc.audio
 
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmField
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.asset.AssetLike

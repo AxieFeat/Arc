@@ -23,6 +23,8 @@ interface InputDevice : BindingHolder {
      * Whether the button is currently pressed.
      *
      * @param key Key to check
+     *
+     * @return True if the key is pressed.
      */
     fun isPressed(key: KeyCode): Boolean
 
@@ -30,6 +32,8 @@ interface InputDevice : BindingHolder {
      * Whether this button was released this frame.
      *
      * @param key Key to check.
+     *
+     * @return True if the key is released.
      */
     fun isReleased(key: KeyCode): Boolean
 }

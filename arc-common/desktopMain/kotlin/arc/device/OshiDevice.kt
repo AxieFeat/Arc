@@ -49,6 +49,8 @@ abstract class OshiDevice : Device {
     /**
      * This function should return instance of some [GPU] from [gpu] list that is used by current renderer.
      * If you can't find used GPU, return null and [usedGpu] will return first GPU from [gpu] list or throw exception if list is empty.
+     *
+     * @return Active graphics processor, or null if it could not be identified.
      */
     abstract fun findUsedGpu(): GPU?
 

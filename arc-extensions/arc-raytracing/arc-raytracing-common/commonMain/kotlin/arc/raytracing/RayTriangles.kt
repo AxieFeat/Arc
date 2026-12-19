@@ -5,8 +5,10 @@ import arc.graphics.vertex.Mesh
 import arc.graphics.vertex.VertexBufferView
 import arc.graphics.vertex.VertexType
 
-/** Resolve the same triangle stream, vertex bias and index interval for Vulkan and DXR. */
-@Suppress("MagicNumber")
+/**
+ * Resolve the same triangle stream, vertex bias and index interval for Vulkan and DXR.
+ */
+@Suppress("MagicNumber") // Three indices make one triangle in the geometry stream.
 class RayTriangles(mesh: Mesh, triangleLimit: Int) {
 
     val stream = mesh.vertices.first() as VertexBufferView

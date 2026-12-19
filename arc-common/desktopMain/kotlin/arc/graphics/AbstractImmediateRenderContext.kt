@@ -80,6 +80,7 @@ abstract class AbstractImmediateRenderContext : RenderContext {
         val state = captureState(textureUnits)
         var closed = false
         val pass = object : AutoCloseable {
+
             override fun close() {
                 if (closed) return
                 check(Thread.currentThread() === owner) { "A render pass must close on its creating thread" }

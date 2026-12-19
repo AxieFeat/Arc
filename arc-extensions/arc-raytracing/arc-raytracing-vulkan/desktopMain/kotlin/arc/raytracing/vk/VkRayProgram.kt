@@ -18,7 +18,7 @@ import org.lwjgl.vulkan.VkPushConstantRange
 import org.lwjgl.vulkan.VkWriteDescriptorSet
 import org.lwjgl.vulkan.VkWriteDescriptorSetAccelerationStructureKHR
 
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Binding indices must match the ray shader declarations.
 internal class VkRayProgram(
     private val owner: VkRays,
     query: String?,
@@ -46,7 +46,9 @@ internal class VkRayProgram(
         try {
             MemoryStack.stackPush().use { stack ->
                 val bindings = VkDescriptorSetLayoutBinding.calloc(types.size, stack)
-                for (i in types.indices) bindings[i].binding(i).descriptorCount(1).descriptorType(types[i]).stageFlags(stages)
+                for (i in types.indices) {
+                    bindings[i].binding(i).descriptorCount(1).descriptorType(types[i]).stageFlags(stages)
+                }
                 val entries = VkDescriptorSetLayoutCreateInfo.calloc(stack).`sType$Default`().pBindings(bindings)
                 val result = stack.mallocLong(1)
                 checkStatus(VK.vkCreateDescriptorSetLayout(device, entries, null, result), "Create ray descriptors")

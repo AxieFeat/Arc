@@ -41,21 +41,39 @@ interface Drawer {
 
     /**
      * Draw the selected index interval with its vertex bias.
+     *
+     * @param vertices Buffer supplying per-vertex attributes.
+     * @param indices Buffer supplying vertex indices.
      */
-    fun drawIndexed(vertices: VertexBuffer, indices: IndexBuffer) = draw(Mesh(vertices, indices))
+    fun drawIndexed(vertices: VertexBuffer, indices: IndexBuffer) {
+        draw(Mesh(vertices, indices))
+    }
 
     /**
      * Draw one copy of the active vertices per selected instance.
+     *
+     * @param vertices Buffer supplying per-vertex attributes.
+     * @param instances Stream of per-instance attributes.
+     * @param count Number of elements in the active range.
+     * @param firstInstance First instance record to fetch.
      */
     fun drawInstanced(
         vertices: VertexBuffer,
         instances: InstanceBuffer,
         count: Int = instances.count,
         firstInstance: Int = 0
-    ) = draw(Mesh(vertices), instances = instances, count = count, firstInstance = firstInstance)
+    ) {
+        draw(Mesh(vertices), instances = instances, count = count, firstInstance = firstInstance)
+    }
 
     /**
      * Issue one indexed draw for [count] records starting at [firstInstance].
+     *
+     * @param vertices Buffer supplying per-vertex attributes.
+     * @param indices Buffer supplying vertex indices.
+     * @param instances Stream of per-instance attributes.
+     * @param count Number of elements in the active range.
+     * @param firstInstance First instance record to fetch.
      */
     fun drawIndexedInstanced(
         vertices: VertexBuffer,
@@ -63,14 +81,29 @@ interface Drawer {
         instances: InstanceBuffer,
         count: Int = instances.count,
         firstInstance: Int = 0
-    ) = draw(Mesh(vertices, indices), instances = instances, count = count, firstInstance = firstInstance)
+    ) {
+        draw(Mesh(vertices, indices), instances = instances, count = count, firstInstance = firstInstance)
+    }
 
-    /** Submit indexed records without reading their contents back to the host. */
-    fun drawIndexedIndirect(mesh: Mesh, commands: IndexedCommands, instances: InstanceBuffer? = null): Unit =
+    /**
+     * Submit indexed records without reading their contents back to the host.
+     *
+     * @param mesh Geometry supplying vertices and optional indices.
+     * @param commands Buffer containing the indexed draw commands.
+     * @param instances Stream of per-instance attributes.
+     */
+    fun drawIndexedIndirect(mesh: Mesh, commands: IndexedCommands, instances: InstanceBuffer? = null) {
         throw UnsupportedOperationException("Indexed indirect drawing is unavailable")
+    }
 
     /**
      * Draw a section of a multi-stream mesh. Empty intervals submit no work.
+     *
+     * @param mesh Geometry supplying vertices and optional indices.
+     * @param section Subset of the mesh to draw.
+     * @param instances Stream of per-instance attributes.
+     * @param count Number of elements in the active range.
+     * @param firstInstance First instance record to fetch.
      */
     fun draw(
         mesh: Mesh,
@@ -78,5 +111,7 @@ interface Drawer {
         instances: InstanceBuffer? = null,
         count: Int = instances?.count ?: 1,
         firstInstance: Int = 0
-    ): Unit = throw UnsupportedOperationException("Mesh drawing is unavailable")
+    ) {
+        throw UnsupportedOperationException("Mesh drawing is unavailable")
+    }
 }

@@ -15,9 +15,11 @@ import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.VK12 as VK
 import org.lwjgl.vulkan.VkBufferDeviceAddressInfo
 
-/** Driver-family SPI. Handles are borrowed only for the current device generation. */
+/**
+ * Driver-family SPI. Handles are borrowed only for the current device generation.
+ */
 @InternalApi
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions") // Expose the Vulkan interop operations through one adapter.
 class VulkanAccess(owner: GraphicsDevice, version: Int) {
 
     private val context = (owner as VkGraphicsDevice).context

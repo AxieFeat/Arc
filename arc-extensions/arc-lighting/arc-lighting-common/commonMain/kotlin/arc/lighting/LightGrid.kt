@@ -22,25 +22,12 @@ import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
 
-data class GridView(
-    val camera: Matrix4,
-    val eye: Vector3F,
-    val near: Float,
-    val far: Float,
-    val perspective: Boolean
-) {
-
-    init {
-        require(near > 0f && far > near && far.isFinite())
-    }
-}
-
 /**
  * Build a conservative light list per screen tile or frustum cell.
  * Supply the opaque depth prepass from the same camera and a viewport starting at (0, 0).
  * A full list falls back to evaluating all lights in that cell, without a host-side wait.
  */
-@Suppress("MagicNumber")
+@Suppress("MagicNumber") // Indices describe the packed light grid consumed by the shader.
 class LightGrid(
     private val context: RenderContext,
     private val request: LightingRequest,
@@ -92,9 +79,13 @@ class LightGrid(
     private fun order(scene: Lighting) {
         require(scene.lights.size <= maxLights)
         ordered.clear()
-        for (light in scene.lights) if (light is Directional) ordered.add(light)
+        for (light in scene.lights) {
+            if (light is Directional) ordered.add(light)
+        }
         directional = ordered.size
-        for (light in scene.lights) if (light !is Directional) ordered.add(light)
+        for (light in scene.lights) {
+            if (light !is Directional) ordered.add(light)
+        }
     }
 
     private fun upload(scene: Lighting) {
@@ -102,19 +93,29 @@ class LightGrid(
         var first = 0
         var end = ordered.size
         if (initialized) {
-            while (first < end && ordered[first] == previous[first]) first++
-            while (first < end && ordered[end - 1] == previous[end - 1]) end--
+            while (first < end && ordered[first] == previous[first]) {
+                first++
+            }
+            while (first < end && ordered[end - 1] == previous[end - 1]) {
+                end--
+            }
         }
         uploadedBytes = if (initialized) (end - first) * ForwardLights.STRIDE else records.size.toInt()
         if (uploadedBytes == 0) return
 
         val data = BufferFactory.Default.allocate(uploadedBytes, ByteOrder.LITTLE_ENDIAN)
         try {
-            for (i in first until end) data.putLight(ordered[i])
-            while (data.remaining() > 0) data.writeFloat(0f)
+            for (i in first until end) {
+                data.putLight(ordered[i])
+            }
+            while (data.remaining() > 0) {
+                data.writeFloat(0f)
+            }
             data.position(0)
             records.write(data, first.toLong() * ForwardLights.STRIDE)
-            for (i in first until end) previous[i] = ordered[i]
+            for (i in first until end) {
+                previous[i] = ordered[i]
+            }
             initialized = true
         } finally {
             data.freeNativeMemory()
@@ -164,5 +165,7 @@ class LightGrid(
         surfaces.draw(shader, mesh, surface, model)
     }
 
-    override fun close() = lifetime.close()
+    override fun close() {
+        lifetime.close()
+    }
 }
