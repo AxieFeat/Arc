@@ -65,6 +65,10 @@ interface Drawer {
         firstInstance: Int = 0
     ) = draw(Mesh(vertices, indices), instances = instances, count = count, firstInstance = firstInstance)
 
+    /** Submit indexed records without reading their contents back to the host. */
+    fun drawIndexedIndirect(mesh: Mesh, commands: IndexedCommands, instances: InstanceBuffer? = null): Unit =
+        throw UnsupportedOperationException("Indexed indirect drawing is unavailable")
+
     /**
      * Draw a section of a multi-stream mesh. Empty intervals submit no work.
      */

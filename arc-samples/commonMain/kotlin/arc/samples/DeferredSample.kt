@@ -1,0 +1,100 @@
+package arc.samples
+
+import arc.graphics.Attachment
+import arc.graphics.DepthState
+import arc.graphics.vertex.Mesh
+import arc.lighting.DeferredLighting
+import arc.lighting.Directional
+import arc.lighting.ForwardMaterial
+import arc.lighting.GBufferView
+import arc.lighting.LightingRequest
+import arc.lighting.LightingTechnique
+import arc.lighting.PbrMaterial
+import arc.lighting.Point
+import arc.lighting.lighting
+import arc.lighting.select
+import arc.renderer.Fullscreen
+import arc.renderer.RenderFrame
+import arc.renderer.RenderGraph
+import arc.util.Color
+import korlibs.math.geom.Matrix4
+import korlibs.math.geom.Vector3F
+
+private const val G_BUFFER = "surface"
+private const val FINAL_COLOR = "shaded"
+
+@Suppress("MagicNumber")
+internal fun GeometrySample.deferred(measure: (String, () -> Unit) -> Unit = { _, _ -> }) {
+    val request = LightingRequest(LightingTechnique.DEFERRED)
+    val profile = request.select(device.capabilities, width, height, 2)
+    report["plan"] = profile.toString()
+    val frame = RenderFrame(Matrix4.IDENTITY.translated(0.06f, 0.04f, 0f), width, height)
+    val scene = lighting {
+        add(Directional(Vector3F(0.3f, 0f, 1f), intensity = 1.4f))
+        add(Point(Vector3F(-0.2f, 0f, -0.75f), 1.2f, Color.GREEN, 2f))
+    }
+    val eye = Vector3F(0f, 0f, -2f)
+    val surface = PbrMaterial(Vector3F(0.6f, 0.35f, 0.12f), 0.55f, 0.25f)
+    val glass = PbrMaterial(Vector3F(0.1f, 0.55f, 1f))
+    val cube = Mesh(cubeVertices(IntArray(36) { it / 6 * 4 + FACE_INDICES[it % 6] }))
+    val model = Matrix4.IDENTITY.scaled(1.4f, 1.5f, 0.4f)
+    val window = Matrix4.IDENTITY.translated(0.35f, 0f, -0.6f).scaled(1.1f, 0.8f, 0.1f)
+    val behind = Matrix4.IDENTITY.translated(-0.35f, 0f, 0.6f).scaled(1.1f, 0.8f, 0.1f)
+    val forward = own(ForwardMaterial(context, embedded))
+    val screen = own(Fullscreen(context, embedded))
+    val deferred = if (profile.technique == LightingTechnique.DEFERRED) own(DeferredLighting(context, embedded)) else null
+    var view = GBufferView.LIGHTING
+    var transparent = true
+
+    fun graph(renderer: DeferredLighting?) = own(RenderGraph(context) {
+        import("screen")
+        transient(FINAL_COLOR, Attachment(width, height))
+        if (renderer != null) {
+            transient(G_BUFFER, DeferredLighting.attachments(width, height))
+            pass("geometry", emptySet(), G_BUFFER) {
+                renderer.geometry(frame.camera) { draw(cube, surface, model) }
+            }
+        }
+
+        val inputs = if (renderer == null) emptySet() else setOf(G_BUFFER)
+        pass("lighting", inputs, FINAL_COLOR) {
+            context.setDepth(DepthState(true, true))
+            context.clearTarget(0f, 0f, 0f, 1f, depth = true)
+            if (renderer != null) renderer.resolve(get(G_BUFFER), scene, frame.camera, eye, view)
+            if (view == GBufferView.LIGHTING) {
+                forward.render(scene, frame.camera, eye) {
+                    if (renderer == null) draw(cube, surface, model)
+                    if (transparent) {
+                        draw(cube, glass, behind, 0.35f)
+                        draw(cube, glass, window, 0.35f)
+                    }
+                }
+            }
+        }
+        pass("overlay", setOf(FINAL_COLOR), "screen") { screen.draw(RETICLE, get(FINAL_COLOR).colorTexture) }
+    })
+
+    val baseline = graph(null)
+    val reference = render("forward") { baseline.execute(frame) }
+    check(reference.argb(width / 2, height / 2) == -1)
+    if (deferred == null) return
+
+    val stages = graph(deferred)
+    val result = render("deferred") { stages.execute(frame) }
+    val difference = reference.channelError(result)
+    check(difference <= 2) { "G-buffer reconstruction error $difference" }
+    check(stages.temporaryBytes == baseline.temporaryBytes + profile.bytes)
+    measure("forward") { baseline.execute(frame) }
+    measure("deferred") { stages.execute(frame) }
+    transparent = false
+    val opaque = render("opaque") { stages.execute(frame) }
+    check(opaque.argb(width / 3, height / 2) == result.argb(width / 3, height / 2))
+    check(!opaque.pixels.contentEquals(result.pixels))
+    for (channel in GBufferView.entries.drop(1)) {
+        view = channel
+        check(!render(channel.name) { stages.execute(frame) }.pixels.contentEquals(opaque.pixels))
+    }
+    report["channelError"] = difference.toString()
+    report["bufferBytes"] = profile.bytes.toString()
+    report["fullCoverageReadWriteBytes"] = (profile.bytes * 2).toString()
+}

@@ -137,10 +137,10 @@ private fun GeometrySample.drawTrees(mesh: Mesh): RgbaImage {
 }
 
 @Suppress("MagicNumber")
-internal fun transform(index: Int): Matrix4 {
-    val x = (index % SIDE + 0.5f) * 2f / SIDE - 1f
-    val y = 1f - (index / SIDE + 0.5f) * 2f / SIDE
-    val scale = 0.93f / SIDE
+internal fun transform(index: Int, side: Int = SIDE): Matrix4 {
+    val x = (index % side + 0.5f) * 2f / side - 1f
+    val y = 1f - (index / side + 0.5f) * 2f / side
+    val scale = 0.93f / side
     return Matrix4.fromRows(
         scale, 0f, 0f, x,
         0f, scale, 0f, y,

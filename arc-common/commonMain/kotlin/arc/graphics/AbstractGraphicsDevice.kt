@@ -19,7 +19,11 @@ abstract class AbstractGraphicsDevice(private val context: RenderContext) : Grap
         require(description.size in 1..maxSize) { "Buffer size must be in 1..$maxSize" }
         val usage = buildSet { addAll(description.usage) }
         require(usage.isNotEmpty()) { "Buffer usage is empty" }
-        require(usage.all { it in SUPPORTED || it == BufferUsage.STORAGE && capabilities.compute }) {
+        require(usage.all {
+                it in SUPPORTED || it == BufferUsage.STORAGE && capabilities.compute ||
+                        it == BufferUsage.INDIRECT && limits.maxIndirectDraws > 0 ||
+                        it == BufferUsage.ACCELERATION_STRUCTURE_INPUT && capabilities.accelerationStructures
+            }) {
             "Unsupported buffer usage: ${usage - SUPPORTED}"
         }
         if (description.memoryUsage == MemoryUsage.READBACK) {

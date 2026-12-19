@@ -14,6 +14,8 @@ internal class WindowInputState {
         }
     }
 
+    private val contacts = mutableSetOf<Long>()
+    private val blockedContacts = mutableMapOf<Long, Boundary>()
     private val keys = mutableSetOf<Int>()
     private val buttons = mutableSetOf<Int>()
     private val blockedKeys = mutableMapOf<Int, Boundary>()
@@ -30,6 +32,7 @@ internal class WindowInputState {
         if (!focused) return
 
         when (event) {
+            is Contact -> track(event)
             is KeyboardEvent -> if (event.action == KeyAction.RELEASE) {
                 keys -= event.physicalCode
             } else if (event.action == KeyAction.PRESS && event.physicalCode !in blockedKeys) {
@@ -44,7 +47,13 @@ internal class WindowInputState {
         }
     }
 
+    private fun track(event: Contact) {
+        if (event.ended) contacts.remove(event.id)
+        if (event.phase == ContactPhase.DOWN) contacts.add(event.id)
+    }
+
     fun boundary(event: WindowEvent): Boundary? = when (event) {
+        is Contact -> blockedContacts[event.id]
         is KeyboardEvent -> blockedKeys[event.physicalCode]
         is PointerButton -> blockedButtons[event.button]
         is PointerMotion -> if (blockedButtons.isEmpty()) null else blockedButtons.values.reduceOrNull(::tighter)
@@ -55,6 +64,12 @@ internal class WindowInputState {
         if (!focused) return
 
         when (event) {
+            is Contact -> if (event.ended) {
+                blockedContacts.remove(event.id)
+            } else if (consumer != null) {
+                blockedContacts[event.id] = tighter(boundary, consumer)
+            }
+
             is KeyboardEvent -> if (event.action == KeyAction.RELEASE) {
                 blockedKeys.remove(event.physicalCode)
             } else if (consumer != null) {
@@ -71,12 +86,15 @@ internal class WindowInputState {
         }
     }
 
+    fun gameplayContactDown(id: Long) = id in contacts && id !in blockedContacts
+
     fun gameplayKeyDown(physicalCode: Int) = physicalCode in keys && physicalCode !in blockedKeys
 
     fun gameplayButtonDown(button: Int) = button in buttons && button !in blockedButtons
 
     fun maskAll(priority: Int) {
         val boundary = Boundary(priority, Long.MAX_VALUE)
+        contacts.forEach { blockedContacts[it] = tighter(blockedContacts[it], boundary) }
         keys.forEach { blockedKeys[it] = tighter(blockedKeys[it], boundary) }
         buttons.forEach { blockedButtons[it] = tighter(blockedButtons[it], boundary) }
         keys.clear()
@@ -84,6 +102,8 @@ internal class WindowInputState {
     }
 
     fun clear() {
+        contacts.clear()
+        blockedContacts.clear()
         keys.clear()
         buttons.clear()
         blockedKeys.clear()

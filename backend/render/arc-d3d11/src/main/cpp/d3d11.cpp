@@ -1,0 +1,380 @@
+#include "dxgi.hpp"
+#include <d3d11_4.h>
+#include <d3dcompiler.h>
+
+namespace {
+    struct Texture {
+        ComPtr<ID3D11Texture2D> image;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        ComPtr<ID3D11RenderTargetView> rtv;
+        ComPtr<ID3D11DepthStencilView> depth;
+    };
+
+    struct Program {
+        ComPtr<ID3DBlob> code;
+        ComPtr<ID3D11VertexShader> vertex;
+        ComPtr<ID3D11PixelShader> pixel;
+        std::map<Bytes, ComPtr<ID3D11InputLayout>> layouts;
+    };
+
+    struct State {
+        ComPtr<ID3D11RasterizerState> raster;
+        ComPtr<ID3D11DepthStencilState> depth;
+        ComPtr<ID3D11BlendState> blend;
+    };
+
+    ComPtr<ID3DBlob> compile(const Bytes& source, const char* entry, const char* profile) {
+        ComPtr<ID3DBlob> shader, errors;
+        auto hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, entry, profile,
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &shader, &errors);
+        check(hr, errors ? static_cast<const char*>(errors->GetBufferPointer()) : entry);
+        return shader;
+    }
+}
+
+struct Device : Surface {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<ID3D11InfoQueue> messages;
+    ComPtr<ID3D11Debug> debug;
+    D3D_FEATURE_LEVEL level{};
+    ComPtr<ID3D11SamplerState> sampler[2];
+    ComPtr<ID3D11Buffer> constants;
+    std::unordered_map<UINT, ComPtr<ID3D11Buffer>> buffers;
+    std::unordered_map<UINT, Texture> textures;
+    std::unordered_map<UINT, Program> programs;
+    std::unordered_map<UINT, State> states;
+    std::unordered_map<UINT, ComPtr<ID3D11ComputeShader>> kernels;
+
+    Device(HWND window, bool validation, int limit) : Surface(window) {
+        const D3D_FEATURE_LEVEL levels[] = {
+            D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
+        };
+        UINT first = 0;
+        while (first < std::size(levels) && levels[first] > limit) ++first;
+        require(first < std::size(levels), "Direct3D 11 requires at least FL10.0");
+        auto create = [&](UINT start) {
+            return D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                validation ? D3D11_CREATE_DEVICE_DEBUG : 0, levels + start, UINT(std::size(levels)) - start,
+                D3D11_SDK_VERSION, &device, &level, &context);
+        };
+        auto hr = create(first);
+        // Older runtimes reject the entire list when they encounter FL11.1.
+        if (hr == E_INVALIDARG && first == 0) hr = create(1);
+        check(hr, "D3D11CreateDevice");
+        if (validation) {
+            DX(device.As(&debug));
+            DX(device.As(&messages));
+        }
+        createSwapChain(device.Get());
+
+        D3D11_BUFFER_DESC cb{};
+        cb.ByteWidth = sizeof(Constants);
+        cb.Usage = D3D11_USAGE_DYNAMIC;
+        cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        DX(device->CreateBuffer(&cb, nullptr, &constants));
+
+        for (UINT i = 0; i < 2; ++i) {
+            D3D11_SAMPLER_DESC desc{};
+            desc.Filter = i ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
+            desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+            DX(device->CreateSamplerState(&desc, &sampler[i]));
+        }
+        verify();
+    }
+
+    std::string profile() const {
+        if (downlevel()) return renderer + (level == D3D_FEATURE_LEVEL_10_0 ? " FL10.0" : " FL10.1") + " SM4.0 DXBC";
+        return renderer + (level == D3D_FEATURE_LEVEL_11_1 ? " FL11.1" : " FL11.0") + " SM5.0 DXBC";
+    }
+
+    bool downlevel() const {
+        return level < D3D_FEATURE_LEVEL_11_0;
+    }
+
+    void verify() {
+        validate<ID3D11InfoQueue, D3D11_MESSAGE>(messages.Get());
+    }
+
+    void finish() {
+        D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+        ComPtr<ID3D11Query> event;
+        DX(device->CreateQuery(&desc, &event));
+        context->End(event.Get());
+        context->Flush();
+        HRESULT status;
+        while ((status = context->GetData(event.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH)) == S_FALSE) {
+            SwitchToThread();
+        }
+        check(status, "ID3D11DeviceContext::GetData");
+    }
+
+    void close() {
+        context->ClearState();
+        finish();
+        swap.Reset();
+        programs.clear();
+        textures.clear();
+        buffers.clear();
+        states.clear();
+        kernels.clear();
+        constants.Reset();
+        for (auto& s : sampler) s.Reset();
+        context->Flush();
+        context.Reset();
+        if (debug) DX(debug->ReportLiveDeviceObjects(D3D11_RLDO_DETAIL));
+        verify();
+    }
+
+    void begin(UINT w, UINT h) {
+        if (width == w && height == h) return;
+
+        context->ClearState();
+        finish();
+        textures.erase(0);
+        resize(w, h);
+        texture(0, w, h, true, {});
+    }
+
+    void present(bool vsync) {
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+        ComPtr<ID3D11Texture2D> back;
+        DX(swap->GetBuffer(0, IID_PPV_ARGS(&back)));
+        context->CopyResource(back.Get(), textures.at(0).image.Get());
+        flip(device.Get(), vsync);
+        verify();
+    }
+
+    Bytes capture() {
+        const auto& image = textures.at(0).image;
+        ComPtr<ID3D11Texture2D> staging;
+        D3D11_TEXTURE2D_DESC desc{};
+        image->GetDesc(&desc);
+        desc.BindFlags = 0;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        DX(device->CreateTexture2D(&desc, nullptr, &staging));
+        context->CopyResource(staging.Get(), image.Get());
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        DX(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+        auto data = pixels(mapped.pData, mapped.RowPitch);
+        context->Unmap(staging.Get(), 0);
+        verify();
+        return data;
+    }
+
+    void clear(UINT id, UINT flags, const float* color) {
+        auto& target = textures.at(id);
+        unbind();
+        if (flags & 1) context->ClearRenderTargetView(target.rtv.Get(), color);
+        if ((flags & 6) && target.depth) context->ClearDepthStencilView(target.depth.Get(), flags >> 1, 1, 0);
+    }
+
+    void program(UINT id, const Bytes& vs, const Bytes& ps) {
+        Program p;
+        p.code = compile(vs, "VSMain", downlevel() ? "vs_4_0" : "vs_5_0");
+        auto fragment = compile(ps, "PSMain", downlevel() ? "ps_4_0" : "ps_5_0");
+        DX(device->CreateVertexShader(p.code->GetBufferPointer(), p.code->GetBufferSize(), nullptr, &p.vertex));
+        DX(device->CreatePixelShader(fragment->GetBufferPointer(), fragment->GetBufferSize(), nullptr, &p.pixel));
+        programs.emplace(id, std::move(p));
+    }
+
+    void buffer(UINT id, UINT bytes, UINT flags) {
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = bytes;
+        if (flags & 1) desc.BindFlags |= D3D11_BIND_VERTEX_BUFFER;
+        if (flags & 2) desc.BindFlags |= D3D11_BIND_INDEX_BUFFER;
+        if (flags & 4) {
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        }
+        if (flags & 8) desc.MiscFlags |= D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS;
+        if (flags & 16) {
+            desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
+            desc.MiscFlags |= D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+        }
+        ComPtr<ID3D11Buffer> resource;
+        DX(device->CreateBuffer(&desc, nullptr, &resource));
+        buffers.emplace(id, std::move(resource));
+    }
+
+    void write(UINT id, UINT offset, const void* data, UINT size) {
+        D3D11_BOX range{offset, 0, 0, offset + size, 1, 1};
+        context->UpdateSubresource(buffers.at(id).Get(), 0, &range, data, 0, 0);
+    }
+
+    void copy(UINT src, UINT dst, UINT size, UINT from, UINT to) {
+        D3D11_BOX range{from, 0, 0, from + size, 1, 1};
+        context->CopySubresourceRegion(buffers.at(dst).Get(), 0, to, 0, 0, buffers.at(src).Get(), 0, &range);
+    }
+
+    bool ready(UINT id) {
+        auto buffer = buffers.at(id).Get();
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        auto hr = context->Map(buffer, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return false;
+        check(hr, "Map readback");
+        context->Unmap(buffer, 0);
+        return true;
+    }
+
+    Bytes read(UINT id, UINT offset, UINT size) {
+        auto resource = buffers.at(id).Get();
+        D3D11_BUFFER_DESC desc{};
+        resource->GetDesc(&desc);
+        require(size <= desc.ByteWidth && offset <= desc.ByteWidth - size, "Read exceeds allocation");
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        DX(context->Map(resource, 0, D3D11_MAP_READ, 0, &mapped));
+        auto start = static_cast<BYTE*>(mapped.pData) + offset;
+        Bytes data(start, start + size);
+        context->Unmap(resource, 0);
+        return data;
+    }
+
+    void texture(UINT id, UINT w, UINT h, bool depth, const Bytes& pixels) {
+        Texture t;
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = w;
+        desc.Height = h;
+        desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+        desc.Format = colorFormat;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (pixels.empty()) desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+
+        D3D11_SUBRESOURCE_DATA data{pixels.data(), w * 4, 0};
+        DX(device->CreateTexture2D(&desc, pixels.empty() ? nullptr : &data, &t.image));
+        DX(device->CreateShaderResourceView(t.image.Get(), nullptr, &t.srv));
+        if (pixels.empty()) DX(device->CreateRenderTargetView(t.image.Get(), nullptr, &t.rtv));
+
+        if (depth) {
+            desc.Format = depthFormat;
+            desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+            ComPtr<ID3D11Texture2D> attachment;
+            DX(device->CreateTexture2D(&desc, nullptr, &attachment));
+            DX(device->CreateDepthStencilView(attachment.Get(), nullptr, &t.depth));
+        }
+        textures.emplace(id, std::move(t));
+    }
+
+    void unbind() {
+        ID3D11ShaderResourceView* empty = nullptr;
+        context->PSSetShaderResources(0, 1, &empty);
+        context->OMSetRenderTargets(0, nullptr, nullptr);
+    }
+
+    State& state(UINT key) {
+        if (auto it = states.find(key); it != states.end()) return it->second;
+
+        D3D11_RASTERIZER_DESC raster{};
+        D3D11_DEPTH_STENCIL_DESC depth{};
+        D3D11_BLEND_DESC blend{};
+        pipeline(key, raster, depth, blend);
+        raster.ScissorEnable = TRUE;
+        State s;
+        DX(device->CreateRasterizerState(&raster, &s.raster));
+        DX(device->CreateDepthStencilState(&depth, &s.depth));
+        DX(device->CreateBlendState(&blend, &s.blend));
+        return states.emplace(key, std::move(s)).first->second;
+    }
+
+    void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
+        auto& p = programs.at(d.program);
+        auto& target = textures.at(d.target);
+        auto& s = state(d.state);
+        unbind();
+        context->OMSetRenderTargets(1, target.rtv.GetAddressOf(), target.depth.Get());
+        context->OMSetBlendState(s.blend.Get(), nullptr, UINT_MAX);
+        context->OMSetDepthStencilState(s.depth.Get(), 0);
+        context->RSSetState(s.raster.Get());
+        D3D11_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
+        D3D11_RECT scissor{d.left, d.top, d.right, d.bottom};
+        context->RSSetViewports(1, &viewport);
+        context->RSSetScissorRects(1, &scissor);
+
+        const auto first = reinterpret_cast<const BYTE*>(layout.data());
+        auto& format = p.layouts[Bytes(first, first + layout.size() * sizeof(Attribute))];
+        if (!format) {
+            auto input = elements<D3D11_INPUT_ELEMENT_DESC>(layout);
+            DX(device->CreateInputLayout(input.data(), UINT(input.size()), p.code->GetBufferPointer(),
+                p.code->GetBufferSize(), &format));
+        }
+        context->IASetInputLayout(format.Get());
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->IASetVertexBuffers(0, 1, buffers.at(d.vertex).GetAddressOf(), &d.stride, &d.offset);
+        if (d.instances) context->IASetVertexBuffers(1, 1, buffers.at(d.instances).GetAddressOf(), &d.instanceStride, &d.instanceOffset);
+        if (d.index) context->IASetIndexBuffer(buffers.at(d.index).Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        memcpy(mapped.pData, data.data(), sizeof(data));
+        context->Unmap(constants.Get(), 0);
+        context->VSSetShader(p.vertex.Get(), nullptr, 0);
+        context->PSSetShader(p.pixel.Get(), nullptr, 0);
+        context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
+        context->PSSetConstantBuffers(0, 1, constants.GetAddressOf());
+        if (d.texture) context->PSSetShaderResources(0, 1, textures.at(d.texture).srv.GetAddressOf());
+        context->PSSetSamplers(0, 1, sampler[d.linear != 0].GetAddressOf());
+
+        if (d.indirect) context->DrawIndexedInstancedIndirect(buffers.at(d.indirect).Get(), d.indirectOffset);
+        else if (d.index) context->DrawIndexedInstanced(d.count, d.instanceCount, 0, d.baseVertex, d.firstInstance);
+        else context->DrawInstanced(d.count, d.instanceCount, d.first, d.firstInstance);
+    }
+
+    void kernel(UINT id, const Bytes& source) {
+        auto code = compile(source, "CSMain", "cs_5_0");
+        ComPtr<ID3D11ComputeShader> result;
+        DX(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &result));
+        kernels.emplace(id, std::move(result));
+    }
+
+    void dispatch(UINT id, const UINT* groups, const std::vector<Storage>& slots, const Constants& data) {
+        ID3D11Buffer* empty[2]{};
+        UINT zero[2]{};
+        context->IASetVertexBuffers(0, 2, empty, zero, zero);
+        context->IASetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
+        ComPtr<ID3D11UnorderedAccessView> views[8];
+        ID3D11UnorderedAccessView* bindings[8]{};
+        for (size_t i = 0; i < slots.size(); ++i) {
+            const auto& slot = slots[i];
+            D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
+            desc.Format = DXGI_FORMAT_R32_TYPELESS;
+            desc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+            desc.Buffer = {slot.start, slot.words, D3D11_BUFFER_UAV_FLAG_RAW};
+            DX(device->CreateUnorderedAccessView(buffers.at(slot.buffer).Get(), &desc, &views[i]));
+            bindings[i] = views[i].Get();
+        }
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        memcpy(mapped.pData, data.data(), sizeof(data));
+        context->Unmap(constants.Get(), 0);
+        context->CSSetShader(kernels.at(id).Get(), nullptr, 0);
+        context->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
+        context->CSSetUnorderedAccessViews(0, UINT(slots.size()), bindings, nullptr);
+        context->Dispatch(groups[0], groups[1], groups[2]);
+        ID3D11UnorderedAccessView* unbound[8]{};
+        context->CSSetUnorderedAccessViews(0, UINT(slots.size()), unbound, nullptr);
+    }
+
+    void release(UINT id) {
+        kernels.erase(id);
+        buffers.erase(id);
+        textures.erase(id);
+        programs.erase(id);
+    }
+};
+
+#define ARC_METHOD(name) Java_arc_d3d11_Native_##name
+#include "bridge.hpp"
+
+JNI_CALL(jstring, createDevice, jlong hwnd, jboolean debug, jint limit) {
+    return openDevice(env, hwnd, debug, limit);
+} FAILURE(nullptr)
+
+JNI_CALL(jboolean, downlevel) {
+    return gpu().downlevel();
+} FAILURE(false)

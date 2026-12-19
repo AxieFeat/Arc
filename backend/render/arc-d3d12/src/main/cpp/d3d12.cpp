@@ -1,0 +1,402 @@
+#include "commands.hpp"
+
+struct Texture {
+    Resource image, depth;
+    Heap rtv, dsv;
+    D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+};
+
+struct Program {
+    Bytes vertex, pixel;
+    std::map<Bytes, ComPtr<ID3D12PipelineState>> pipelines;
+};
+
+#include "rays.hpp"
+
+struct Device : Rays {
+    ComPtr<ID3D12RootSignature> roots[2];
+    ComPtr<ID3D12CommandSignature> indirect;
+    std::unordered_map<UINT, Program> programs;
+    ComPtr<ID3D12RootSignature> computeRoot;
+    std::unordered_map<UINT, ComPtr<ID3D12PipelineState>> kernels;
+
+    Device(HWND window, bool validation, bool gpuValidation) : Rays(window, validation, gpuValidation) {
+        for (UINT i = 0; i < 2; ++i) roots[i] = signature(i != 0);
+
+        D3D12_INDIRECT_ARGUMENT_DESC argument{};
+        argument.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
+        D3D12_COMMAND_SIGNATURE_DESC desc{};
+        desc.ByteStride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
+        desc.NumArgumentDescs = 1;
+        desc.pArgumentDescs = &argument;
+        DX(device->CreateCommandSignature(&desc, nullptr, IID_PPV_ARGS(&indirect)));
+        verify();
+    }
+
+    std::string profile() const {
+        return renderer + " SM6.0 DXIL" + (features == 3 ? " DXR1.1 SM6.5" : features == 2 ? " DXR1.0 SM6.3" : " no DXR")
+            + (gpuValidation ? " GBV" : "");
+    }
+
+    void close() {
+        finish();
+        textures.clear();
+        buffers.clear();
+        programs.clear();
+        kernels.clear();
+        computeRoot.Reset();
+        indirect.Reset();
+        for (auto& root : roots) root.Reset();
+        resetRays();
+        shutdown();
+    }
+
+    ComPtr<ID3D12RootSignature> signature(bool linear) {
+        D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0, 0};
+        D3D12_ROOT_PARAMETER parameters[2]{};
+        parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        parameters[0].Constants = {0, 0, sizeof(Constants) / 4};
+        parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        parameters[1].DescriptorTable = {1, &range};
+        parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        D3D12_STATIC_SAMPLER_DESC sampler{};
+        sampler.Filter = linear ? D3D12_FILTER_MIN_MAG_MIP_LINEAR : D3D12_FILTER_MIN_MAG_MIP_POINT;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
+        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        sampler.MaxAnisotropy = 1;
+
+        D3D12_ROOT_SIGNATURE_DESC desc{2, parameters, 1, &sampler, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
+        ComPtr<ID3DBlob> code, error;
+        auto hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &code, &error);
+        check(hr, error ? static_cast<const char*>(error->GetBufferPointer()) : "D3D12SerializeRootSignature");
+        ComPtr<ID3D12RootSignature> result;
+        DX(device->CreateRootSignature(0, code->GetBufferPointer(), code->GetBufferSize(), IID_PPV_ARGS(&result)));
+        return result;
+    }
+
+    void transition(Texture& texture, D3D12_RESOURCE_STATES state) {
+        barrier(texture.image.Get(), texture.state, state);
+        texture.state = state;
+    }
+
+    void begin(UINT w, UINT h) {
+        if (width != w || height != h) {
+            finish();
+            textures.erase(0);
+            resize(w, h);
+            texture(0, w, h, true, {});
+        }
+        record();
+    }
+
+    void present(bool vsync) {
+        auto& target = textures.at(0);
+        ComPtr<ID3D12Resource> back;
+        DX(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)));
+        transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barrier(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyResource(back.Get(), target.image.Get());
+        barrier(back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+        submit();
+        flip(device.Get(), vsync);
+        verify();
+    }
+
+    D3D12_TEXTURE_COPY_LOCATION footprint(ID3D12Resource* buffer, UINT offset, UINT w, UINT h) {
+        D3D12_TEXTURE_COPY_LOCATION location{};
+        location.pResource = buffer;
+        location.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        constexpr UINT alignment = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+        const auto pitch = (w * 4 + alignment - 1) & ~(alignment - 1);
+        location.PlacedFootprint = {offset, {colorFormat, w, h, 1, pitch}};
+        return location;
+    }
+
+    Bytes capture() {
+        record();
+        auto& target = textures.at(0);
+        transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        auto dst = footprint(nullptr, 0, width, height);
+        UINT pitch = dst.PlacedFootprint.Footprint.RowPitch;
+        auto staging = storage(UINT64(pitch) * height, D3D12_HEAP_TYPE_READBACK);
+        dst.pResource = staging.Get();
+        D3D12_TEXTURE_COPY_LOCATION src{};
+        src.pResource = target.image.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        finish();
+
+        void* address = nullptr;
+        DX(staging->Map(0, nullptr, &address));
+        auto data = pixels(address, pitch);
+        D3D12_RANGE empty{};
+        staging->Unmap(0, &empty);
+        return data;
+    }
+
+    void clear(UINT id, UINT flags, const float* color) {
+        auto& target = textures.at(id);
+        transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        if (flags & 1) list->ClearRenderTargetView(target.rtv->GetCPUDescriptorHandleForHeapStart(), color, 0, nullptr);
+        if ((flags & 6) && target.dsv) {
+            list->ClearDepthStencilView(target.dsv->GetCPUDescriptorHandleForHeapStart(),
+                D3D12_CLEAR_FLAGS(flags >> 1), 1, 0, 0, nullptr);
+        }
+    }
+
+    void program(UINT id, const Bytes& vs, const Bytes& ps) {
+        programs.emplace(id, Program{vs, ps, {}});
+    }
+
+    void buffer(UINT id, UINT bytes, UINT flags) {
+        const bool readback = flags & 4;
+        auto access = flags & 16 ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
+        auto resource = storage(bytes, readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT, access);
+        buffers.emplace(id, Buffer{resource, bytes, readback});
+    }
+
+    void write(UINT id, UINT offset, const void* data, UINT size) {
+        auto upload = stage(size);
+        memcpy(upload.data, data, size);
+        auto dst = use(buffers.at(id), D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyBufferRegion(dst, offset, upload.resource, upload.offset, size);
+    }
+
+    void copy(UINT src, UINT dst, UINT size, UINT from, UINT to) {
+        auto source = use(buffers.at(src), D3D12_RESOURCE_STATE_COPY_SOURCE);
+        if (src == dst) {
+            auto temp = storage(size, D3D12_HEAP_TYPE_DEFAULT);
+            barrier(temp.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyBufferRegion(temp.Get(), 0, source, from, size);
+            barrier(temp.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            source = temp.Get();
+            retire(source);
+            from = 0;
+        }
+        auto destination = use(buffers.at(dst), D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyBufferRegion(destination, to, source, from, size);
+    }
+
+    bool ready(UINT id) {
+        return fence->GetCompletedValue() >= buffers.at(id).lastWrite;
+    }
+
+    Bytes read(UINT id, UINT offset, UINT size) {
+        auto& buffer = buffers.at(id);
+        require(buffer.readback && buffer.lastWrite <= submitted, "Submit readback first");
+        require(size <= buffer.size && offset <= buffer.size - size, "Read exceeds allocation");
+        wait(buffer.lastWrite);
+        D3D12_RANGE range{offset, offset + size};
+        BYTE* address = nullptr;
+        DX(buffer.resource->Map(0, &range, reinterpret_cast<void**>(&address)));
+        Bytes data(address + offset, address + offset + size);
+        D3D12_RANGE empty{};
+        buffer.resource->Unmap(0, &empty);
+        return data;
+    }
+
+    void texture(UINT id, UINT w, UINT h, bool depth, const Bytes& pixels) {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = w;
+        desc.Height = h;
+        desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+        desc.Format = colorFormat;
+        if (pixels.empty()) desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+
+        Texture target;
+        target.image = allocate(D3D12_HEAP_TYPE_DEFAULT, desc, target.state);
+        if (pixels.empty()) {
+            target.rtv = heap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+            device->CreateRenderTargetView(target.image.Get(), nullptr, target.rtv->GetCPUDescriptorHandleForHeapStart());
+        } else {
+            auto src = footprint(nullptr, 0, w, h);
+            const UINT pitch = src.PlacedFootprint.Footprint.RowPitch;
+            auto allocation = stage(pitch * h);
+            for (UINT y = 0; y < h; ++y) memcpy(allocation.data + y * pitch, pixels.data() + y * w * 4, w * 4);
+            src.pResource = allocation.resource;
+            src.PlacedFootprint.Offset = allocation.offset;
+            D3D12_TEXTURE_COPY_LOCATION dst{};
+            dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            dst.pResource = target.image.Get();
+            transition(target, D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+            transition(target, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        }
+
+        if (depth) {
+            desc.Format = depthFormat;
+            desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+            target.depth = allocate(D3D12_HEAP_TYPE_DEFAULT, desc, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            target.dsv = heap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+            device->CreateDepthStencilView(target.depth.Get(), nullptr, target.dsv->GetCPUDescriptorHandleForHeapStart());
+        }
+        textures.emplace(id, std::move(target));
+    }
+
+    ID3D12PipelineState* state(const Draw& d, const std::vector<Attribute>& layout, bool depth) {
+        auto& program = programs.at(d.program);
+        auto first = reinterpret_cast<const BYTE*>(layout.data());
+        Bytes key(first, first + layout.size() * sizeof(Attribute));
+        key.insert(key.end(), {BYTE(d.state), BYTE(d.state >> 8), BYTE(d.linear), BYTE(depth)});
+        auto& value = program.pipelines[key];
+        if (value) return value.Get();
+
+        auto inputs = elements<D3D12_INPUT_ELEMENT_DESC>(layout);
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+        desc.pRootSignature = roots[d.linear != 0].Get();
+        desc.VS = {program.vertex.data(), program.vertex.size()};
+        desc.PS = {program.pixel.data(), program.pixel.size()};
+        desc.InputLayout = {inputs.data(), UINT(inputs.size())};
+        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        desc.SampleMask = UINT_MAX;
+        desc.SampleDesc.Count = 1;
+        desc.NumRenderTargets = 1;
+        desc.RTVFormats[0] = colorFormat;
+        if (depth) desc.DSVFormat = depthFormat;
+        pipeline(depth ? d.state : d.state & ~12u, desc.RasterizerState, desc.DepthStencilState, desc.BlendState);
+        DX(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&value)));
+        return value.Get();
+    }
+
+    void vertex(UINT slot, UINT id, UINT offset, UINT stride) {
+        auto& buffer = buffers.at(id);
+        const auto address = use(buffer, D3D12_RESOURCE_STATE_GENERIC_READ)->GetGPUVirtualAddress();
+        D3D12_VERTEX_BUFFER_VIEW view{address + offset, buffer.size - offset, stride};
+        list->IASetVertexBuffers(slot, 1, &view);
+    }
+
+    void bind(UINT texture) {
+        require(frame->cursor < capacity, "Frame descriptor capacity exceeded");
+        auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+        auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
+        cpu.ptr += frame->cursor * increment;
+        gpu.ptr += frame->cursor++ * increment;
+        if (texture) {
+            auto& source = textures.at(texture);
+            transition(source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            device->CreateShaderResourceView(source.image.Get(), nullptr, cpu);
+        } else {
+            D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
+            nullView.Format = colorFormat;
+            nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            nullView.Texture2D.MipLevels = 1;
+            device->CreateShaderResourceView(nullptr, &nullView, cpu);
+        }
+        list->SetGraphicsRootDescriptorTable(1, gpu);
+    }
+
+    void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
+        auto& target = textures.at(d.target);
+        transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        auto rtv = target.rtv->GetCPUDescriptorHandleForHeapStart();
+        auto dsv = target.dsv ? target.dsv->GetCPUDescriptorHandleForHeapStart() : D3D12_CPU_DESCRIPTOR_HANDLE{};
+        list->OMSetRenderTargets(1, &rtv, FALSE, target.dsv ? &dsv : nullptr);
+        list->SetGraphicsRootSignature(roots[d.linear != 0].Get());
+        list->SetPipelineState(state(d, layout, target.depth != nullptr));
+        list->SetGraphicsRoot32BitConstants(0, UINT(data.size()), data.data(), 0);
+        bind(d.texture);
+        D3D12_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
+        D3D12_RECT scissor{d.left, d.top, d.right, d.bottom};
+        list->RSSetViewports(1, &viewport);
+        list->RSSetScissorRects(1, &scissor);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        vertex(0, d.vertex, d.offset, d.stride);
+        if (d.instances) vertex(1, d.instances, d.instanceOffset, d.instanceStride);
+        if (d.index) {
+            auto& index = buffers.at(d.index);
+            const auto address = use(index, D3D12_RESOURCE_STATE_GENERIC_READ)->GetGPUVirtualAddress();
+            D3D12_INDEX_BUFFER_VIEW view{address + d.indexOffset, index.size - d.indexOffset,
+                d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT};
+            list->IASetIndexBuffer(&view);
+        }
+        if (d.indirect) {
+            auto arguments = use(buffers.at(d.indirect), D3D12_RESOURCE_STATE_GENERIC_READ);
+            list->ExecuteIndirect(indirect.Get(), 1, arguments, d.indirectOffset, nullptr, 0);
+        } else if (d.index) {
+            list->DrawIndexedInstanced(d.count, d.instanceCount, 0, d.baseVertex, d.firstInstance);
+        } else {
+            list->DrawInstanced(d.count, d.instanceCount, d.first, d.firstInstance);
+        }
+    }
+
+    void kernel(UINT id, const Bytes& code) {
+        if (!computeRoot) {
+            D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 8, 0, 0, 0};
+            D3D12_ROOT_PARAMETER parameters[2]{};
+            parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+            parameters[0].Constants = {0, 0, sizeof(Constants) / 4};
+            parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            parameters[1].DescriptorTable = {1, &range};
+            D3D12_ROOT_SIGNATURE_DESC root{2, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
+            ComPtr<ID3DBlob> blob;
+            DX(D3D12SerializeRootSignature(&root, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr));
+            DX(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&computeRoot)));
+        }
+        D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+        desc.pRootSignature = computeRoot.Get();
+        desc.CS = {code.data(), code.size()};
+        ComPtr<ID3D12PipelineState> result;
+        DX(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&result)));
+        kernels.emplace(id, std::move(result));
+    }
+
+    void dispatch(UINT id, const UINT* groups, const std::vector<Storage>& slots, const Constants& data) {
+        require(frame->cursor <= capacity - 8, "Frame descriptor capacity exceeded");
+        auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+        auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
+        cpu.ptr += frame->cursor * increment;
+        gpu.ptr += frame->cursor * increment;
+        frame->cursor += 8;
+        for (size_t i = 0; i < 8; ++i) {
+            D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
+            view.Format = DXGI_FORMAT_R32_TYPELESS;
+            view.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+            view.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+            view.Buffer.NumElements = 1;
+            ID3D12Resource* resource = nullptr;
+            if (i < slots.size()) {
+                const auto& slot = slots[i];
+                auto& buffer = buffers.at(slot.buffer);
+                resource = use(buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                view.Buffer.FirstElement = slot.start;
+                view.Buffer.NumElements = slot.words;
+            }
+            device->CreateUnorderedAccessView(resource, nullptr, &view, cpu);
+            cpu.ptr += increment;
+        }
+
+        list->SetComputeRootSignature(computeRoot.Get());
+        list->SetPipelineState(kernels.at(id).Get());
+        list->SetComputeRoot32BitConstants(0, UINT(data.size()), data.data(), 0);
+        list->SetComputeRootDescriptorTable(1, gpu);
+        list->Dispatch(groups[0], groups[1], groups[2]);
+        D3D12_RESOURCE_BARRIER written{};
+        written.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        list->ResourceBarrier(1, &written);
+    }
+
+    void release(UINT id) {
+        releaseRay(id);
+        if (auto kernel = kernels.extract(id)) retire(kernel.mapped().Get());
+        if (auto resource = buffers.extract(id)) retire(resource.mapped().resource.Get());
+        if (auto target = textures.extract(id)) {
+            retire(target.mapped().image.Get());
+            retire(target.mapped().depth.Get());
+        }
+        if (auto shader = programs.extract(id)) {
+            for (auto& [_, pso] : shader.mapped().pipelines) retire(pso.Get());
+        }
+    }
+};
+
+#define ARC_METHOD(name) Java_arc_d3d12_Native_##name
+#include "bridge.hpp"
+#include "dxr.hpp"
+
+JNI_CALL(jstring, createDevice, jlong hwnd, jboolean debug, jboolean validation) {
+    return openDevice(env, hwnd, debug, validation);
+} FAILURE(nullptr)

@@ -1,12 +1,15 @@
 package arc.vk.shader
 
 import arc.asset.StringAsset
+import arc.graphics.BufferUsage
 import arc.graphics.EmptyShaderInstance
+import arc.graphics.GraphicsBuffer
 import arc.shader.BinaryShader
 import arc.shader.ShaderInstance
 import arc.shader.ShaderSettings
 import arc.shader.UniformBuffer
 import arc.shader.UniformProvider
+import arc.vk.graphics.VkGraphicsBuffer
 import arc.vk.graphics.VkResource
 import java.nio.ByteBuffer
 import korlibs.math.geom.Matrix3
@@ -66,6 +69,14 @@ internal class VkShaderInstance(
 
     override fun addProvider(provider: UniformProvider) {
         providers.add(provider)
+    }
+
+    override fun bindStorage(name: String, buffer: GraphicsBuffer) {
+        val current = program
+        val binding = current.source.buffers[name] ?: error("Unknown storage block $name")
+        require(buffer is VkGraphicsBuffer && buffer.device === context.device && BufferUsage.STORAGE in buffer.usage)
+        require(buffer.size <= context.capabilities.maxStorageBufferRange)
+        current.storage[binding - current.units.size - current.blocks.size] = buffer
     }
 
     override fun uploadUniformBuffer(name: String, buffer: UniformBuffer) {

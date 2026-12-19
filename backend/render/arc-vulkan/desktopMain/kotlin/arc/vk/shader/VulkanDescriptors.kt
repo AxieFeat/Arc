@@ -51,7 +51,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
 
         val samplers = program.units.size
         val blocks = program.blocks.size
-        val count = samplers + blocks + if (program.source.dynamic) 1 else 0
+        val count = samplers + blocks + program.storage.size + if (program.source.dynamic) 1 else 0
         if (lookup.data.size != count * 2 + 1) lookup = Bindings(count)
         val key = lookup.data
         key[0] = program.descriptors
@@ -71,13 +71,20 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             key[2 + (samplers + i) * 2] = buffer.size.toLong()
         }
 
+        for (i in program.storage.indices) {
+            val buffer = program.storage[i] ?: error("Missing storage block ${program.source.buffers.keys.elementAt(i)}")
+            buffer.requireInitialized(0, buffer.size)
+            key[1 + (samplers + blocks + i) * 2] = buffer.useHandle()
+            key[2 + (samplers + blocks + i) * 2] = buffer.size
+        }
+
         val offsets = if (program.source.dynamic) {
             stack.ints(writeUniforms(program, key))
         } else null
 
         val set = sets[lookup] ?: run {
             val allocated = allocate(stack, program.descriptors)
-            update(stack, allocated, samplers, blocks, key)
+            update(stack, allocated, program, key)
             sets[lookup] = allocated
             lookup = Bindings(count)
             allocated
@@ -124,12 +131,14 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     }
 
     private fun createPool(stack: MemoryStack): Long {
-        val sizes = VkDescriptorPoolSize.calloc(5, stack)
+        val rays = device.physical.rays.enabled
+        val sizes = VkDescriptorPoolSize.calloc(if (rays) 6 else 5, stack)
         sizes[0].set(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SET_COUNT)
         sizes[1].set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_COUNT)
         sizes[2].set(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, SET_COUNT)
         sizes[3].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SET_COUNT)
         sizes[4].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SET_COUNT)
+        if (rays) sizes[sizes.limit() - 1].set(org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, SET_COUNT)
 
         val info = VkDescriptorPoolCreateInfo.calloc(stack).`sType$Default`()
             .maxSets(SET_COUNT)
@@ -139,7 +148,9 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
         return result[0]
     }
 
-    private fun update(stack: MemoryStack, set: Long, samplers: Int, blocks: Int, key: LongArray) {
+    private fun update(stack: MemoryStack, set: Long, program: VulkanProgram, key: LongArray) {
+        val samplers = program.units.size
+        val blocks = program.blocks.size
         val count = key.size / 2
         val writes = VkWriteDescriptorSet.calloc(count, stack)
         for (i in 0 until count) {
@@ -154,7 +165,11 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
                     .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                 write.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo(info)
             } else {
-                val type = if (i < samplers + blocks) VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER else VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
+                val type = when {
+                    i < samplers + blocks -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                    i < samplers + blocks + program.storage.size -> org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                    else -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
+                }
                 val info = VkDescriptorBufferInfo.calloc(1, stack).buffer(handle).range(value)
                 write.descriptorType(type).pBufferInfo(info)
             }

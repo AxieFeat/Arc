@@ -30,10 +30,12 @@ internal class VulkanBuffer(
     private val device: VulkanDevice,
     val size: Int,
     usage: Int,
-    allowStaging: Boolean = false
+    allowStaging: Boolean = false,
+    deviceOnly: Boolean = false
 ) : Cleanable {
 
     val handle: Long
+    val allocatedBytes: Long
     private val mapping: ByteBuffer?
     val mapped get() = checkNotNull(mapping)
     val hostVisible get() = mapping != null
@@ -55,7 +57,7 @@ internal class VulkanBuffer(
             val transfer = if (allowStaging) VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT else 0
             val memory = VmaAllocationCreateInfo.calloc(stack)
                 .usage(if (host) VMA_MEMORY_USAGE_AUTO_PREFER_HOST else VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE)
-                .flags(VMA_ALLOCATION_CREATE_MAPPED_BIT or access or transfer)
+                .flags(if (deviceOnly) 0 else VMA_ALLOCATION_CREATE_MAPPED_BIT or access or transfer)
 
             val buffer = stack.mallocLong(1)
             val block = stack.mallocPointer(1)
@@ -63,6 +65,7 @@ internal class VulkanBuffer(
             vkCheck(vmaCreateBuffer(device.allocator, info, memory, buffer, block, details), "Allocate $size byte buffer")
             handle = buffer[0]
             allocation = block[0]
+            allocatedBytes = details.size()
             mapping = MemoryUtil.memByteBufferSafe(details.pMappedData(), size)
         }
     }

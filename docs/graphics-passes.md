@@ -1,6 +1,6 @@
 # Scoped graphics, targets and streaming migration
 
-The public additions live in `arc.graphics`; they contain no UI types. `RenderContext.capabilities` reports scoped passes, scissor, typed state, render targets and stencil-mask support. Legacy implementations inherit explicit unsupported operations. Vulkan remains experimental: its existing drawer and empty state methods are not evidence of support.
+The public additions live in `arc.graphics`; they contain no UI types. `RenderContext.capabilities` reports scoped passes, scissor, typed state, render targets and stencil-mask support. Legacy implementations inherit explicit unsupported operations. The desktop Vulkan driver implements scoped restoration, typed state and offscreen targets. Check the current device capabilities before requesting optional formats or sample counts.
 
 ```kotlin
 import arc.graphics.BlendState
@@ -37,7 +37,7 @@ Baseline was recorded at `419619a2ec7147e76d9b696af823d0ecdeb3e684`, branch `dev
 .\gradlew.bat :arc-opengl:graphicsRegression :arc-opengles:compileKotlin --offline --no-daemon --console=plain
 ```
 
-Verified on Windows 11/JDK 21.0.10/Gradle 9.6.1/Kotlin 2.4.10, OpenGL 4.1.0 NVIDIA 617.42/RTX 4060 Ti. The hidden GPU check validates active-byte readback, exceptional native state restoration, scene preservation, empty scissor, exact stencil-mask pixels, resize and cleanup. Full all-unit snapshots cost about 2 ms in an early 100-sample run; declared unit zero reduced that cost. These microtimings are environment dependent and are not a UI throughput result. GLES compiles, but native GLES/ANGLE execution remains unverified. Pixzel's companion graphics fixture additionally verifies two unshared OpenGL contexts with colliding resource IDs.
+Verified on Windows 11/JDK 21.0.10/Gradle 9.6.1/Kotlin 2.4.10, OpenGL 4.1.0 NVIDIA 617.42/RTX 4060 Ti. The hidden GPU check validates active-byte readback, exceptional native state restoration, scene preservation, empty scissor, exact stencil-mask pixels, resize and cleanup. Full all-unit snapshots cost about 2 ms in an early 100-sample run; declared unit zero reduced that cost. These microtimings are environment dependent and are not a UI throughput result. The newer [desktop scenarios](roadmap/slices/README.md) include GLES via ANGLE, OpenGL and Vulkan. Pixzel's companion graphics fixture additionally verifies two unshared OpenGL contexts with colliding resource IDs.
 
 ## Context generations
 

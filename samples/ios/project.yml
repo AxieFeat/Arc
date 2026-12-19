@@ -1,0 +1,29 @@
+name: ArcMobile
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  ArcMobile:
+    type: application
+    platform: iOS
+    sources:
+      - ArcMobile.swift
+      - Portable.metal
+      - path: ../../arc-samples/commonMain/resources/arc/samples/control.png
+        buildPhase: resources
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: arc.samples.ios
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+      ENABLE_USER_SCRIPT_SANDBOXING: NO
+      FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../../arc-samples/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+      OTHER_LDFLAGS: "$(inherited) -framework ArcSamples"
+      SWIFT_VERSION: "5.0"
+    preBuildScripts:
+      - name: Build ArcSamples
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          cd "$SRCROOT/../.."
+          ./gradlew :arc-samples:embedAndSignAppleFrameworkForXcode

@@ -41,6 +41,23 @@ abstract class AbstractDrawer(private val context: RenderContext) : Drawer {
         drawGeometry(command)
     }
 
+    final override fun drawIndexedIndirect(mesh: Mesh, commands: IndexedCommands, instances: InstanceBuffer?) {
+        val device = context.device
+        val limits = device.capabilities.geometry
+        require(mesh.indices != null && mesh.count > 0) { "Indirect draw requires indexed geometry" }
+        require(commands.capacity <= limits.maxIndirectDraws) { "Indirect draw capacity exceeds device limit" }
+        require(commands.arguments.buffer.device === device) { "Foreign argument buffer" }
+        commands.arguments.buffer.requireInitialized(commands.arguments.offset, commands.bytes)
+        commands.count?.let {
+            require(limits.indirectCount && it.buffer.device === device) { "Unsupported indirect count buffer" }
+            it.buffer.requireInitialized(it.offset, Int.SIZE_BYTES.toLong())
+        }
+
+        val command = GeometryDraw(mesh, MeshSection(0, mesh.count), instances, instances?.count ?: 1, 0, commands)
+        command.validate(device)
+        drawGeometry(command)
+    }
+
     protected open fun drawGeometry(draw: GeometryDraw): Unit = throw UnsupportedOperationException("Mesh drawing is unavailable")
 
     protected abstract fun drawVertices(buffer: VertexBuffer)

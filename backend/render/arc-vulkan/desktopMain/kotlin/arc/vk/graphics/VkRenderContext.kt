@@ -71,7 +71,10 @@ internal class VkRenderContext(
             instancing = true,
             baseVertex = true,
             firstInstance = true,
-            readback = true
+            readback = true,
+            maxIndirectDraws = if (gpu.physical.features.multiDrawIndirect()) limits.maxDrawIndirectCount().asLimit() else 1,
+            indirectCount = gpu.physical.profile.indirectCount,
+            indirectFirstInstance = gpu.physical.features.drawIndirectFirstInstance()
         ),
         scopedPass = true,
         scissor = true,
@@ -81,6 +84,13 @@ internal class VkRenderContext(
         nonSolidFill = gpu.physical.features.fillModeNonSolid(),
         logicOperations = gpu.physical.features.logicOp(),
         compute = gpu.physical.profile.compute,
+        stages = gpu.physical.stages,
+        timestamps = gpu.physical.timestampBits > 0,
+        accelerationStructures = gpu.physical.rays.enabled,
+        rayQuery = gpu.physical.rays.query,
+        rayPipeline = gpu.physical.rays.pipeline,
+        maxStorageBuffers = minOf(limits.maxPerStageDescriptorStorageBuffers().asLimit(), limits.maxDescriptorSetStorageBuffers().asLimit()),
+        maxStorageBufferRange = limits.maxStorageBufferRange().toUInt().toLong(),
         storageImages = gpu.physical.profile.storageImages,
         maxUniformBlockSize = limits.maxUniformBufferRange().asLimit(),
         maxTextureUnits = gpu.physical.maxTextureUnits,
@@ -109,7 +119,7 @@ internal class VkRenderContext(
         }
     }
 
-    private val encoder = VulkanEncoder(this)
+    internal val encoder = VulkanEncoder(this)
     private val passes = mutableMapOf<PassFormat, VulkanPass>()
     private val clearPasses = mutableMapOf<PassFormat, VulkanPass>()
     private val frames = mutableListOf<VulkanFrame>()
@@ -118,7 +128,8 @@ internal class VkRenderContext(
     private val nearest = lazy { VkTextureSampler(TextureSampling.NEAREST) }
     private val repeating = lazy { VkTextureSampler(TextureSampling.LINEAR, repeat = true) }
 
-    private var frameIndex = 0
+    var frameIndex = 0
+        private set
     private var previous: VulkanFrame? = null
     private var swapchain: VulkanSwapchain? = null
     private var invalid = false
@@ -476,6 +487,6 @@ internal class VkRenderContext(
 
     companion object {
 
-        private const val FRAMES_IN_FLIGHT = 2
+        const val FRAMES_IN_FLIGHT = 2
     }
 }

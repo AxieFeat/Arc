@@ -3,6 +3,8 @@ package arc.vk.graphics
 import arc.graphics.ComputeBinding
 import arc.graphics.ComputePipeline
 import arc.graphics.ComputeResource
+import arc.graphics.SampledImage
+import arc.graphics.TextureSampling
 import arc.graphics.StorageAccess
 import arc.graphics.StorageBuffer
 import arc.graphics.StorageImage
@@ -26,7 +28,7 @@ import org.lwjgl.vulkan.VkPushConstantRange
 import org.lwjgl.vulkan.VkShaderModuleCreateInfo
 import org.lwjgl.vulkan.VkWriteDescriptorSet
 
-internal class VkStorageImage(width: Int, height: Int) : VkResource(), StorageImage, VkSampledTexture {
+internal class VkStorageImage(val width: Int, val height: Int) : VkResource(), StorageImage, VkSampledTexture {
 
     override val repeat = false
     private val image = VulkanImage(device, width, height, VK.VK_IMAGE_USAGE_STORAGE_BIT or VK.VK_IMAGE_USAGE_SAMPLED_BIT)
@@ -76,7 +78,8 @@ internal class VkComputePipeline(
     init {
         require(words in 0..limits.maxPushConstantsSize().asLimit() / Int.SIZE_BYTES)
         require(bindings.count { it.image } <= limits.maxPerStageDescriptorStorageImages().asLimit())
-        require(bindings.count { !it.image } <= limits.maxPerStageDescriptorStorageBuffers().asLimit())
+        require(bindings.count { !it.image && !it.sampled } <= context.capabilities.maxStorageBuffers)
+        require(bindings.count { it.sampled } <= context.capabilities.maxTextureUnits)
         MemoryStack.stackPush().use { stack ->
             val shader = compile(stack, source)
             try {
@@ -119,8 +122,11 @@ internal class VkComputePipeline(
         }
     }
 
-    private fun descriptor(index: Int) =
-        if (bindings[index].image) VK.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE else VK.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+    private fun descriptor(index: Int) = when {
+        bindings[index].sampled -> VK.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+        bindings[index].image -> VK.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+        else -> VK.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+    }
 
     private fun createLayout(stack: MemoryStack) {
         val entries = VkDescriptorSetLayoutBinding.calloc(bindings.size, stack)
@@ -180,7 +186,20 @@ internal class VkComputePipeline(
         binding: ComputeBinding,
         resource: ComputeResource
     ) {
-        if (binding.image) {
+        if (binding.sampled) {
+            require(resource is SampledImage)
+            val texture = resource.texture
+            val sampler = resource.sampler
+            require(texture is VkSampledTexture && texture.resourceGeneration == resourceGeneration)
+            require(sampler is VkTextureSampler && sampler.resourceGeneration == resourceGeneration)
+            require(!texture.depth || sampler.sampling == TextureSampling.NEAREST)
+            sampler.checkOpen()
+            val info = VkDescriptorImageInfo.calloc(1, stack)
+                .imageView(texture.prepare().sampleView)
+                .sampler(sampler.handle)
+                .imageLayout(VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            write.pImageInfo(info)
+        } else if (binding.image) {
             require(resource is VkStorageImage && resource.resourceGeneration == resourceGeneration)
             require(resource.initialized || binding.access == StorageAccess.WRITE)
             val info = VkDescriptorImageInfo.calloc(1, stack)

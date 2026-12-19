@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.Channel
 /**
  * Ordered render-thread transport. One window owns native callbacks; listeners never install callbacks.
  */
+@Suppress("TooManyFunctions")
 class WindowEvents : AutoCloseable {
 
     private val queue = Channel<WindowEvent>(Channel.UNLIMITED)
@@ -121,6 +122,9 @@ class WindowEvents : AutoCloseable {
      * Reports a held pointer button only when its gesture is available to gameplay.
      */
     fun gameplayButtonDown(button: Int) = input.gameplayButtonDown(button)
+
+    /** Test one active contact after UI consumption. */
+    fun gameplayContactDown(id: Long) = input.gameplayContactDown(id)
 
     /**
      * Masks currently held gestures until release without synthesizing input events.

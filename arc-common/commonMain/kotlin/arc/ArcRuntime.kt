@@ -1,5 +1,8 @@
 package arc
 
+import arc.annotations.InternalApi
+import arc.graphics.FeaturePolicy
+
 /**
  * Selects one group of application, window and graphics factories.
  * Configure and use the application on the window owner's thread.
@@ -15,6 +18,10 @@ object ArcRuntime {
      * Features accepted for the current device. Empty before initialization and after close.
      */
     val enabledFeatures: Set<String> get() = application?.enabledFeatures.orEmpty()
+
+    /** Device creation must happen before the final capability check. */
+    @InternalApi
+    fun requested(id: String) = application?.requests?.get(id) ?: FeaturePolicy.DISABLED
 
     fun configure(block: DriverConfiguration.() -> Unit) {
         check(!configuring && application?.busy != true) { "Close the current application before configuring drivers" }

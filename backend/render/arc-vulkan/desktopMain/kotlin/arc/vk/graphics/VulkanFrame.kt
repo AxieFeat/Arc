@@ -52,6 +52,10 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
     private var submitted = 0L
     private val retired = mutableListOf<() -> Unit>()
 
+    private class ComputeBatch(val command: VkCommandBuffer, val signal: Long)
+
+    private val batches = mutableListOf<ComputeBatch>()
+    private var pending = 0
     val descriptors = VulkanDescriptors(device)
     val available: Long
     val command: VkCommandBuffer
@@ -131,21 +135,47 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
         return target
     }
 
+    /** Both queues belong to the same family. The frame fence also retires the compute work. */
+    fun compute(stack: MemoryStack, record: (VkCommandBuffer) -> Unit) {
+        val queue = checkNotNull(device.compute)
+        // The frame fence protects both the command pool reset and binary semaphore reuse.
+        if (pending == batches.size) batches += ComputeBatch(allocate(stack), device.createSemaphore())
+        val batch = batches[pending]
+        val buffer = batch.command
+        val begin = VkCommandBufferBeginInfo.calloc(stack).`sType$Default`().flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
+        vkCheck(vkBeginCommandBuffer(buffer, begin), "Begin compute work")
+        record(buffer)
+        vkCheck(vkEndCommandBuffer(buffer), "End compute work")
+
+        val submit = VkSubmitInfo.calloc(stack).`sType$Default`()
+            .pCommandBuffers(stack.pointers(buffer))
+            .pSignalSemaphores(stack.longs(batch.signal))
+        vkCheck(vkQueueSubmit(queue, submit, VK_NULL_HANDLE), "Submit compute work")
+        pending++
+    }
+
     fun submit(swapchain: VulkanSwapchain) {
         descriptors.flush()
         swapchain.blit(command, checkNotNull(screen).color)
         vkCheck(vkEndCommandBuffer(command), "End frame")
 
         MemoryStack.stackPush().use { stack ->
+            val signals = stack.mallocLong(1 + pending).put(available)
+            val stages = stack.mallocInt(1 + pending).put(VK_PIPELINE_STAGE_TRANSFER_BIT)
+            for (index in 0 until pending) {
+                signals.put(batches[index].signal)
+                stages.put(org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT)
+            }
             val submit = VkSubmitInfo.calloc(stack).`sType$Default`()
-                .waitSemaphoreCount(1)
-                .pWaitSemaphores(stack.longs(available))
-                .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_TRANSFER_BIT))
+                .waitSemaphoreCount(1 + pending)
+                .pWaitSemaphores(signals.flip())
+                .pWaitDstStageMask(stages.flip())
                 .pCommandBuffers(stack.pointers(command))
                 .pSignalSemaphores(stack.longs(swapchain.ready))
 
             vkCheck(vkResetFences(device.handle, fence), "Reset frame fence")
             vkCheck(vkQueueSubmit(device.graphics, submit, fence), "Submit frame")
+            pending = 0
             submitted = serial
         }
     }
@@ -180,14 +210,17 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
     }
 
     private fun releaseRetired() {
-        retired.forEach { it() }
+        // Disposing a resource may retire the buffers and views it owns.
+        var index = 0
+        while (index < retired.size) retired[index++]()
         retired.clear()
     }
 
     override fun cleanup() {
+        releaseRetired()
+        batches.forEach { vkDestroySemaphore(device.handle, it.signal, null) }
         vkDestroyCommandPool(device.handle, pool, null)
         descriptors.cleanup()
-        releaseRetired()
         screen?.cleanup()
         vkDestroyFence(device.handle, fence, null)
         vkDestroySemaphore(device.handle, available, null)

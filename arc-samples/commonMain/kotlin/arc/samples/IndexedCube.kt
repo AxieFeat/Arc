@@ -10,12 +10,12 @@ import arc.graphics.vertex.IndexType
 import arc.graphics.vertex.VertexBufferView
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
+import arc.shader.ShaderInstance
 
 private const val STRIDE = 24
 
 @Suppress("MagicNumber")
-internal fun GeometrySample.indexedCube() {
-    val shader = shader(CUBE_VERTEX, CUBE_FRAGMENT)
+internal fun GeometrySample.indexedCube(shader: ShaderInstance = shader(CUBE_VERTEX, CUBE_FRAGMENT)) {
     val pixels = ControlFrame(0).texture()
     val texture = own(device.createRgbaTexture(2, 3, pixels))
     val sampler = own(device.createSampler(TextureSampling.NEAREST))

@@ -8,6 +8,8 @@ import arc.gl.OpenGL
 import arc.gles.OpenGLES
 import arc.graphics.FeaturePolicy
 import arc.graphics.GraphicsDriver
+import arc.graphics.defaultGraphicsDriver
+import arc.raytracing.rayTracing
 import arc.shader.ShaderInstance
 import arc.util.provider.ObjectProvider
 import arc.util.provider.register
@@ -36,12 +38,21 @@ internal fun configureDesktop(backend: String, defaultWindow: String) {
         register(Vulkan)
         register(OpenGL)
         if (defaultWindow == "sdl") register(OpenGLES)
+        if (backend == "d3d11" || backend == "d3d12") register(defaultGraphicsDriver(backend))
 
         window(window)
         graphics(backend)
         val policy = if (java.lang.Boolean.getBoolean("arc.sample.compatible")) FeaturePolicy.DISABLED else FeaturePolicy.AUTO
         feature("indices", policy) { it.geometry.indexed }
         feature("instancing", policy) { it.geometry.instancing }
+        when (System.getProperty("arc.sample")) {
+            "S41" -> feature("surfaceStages", policy) { it.stages.procedural }
+            "S25", "S26", "S31" -> rayTracing(query = policy)
+            "S27", "S32" -> rayTracing(
+                query = policy,
+                pipeline = if (java.lang.Boolean.getBoolean("arc.sample.queryOnly")) FeaturePolicy.DISABLED else policy
+            )
+        }
     }
 }
 

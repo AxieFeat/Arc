@@ -8,6 +8,7 @@ import arc.graphics.BufferRange
 import arc.graphics.BufferUsage
 import arc.graphics.GeometryCapabilities
 import arc.graphics.GeometryDraw
+import arc.graphics.IndexedCommands
 import arc.graphics.MemoryUsage
 import arc.graphics.PixelFormat
 import arc.graphics.RenderCapabilities
@@ -63,6 +64,21 @@ class GeometryTest {
         assertFailsWith<IllegalArgumentException> { BufferRange(buffer, Long.MAX_VALUE, 2) }
         assertFailsWith<IllegalArgumentException> { buffer.copyTo(buffer, 1) }
         assertEquals(1, device.commands)
+    }
+
+    @Test
+    fun indirectRanges() {
+        context.limits = context.limits.copy(maxIndirectDraws = 2)
+        val buffer = device.createBuffer(BufferDescription(48, setOf(BufferUsage.INDIRECT)))
+        val arguments = BufferRange(buffer, 4)
+        val count = BufferRange(buffer, 0, 4)
+        assertEquals(44L, IndexedCommands(arguments, 2, 24, count).bytes)
+        assertFailsWith<IllegalArgumentException> { IndexedCommands(arguments, 2, 28) }
+        assertFailsWith<IllegalArgumentException> { IndexedCommands(arguments, 2, 22) }
+        assertFailsWith<IllegalArgumentException> { IndexedCommands(BufferRange(buffer, 1), 1) }
+        assertFailsWith<IllegalArgumentException> { IndexedCommands(arguments, 1, count = BufferRange(buffer, 47)) }
+        assertFailsWith<IllegalArgumentException> { IndexedCommands(arguments, Int.MAX_VALUE, Int.MAX_VALUE - 3) }
+        buffer.close()
     }
 
     @Test

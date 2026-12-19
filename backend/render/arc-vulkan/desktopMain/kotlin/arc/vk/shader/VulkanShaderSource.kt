@@ -11,6 +11,7 @@ internal class VulkanShaderSource(vertex: String, fragment: String, pushLimit: I
     val members = linkedMapOf<String, Member>()
     val samplers = linkedMapOf<String, Int>()
     val blocks = linkedMapOf<String, Int>()
+    val buffers = linkedMapOf<String, Int>()
     val vertexCode: String
     val fragmentCode: String
     val push: Boolean
@@ -43,10 +44,16 @@ internal class VulkanShaderSource(vertex: String, fragment: String, pushLimit: I
             }
         }
 
+        for (stage in listOf(vs, fs)) {
+            for (match in buffer.findAll(stage)) {
+                buffers.getOrPut(match.groupValues[1]) { samplers.size + blocks.size + buffers.size }
+            }
+        }
+
         val fields = members.entries.joinToString("\n") { (name, member) ->
             "    layout(offset = ${member.offset}) ${member.type} $name;"
         }
-        val storage = if (push) "push_constant" else "set = 0, binding = ${samplers.size + blocks.size}"
+        val storage = if (push) "push_constant" else "set = 0, binding = ${samplers.size + blocks.size + buffers.size}"
         val header = if (size == 0) "" else "layout(std140, $storage) uniform ArcUniforms {\n$fields\n};\n"
 
         val varyings = varyingLocations(vs, fs)
@@ -117,6 +124,11 @@ internal class VulkanShaderSource(vertex: String, fragment: String, pushLimit: I
             "layout(std140, set = 0, binding = ${blocks.getValue(name)}) uniform $name {"
         }
 
+        source = buffer.replace(source) {
+            val name = it.groupValues[1]
+            "layout(std430, set = 0, binding = ${buffers.getValue(name)}) readonly buffer $name {"
+        }
+
         val direction = if (vertex) "out" else "in"
         source = varying.replace(source) {
             if (it.groupValues[2] != direction || location.containsMatchIn(it.groupValues[1])) return@replace it.value
@@ -146,6 +158,7 @@ internal class VulkanShaderSource(vertex: String, fragment: String, pushLimit: I
         private const val LAYOUT = """(?:layout\s*\([^)]*\)\s*)"""
         private const val PRECISION = """(?:(?:lowp|mediump|highp)\s+)?"""
         private val uniform = Regex("""$LAYOUT?\buniform\s+$PRECISION(\w+)\s+(\w+)\s*;""")
+        private val buffer = Regex("""$LAYOUT?\breadonly\s+buffer\s+(\w+)\s*\{""")
         private val block = Regex("""$LAYOUT?\buniform\s+(\w+)\s*\{""")
         private val varying = Regex("""($LAYOUT)?\b(?:flat\s+|smooth\s+|noperspective\s+)?(in|out)\s+$PRECISION(\w+)\s+(\w+)\s*;""")
         private val location = Regex("""\blocation\s*=\s*(\d+)""")

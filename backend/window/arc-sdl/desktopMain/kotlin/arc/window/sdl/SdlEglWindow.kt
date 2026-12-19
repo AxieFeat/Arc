@@ -5,8 +5,6 @@ import arc.window.ContextWindow
 import arc.window.Window
 import arc.window.WindowHandler
 import arc.window.egl.EglContext
-import org.lwjgl.sdl.SDLProperties
-import org.lwjgl.sdl.SDLVideo
 
 internal class SdlEglWindow(
     name: String,
@@ -27,12 +25,8 @@ internal class SdlEglWindow(
     override fun configureWindow() = 0L
 
     override fun attachContext(lifetime: DriverLifetime) {
-        val properties = SDLVideo.SDL_GetWindowProperties(handle)
-        val hwnd = SDLProperties.SDL_GetPointerProperty(properties, SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0L)
-        checkSdl(hwnd != 0L, "SDL_GetPointerProperty(HWND)")
-
         lifetime.defer { context.close() }
-        context.create(hwnd)
+        context.create(win32Handle())
     }
 
     override fun prepareFrame(): Boolean {

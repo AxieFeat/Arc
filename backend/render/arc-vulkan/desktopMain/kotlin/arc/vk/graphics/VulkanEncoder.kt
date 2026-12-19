@@ -31,6 +31,8 @@ import org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16
 import org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT32
 import org.lwjgl.vulkan.VK10.vkCmdBindIndexBuffer
 import org.lwjgl.vulkan.VK10.vkCmdDrawIndexed
+import org.lwjgl.vulkan.VK10.vkCmdDrawIndexedIndirect
+import org.lwjgl.vulkan.VK12.vkCmdDrawIndexedIndirectCount
 import org.lwjgl.vulkan.VK10.vkCmdDraw
 import org.lwjgl.vulkan.VK10.vkCmdEndRenderPass
 import org.lwjgl.vulkan.VK10.vkCmdSetScissor
@@ -43,6 +45,7 @@ import org.lwjgl.vulkan.VkClearRect
 import org.lwjgl.vulkan.VkRect2D
 import org.lwjgl.vulkan.VkViewport
 
+@Suppress("TooManyFunctions")
 internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
     private val command get() = context.frame.command
@@ -78,6 +81,19 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
         endPass()
         target.begin(command)
         active = target
+    }
+
+    inline fun procedural(stack: MemoryStack, next: Long, record: () -> Unit) {
+        val target = context.attachments
+        val clip = target.clip
+        if (context.viewport.isEmpty || clip.isEmpty) return
+        beginPass(target)
+        if (next != pipeline) {
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, next)
+            pipeline = next
+        }
+        setDynamicState(stack, context.viewport, clip, context.state.stencil)
+        record()
     }
 
     fun draw(program: VulkanProgram, buffer: VkVertexBuffer) {
@@ -131,6 +147,9 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             }
             val indices = draw.mesh.indices
             val indexBuffer = (indices?.range?.buffer as? VkGraphicsBuffer)?.useHandle()
+            val records = draw.indirect
+            val arguments = (records?.arguments?.buffer as? VkGraphicsBuffer)?.useHandle()
+            val counter = (records?.count?.buffer as? VkGraphicsBuffer)?.useHandle()
 
             bindPipeline(stack, next, program)
             setDynamicState(stack, area, clip, context.state.stencil)
@@ -139,12 +158,21 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             if (indices != null) {
                 val type = if (indices.type == IndexType.UINT16) VK_INDEX_TYPE_UINT16 else VK_INDEX_TYPE_UINT32
                 vkCmdBindIndexBuffer(command, checkNotNull(indexBuffer), indices.range.offset, type)
-                val first = indices.firstIndex + draw.section.first
-                vkCmdDrawIndexed(command, draw.section.count, draw.count, first, indices.baseVertex, draw.firstInstance)
+                if (records == null) {
+                    val first = indices.firstIndex + draw.section.first
+                    vkCmdDrawIndexed(command, draw.section.count, draw.count, first, indices.baseVertex, draw.firstInstance)
+                } else if (counter == null) {
+                    vkCmdDrawIndexedIndirect(command, checkNotNull(arguments), records.arguments.offset, records.capacity, records.stride)
+                } else {
+                    vkCmdDrawIndexedIndirectCount(
+                        command, checkNotNull(arguments), records.arguments.offset, counter, checkNotNull(records.count).offset,
+                        records.capacity, records.stride
+                    )
+                }
             } else {
                 vkCmdDraw(command, draw.section.count, draw.count, draw.section.first, draw.firstInstance)
             }
-            context.device.statistics.recordDraw(draw.count)
+            context.device.statistics.recordDraw(if (records == null) draw.count else 0)
         }
     }
 

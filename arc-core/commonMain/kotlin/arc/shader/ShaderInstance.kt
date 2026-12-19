@@ -6,6 +6,7 @@ import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.asset.StringAsset
 import arc.graphics.ContextResource
+import arc.graphics.GraphicsBuffer
 import arc.util.pattern.Bindable
 import arc.util.pattern.Cleanable
 import arc.annotations.InternalApi
@@ -115,6 +116,10 @@ interface ShaderInstance : Bindable, Cleanable, ContextResource {
      * @param buffer Buffer to upload.
      */
     fun uploadUniformBuffer(name: String, buffer: UniformBuffer)
+
+    /** Borrow the entire buffer as a read-only storage block for subsequent draws. */
+    fun bindStorage(name: String, buffer: GraphicsBuffer): Unit =
+        throw UnsupportedOperationException("Graphics storage blocks unavailable")
 
     /**
      * Compiles the vertex and fragment shaders for this shader instance.

@@ -15,7 +15,8 @@ class GeometryDraw(
     val section: MeshSection,
     val instances: InstanceBuffer?,
     val count: Int,
-    val firstInstance: Int
+    val firstInstance: Int,
+    val indirect: IndexedCommands? = null
 ) {
 
     val layout = if (instances == null) {

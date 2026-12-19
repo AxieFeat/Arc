@@ -88,6 +88,7 @@ import org.lwjgl.vulkan.VkPipelineInputAssemblyStateCreateInfo
 import org.lwjgl.vulkan.VkPipelineMultisampleStateCreateInfo
 import org.lwjgl.vulkan.VkPipelineRasterizationStateCreateInfo
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo
+import org.lwjgl.vulkan.VkPipelineTessellationStateCreateInfo
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo
 import org.lwjgl.vulkan.VkPipelineViewportStateCreateInfo
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription
@@ -119,15 +120,18 @@ internal data class VulkanPipelineKey(
 internal object VulkanPipeline {
 
     fun create(device: VulkanDevice, key: VulkanPipelineKey, vertex: Long, fragment: Long, layout: Long): Long {
+        return create(device, key, layout, mapOf(VK_SHADER_STAGE_VERTEX_BIT to vertex, VK_SHADER_STAGE_FRAGMENT_BIT to fragment))
+    }
+
+    fun create(device: VulkanDevice, key: VulkanPipelineKey, layout: Long, modules: Map<Int, Long>): Long {
         MemoryStack.stackPush().use { stack ->
             val state = key.state
-            val main = stack.UTF8("main")
-            val stages = VkPipelineShaderStageCreateInfo.calloc(2, stack)
-            stages[0].`sType$Default`().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertex).pName(main)
-            stages[1].`sType$Default`().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragment).pName(main)
-
-            val input = vertexInput(stack, device, key.vertices)
-            val assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).`sType$Default`().topology(key.mode.nativeValue())
+            val stages = shaderStages(stack, modules)
+            val mesh = VK_SHADER_STAGE_VERTEX_BIT !in modules
+            val patches = org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT in modules
+            val topology = if (patches) org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_PATCH_LIST else key.mode.nativeValue()
+            val input = if (mesh) null else vertexInput(stack, device, key.vertices)
+            val assembly = if (mesh) null else VkPipelineInputAssemblyStateCreateInfo.calloc(stack).`sType$Default`().topology(topology)
             val viewport = VkPipelineViewportStateCreateInfo.calloc(stack).`sType$Default`().viewportCount(1).scissorCount(1)
             val raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).`sType$Default`()
                 .rasterizerDiscardEnable(state.raster.discard)
@@ -172,10 +176,23 @@ internal object VulkanPipeline {
                 .layout(layout)
                 .renderPass(key.pass.handle)
 
+            if (patches) {
+                info.pTessellationState(VkPipelineTessellationStateCreateInfo.calloc(stack).`sType$Default`().patchControlPoints(3))
+            }
+
             val result = stack.mallocLong(1)
             vkCheck(vkCreateGraphicsPipelines(device.handle, VK_NULL_HANDLE, info, null, result), "Create graphics pipeline")
             return result[0]
         }
+    }
+
+    private fun shaderStages(stack: MemoryStack, modules: Map<Int, Long>): VkPipelineShaderStageCreateInfo.Buffer {
+        val main = stack.UTF8("main")
+        val stages = VkPipelineShaderStageCreateInfo.calloc(modules.size, stack)
+        modules.entries.forEachIndexed { index, (kind, shader) ->
+            stages[index].`sType$Default`().stage(kind).module(shader).pName(main)
+        }
+        return stages
     }
 
     private fun colorBlend(stack: MemoryStack, state: VulkanState, count: Int): VkPipelineColorBlendStateCreateInfo {

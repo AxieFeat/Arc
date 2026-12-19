@@ -14,6 +14,7 @@ import korlibs.math.geom.Vector2F
  * @property focused Whether the window accepts keyboard input.
  * @property minimized Whether the host has minimized the window.
  * @property generation Monotonic geometry revision.
+ * @property safeArea Insets occupied by system UI.
  */
 data class WindowMetrics(
     val logicalWidth: Int,
@@ -24,7 +25,8 @@ data class WindowMetrics(
     val scaleY: Float = 1f,
     val focused: Boolean = true,
     val minimized: Boolean = false,
-    val generation: Long = 0
+    val generation: Long = 0,
+    val safeArea: SafeArea = SafeArea()
 ) {
 
     /**

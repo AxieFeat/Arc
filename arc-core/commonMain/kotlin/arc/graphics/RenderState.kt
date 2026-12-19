@@ -20,6 +20,13 @@ package arc.graphics
  * @property maxUniformBlockSize Maximum size of one uniform block in bytes.
  * @property compute Supports storage buffers and compute dispatch.
  * @property storageImages Supports RGBA8 image load and store.
+ * @property accelerationStructures Acceleration structure construction is enabled.
+ * @property rayQuery Inline ray queries are enabled.
+ * @property rayPipeline Dedicated ray generation and hit stages are enabled.
+ * @property maxStorageBuffers Maximum storage blocks shared by graphics and compute shaders.
+ * @property maxStorageBufferRange Maximum size of a storage binding in bytes.
+ * @property stages Optional procedural graphics paths.
+ * @property timestamps GPU timestamps on the graphics queue.
  */
 data class RenderCapabilities(
     val scopedPass: Boolean = false,
@@ -39,6 +46,13 @@ data class RenderCapabilities(
     val maxUniformBlockSize: Int = 0,
     val compute: Boolean = false,
     val storageImages: Boolean = false,
+    val accelerationStructures: Boolean = false,
+    val rayQuery: Boolean = false,
+    val rayPipeline: Boolean = false,
+    val maxStorageBuffers: Int = 0,
+    val maxStorageBufferRange: Long = 0,
+    val stages: StageCapabilities = StageCapabilities(),
+    val timestamps: Boolean = false,
 )
 
 /**

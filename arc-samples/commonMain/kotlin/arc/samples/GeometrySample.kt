@@ -23,7 +23,7 @@ internal class GeometrySample(
     private val save: (String, RgbaImage) -> Unit
 ) : AutoCloseable {
 
-    private val lifetime = DriverLifetime()
+    private var lifetime = DriverLifetime()
     val embedded get() = captureBeforeSwap
     val context = application.renderContext
     val device = context.device
@@ -41,6 +41,19 @@ internal class GeometrySample(
         stats.reset()
         report["geometry"] = device.capabilities.geometry.toString()
         report["enabled"] = ArcRuntime.enabledFeatures.joinToString()
+    }
+
+    /** Close every resource of the previous path before allocating its replacement. */
+    fun <T> scoped(block: () -> T): T {
+        val parent = lifetime
+        return DriverLifetime().use { child ->
+            lifetime = child
+            try {
+                block()
+            } finally {
+                lifetime = parent
+            }
+        }
     }
 
     fun <T : AutoCloseable> own(value: T): T {

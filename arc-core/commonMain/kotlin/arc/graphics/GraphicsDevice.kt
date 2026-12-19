@@ -30,6 +30,13 @@ interface GraphicsDevice : ContextResource {
     fun createComputePipeline(source: String, bindings: List<ComputeBinding>, words: Int = 0): ComputePipeline =
         throw UnsupportedOperationException("Compute unavailable")
 
+    /** Allocate timestamp pairs when the selected queue supports timing. */
+    fun createGpuTimer(capacity: Int): GpuTimer = throw UnsupportedOperationException("GPU timestamps unavailable")
+
+    /** Create a procedural surface program using the current shader profile. */
+    fun createSurfaceProgram(stages: SurfaceStages, data: SurfaceData): SurfaceProgram =
+        throw UnsupportedOperationException("Procedural surface stages unavailable")
+
     /** Create uninitialized storage for a kernel, writable before sampling. */
     fun createStorageImage(width: Int, height: Int): StorageImage =
         throw UnsupportedOperationException("Storage images unavailable")
@@ -192,7 +199,16 @@ data class GeometryCapabilities(
     /**
      * Fence-backed transfer destinations are available.
      */
-    val readback: Boolean = false
+    val readback: Boolean = false,
+
+    /** Maximum records per indexed indirect draw, zero when unavailable. */
+    val maxIndirectDraws: Int = 0,
+
+    /** A device buffer may supply the draw count. */
+    val indirectCount: Boolean = false,
+
+    /** Indirect records may select a nonzero first instance. */
+    val indirectFirstInstance: Boolean = false
 )
 
 /**

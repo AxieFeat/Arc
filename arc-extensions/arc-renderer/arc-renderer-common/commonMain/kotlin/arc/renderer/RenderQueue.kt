@@ -1,7 +1,6 @@
 package arc.renderer
 
 import arc.graphics.vertex.Mesh
-import arc.graphics.vertex.MeshBounds
 import arc.util.Color
 import korlibs.math.geom.Matrix4
 
@@ -48,7 +47,7 @@ internal class RenderQueue(private val stats: RenderStats) {
             bounds != null || material.transparent -> view * transform
             else -> null
         }
-        if (bounds != null && !visible(checkNotNull(projected), bounds)) {
+        if (bounds != null && !bounds.visible(checkNotNull(projected))) {
             stats.culled++
             return
         }
@@ -84,22 +83,6 @@ internal class RenderQueue(private val stats: RenderStats) {
         val y = m.v10 * m.v22 - m.v12 * m.v20
         val z = m.v10 * m.v21 - m.v11 * m.v20
         return m.v00 * x - m.v01 * y + m.v02 * z < 0f
-    }
-
-    private fun visible(m: Matrix4, bounds: MeshBounds): Boolean {
-        fun inside(x: Float, y: Float, z: Float, w: Float): Boolean {
-            val px = if (x >= 0f) bounds.max.x else bounds.min.x
-            val py = if (y >= 0f) bounds.max.y else bounds.min.y
-            val pz = if (z >= 0f) bounds.max.z else bounds.min.z
-            return px * x + py * y + pz * z + w >= 0f
-        }
-
-        return inside(m.v30 + m.v00, m.v31 + m.v01, m.v32 + m.v02, m.v33 + m.v03) &&
-                inside(m.v30 - m.v00, m.v31 - m.v01, m.v32 - m.v02, m.v33 - m.v03) &&
-                inside(m.v30 + m.v10, m.v31 + m.v11, m.v32 + m.v12, m.v33 + m.v13) &&
-                inside(m.v30 - m.v10, m.v31 - m.v11, m.v32 - m.v12, m.v33 - m.v13) &&
-                inside(m.v30 + m.v20, m.v31 + m.v21, m.v32 + m.v22, m.v33 + m.v23) &&
-                inside(m.v30 - m.v20, m.v31 - m.v21, m.v32 - m.v22, m.v33 - m.v23)
     }
 
     companion object {

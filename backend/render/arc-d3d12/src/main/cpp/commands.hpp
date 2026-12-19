@@ -1,0 +1,236 @@
+#pragma once
+
+#include "dxgi.hpp"
+#include <cstdint>
+#include <d3d12.h>
+#include <d3d12sdklayers.h>
+
+using Resource = ComPtr<ID3D12Resource>;
+using Heap = ComPtr<ID3D12DescriptorHeap>;
+
+struct Event {
+    HANDLE value = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+
+    Event() {
+        if (!value) check(HRESULT_FROM_WIN32(GetLastError()), "CreateEvent");
+    }
+
+    ~Event() {
+        CloseHandle(value);
+    }
+};
+
+struct Frame {
+    ComPtr<ID3D12CommandAllocator> allocator;
+    Heap descriptors;
+    UINT cursor = 0;
+    UINT64 fence = 0;
+    std::vector<ComPtr<IUnknown>> retained;
+    Resource upload;
+    BYTE* mapped = nullptr;
+    UINT uploaded = 0;
+};
+
+struct Allocation {
+    ID3D12Resource* resource;
+    UINT offset;
+    BYTE* data;
+};
+
+struct Buffer {
+    Resource resource;
+    UINT size = 0;
+    bool readback = false;
+    UINT64 lastWrite = 0;
+    UINT64 epoch = 0;
+    D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
+};
+
+struct Commands : Surface {
+    static constexpr UINT capacity = 16384;
+    static constexpr UINT pageSize = 2 * 1024 * 1024;
+
+    ComPtr<ID3D12Device> device;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<ID3D12Fence> fence;
+    ComPtr<ID3D12GraphicsCommandList> list;
+    ComPtr<ID3D12InfoQueue> messages;
+    ComPtr<ID3D12DebugDevice> debug;
+    Event event;
+    Frame batches[frames];
+    Frame* frame = nullptr;
+    UINT64 submitted = 0;
+    UINT increment = 0;
+
+    const bool gpuValidation;
+
+    Commands(HWND window, bool validation, bool gpuValidation) : Surface(window), gpuValidation(gpuValidation) {
+        if (validation) {
+            ComPtr<ID3D12Debug> layer;
+            DX(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)));
+            layer->EnableDebugLayer();
+            if (gpuValidation) {
+                ComPtr<ID3D12Debug1> extended;
+                DX(layer.As(&extended));
+                extended->SetEnableGPUBasedValidation(TRUE);
+            }
+        }
+        DX(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)));
+        if (validation) {
+            DX(device.As(&debug));
+            DX(device.As(&messages));
+        }
+
+        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_0};
+        DX(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model)));
+        require(model.HighestShaderModel >= D3D_SHADER_MODEL_6_0, "DXIL requires Shader Model 6.0");
+
+        D3D12_COMMAND_QUEUE_DESC desc{};
+        desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        DX(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&queue)));
+        createSwapChain(queue.Get());
+        DX(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
+        increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        for (auto& batch : batches) {
+            DX(device->CreateCommandAllocator(desc.Type, IID_PPV_ARGS(&batch.allocator)));
+            batch.descriptors = heap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, capacity);
+            batch.upload = storage(pageSize, D3D12_HEAP_TYPE_UPLOAD);
+            D3D12_RANGE empty{};
+            DX(batch.upload->Map(0, &empty, reinterpret_cast<void**>(&batch.mapped)));
+        }
+        DX(device->CreateCommandList(0, desc.Type, batches[0].allocator.Get(), nullptr, IID_PPV_ARGS(&list)));
+        DX(list->Close());
+    }
+
+    void verify() {
+        validate<ID3D12InfoQueue, D3D12_MESSAGE>(messages.Get());
+    }
+
+    Heap heap(D3D12_DESCRIPTOR_HEAP_TYPE type, UINT size = 1) {
+        D3D12_DESCRIPTOR_HEAP_DESC desc{};
+        desc.Type = type;
+        desc.NumDescriptors = size;
+        if (type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+
+        Heap result;
+        DX(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&result)));
+        return result;
+    }
+
+    Resource allocate(D3D12_HEAP_TYPE type, const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES state) {
+        Resource result;
+        D3D12_HEAP_PROPERTIES props{};
+        props.Type = type;
+        DX(device->CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&result)));
+        return result;
+    }
+
+    Resource storage(UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE) {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = size;
+        desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        desc.Flags = flags;
+        const auto initial = type == D3D12_HEAP_TYPE_UPLOAD ? D3D12_RESOURCE_STATE_GENERIC_READ :
+            type == D3D12_HEAP_TYPE_READBACK ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_COMMON;
+        return allocate(type, desc, initial);
+    }
+
+    void wait(UINT64 serial) {
+        if (fence->GetCompletedValue() < serial) {
+            DX(fence->SetEventOnCompletion(serial, event.value));
+            if (WaitForSingleObject(event.value, INFINITE) != WAIT_OBJECT_0) check(E_FAIL, "D3D12 fence");
+        }
+        if (fence->GetCompletedValue() == UINT64_MAX) check(device->GetDeviceRemovedReason(), "D3D12 device removed");
+    }
+
+    void record() {
+        if (frame) return;
+        auto& next = batches[submitted % frames];
+        wait(next.fence);
+        next.retained.clear();
+        next.cursor = next.uploaded = 0;
+        DX(next.allocator->Reset());
+        DX(list->Reset(next.allocator.Get(), nullptr));
+        list->SetDescriptorHeaps(1, next.descriptors.GetAddressOf());
+        frame = &next;
+    }
+
+    void submit() {
+        if (!frame) return;
+        DX(list->Close());
+        ID3D12CommandList* commands[] = {list.Get()};
+        queue->ExecuteCommandLists(1, commands);
+        DX(queue->Signal(fence.Get(), submitted + 1));
+        frame->fence = ++submitted;
+        frame = nullptr;
+    }
+
+    void finish() {
+        submit();
+        wait(submitted);
+        for (auto& batch : batches) batch.retained.clear();
+        verify();
+    }
+
+    void retire(IUnknown* resource) {
+        if (resource && (frame || fence->GetCompletedValue() < submitted)) {
+            auto& owner = frame ? *frame : batches[(submitted - 1) % frames];
+            owner.retained.emplace_back(resource);
+        }
+    }
+
+    Allocation stage(UINT bytes) {
+        record();
+        constexpr UINT alignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+        const UINT offset = (frame->uploaded + alignment - 1) & ~(alignment - 1);
+        if (bytes <= pageSize - offset) {
+            frame->uploaded = offset + bytes;
+            return {frame->upload.Get(), offset, frame->mapped + offset};
+        }
+
+        auto upload = storage(bytes, D3D12_HEAP_TYPE_UPLOAD);
+        BYTE* data = nullptr;
+        D3D12_RANGE empty{};
+        DX(upload->Map(0, &empty, reinterpret_cast<void**>(&data)));
+        retire(upload.Get());
+        return {upload.Get(), 0, data};
+    }
+
+    void barrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+        if (before == after) return;
+        D3D12_RESOURCE_BARRIER change{};
+        change.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        change.Transition = {resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after};
+        list->ResourceBarrier(1, &change);
+    }
+
+    ID3D12Resource* use(Buffer& buffer, D3D12_RESOURCE_STATES state) {
+        record();
+        if (buffer.readback) {
+            require(state == D3D12_RESOURCE_STATE_COPY_DEST, "Invalid access to readback memory");
+            buffer.lastWrite = submitted + 1;
+        } else {
+            // Buffers decay to COMMON between ExecuteCommandLists calls.
+            if (buffer.epoch != submitted) buffer.state = D3D12_RESOURCE_STATE_COMMON;
+            barrier(buffer.resource.Get(), buffer.state, state);
+            buffer.epoch = submitted;
+            buffer.state = state;
+        }
+        return buffer.resource.Get();
+    }
+
+    void shutdown() {
+        list.Reset();
+        for (auto& batch : batches) {
+            batch.upload->Unmap(0, nullptr);
+            batch = {};
+        }
+        swap.Reset();
+        fence.Reset();
+        queue.Reset();
+        if (debug) DX(debug->ReportLiveDeviceObjects(D3D12_RLDO_FLAGS(D3D12_RLDO_DETAIL | D3D12_RLDO_IGNORE_INTERNAL)));
+        verify();
+    }
+};

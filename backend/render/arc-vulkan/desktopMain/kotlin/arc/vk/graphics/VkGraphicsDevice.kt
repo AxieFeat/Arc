@@ -37,6 +37,17 @@ import org.lwjgl.vulkan.VkMemoryBarrier
 
 internal class VkGraphicsDevice(val context: VkRenderContext) : AbstractGraphicsDevice(context) {
 
+    override fun createGpuTimer(capacity: Int): arc.graphics.GpuTimer {
+        checkCurrent()
+        check(capabilities.timestamps)
+        return VkGpuTimer(capacity)
+    }
+
+    override fun createSurfaceProgram(stages: arc.graphics.SurfaceStages, data: arc.graphics.SurfaceData): arc.graphics.SurfaceProgram {
+        checkCurrent()
+        return VkSurfaceProgram(stages, data)
+    }
+
     override fun checkCurrent() {
         context.gpu.checkThread()
         super.checkCurrent()
@@ -97,6 +108,11 @@ internal class VkGraphicsBuffer(
 
     private fun allocate(): VulkanBuffer {
         var flags = VK_BUFFER_USAGE_TRANSFER_DST_BIT
+        if (BufferUsage.ACCELERATION_STRUCTURE_INPUT in usage) {
+            flags = flags or org.lwjgl.vulkan.VK12.VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT or
+                    org.lwjgl.vulkan.KHRAccelerationStructure.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+        }
+        if (BufferUsage.INDIRECT in usage) flags = flags or org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT
         if (BufferUsage.STORAGE in usage) flags = flags or org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
         if (BufferUsage.VERTEX in usage) flags = flags or VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
         if (BufferUsage.INDEX in usage) flags = flags or VK_BUFFER_USAGE_INDEX_BUFFER_BIT

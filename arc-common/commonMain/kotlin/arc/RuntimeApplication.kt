@@ -25,6 +25,8 @@ internal class RuntimeApplication(
     var enabledFeatures = emptySet<String>()
         private set
 
+    val requests = configuration.requests
+
     override val backend get() = delegate.backend
     override val window get() = checkNotNull(opened) { "Window is not initialized yet" }
     override val renderContext get() = running().renderContext

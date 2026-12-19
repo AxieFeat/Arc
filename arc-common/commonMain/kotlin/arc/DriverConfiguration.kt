@@ -14,6 +14,7 @@ class DriverConfiguration internal constructor(private val catalog: DriverCatalo
     private var graphics: String? = null
     private val features = mutableMapOf<String, Feature>()
     private var profile = FeaturePolicy.AUTO
+    internal val requests get() = features.mapValues { it.value.policy ?: profile }
 
     fun register(driver: WindowDriver) = catalog.register(driver)
 

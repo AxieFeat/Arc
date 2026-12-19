@@ -49,7 +49,7 @@ class ForwardLights(
             offset = first * STRIDE
             val size = (i - first) * STRIDE
             buffer.update(offset, size) {
-                for (j in first until i) put(lights[j])
+                for (j in first until i) putLight(lights[j])
             }
             for (j in first until i) previous[j] = lights[j]
             uploadedBytes += size
@@ -58,42 +58,11 @@ class ForwardLights(
         shader.setUniform("lightCount", count)
     }
 
-    @Suppress("MagicNumber")
-    private fun PlatformBuffer.put(light: Light) {
-        val color = light.color
-        writeFloat(color.red / 255f)
-        writeFloat(color.green / 255f)
-        writeFloat(color.blue / 255f)
-        writeFloat(light.intensity * color.alpha.toFloat())
-        when (light) {
-            is Directional -> {
-                put(ZERO, 0f)
-                put(light.direction, -1f)
-            }
-            is Point -> {
-                put(light.position, light.radius)
-                put(ZERO, -1f)
-            }
-            is Spot -> {
-                put(light.position, light.radius)
-                put(light.direction, light.cosine)
-            }
-        }
-    }
-
-    private fun PlatformBuffer.put(vector: Vector3F, w: Float) {
-        writeFloat(vector.x)
-        writeFloat(vector.y)
-        writeFloat(vector.z)
-        writeFloat(w)
-    }
-
     override fun close() = buffer.cleanup()
 
     companion object {
 
         const val STRIDE = 48
-        private val ZERO = Vector3F(0f, 0f, 0f)
         private val ARRAY = Regex("""uniform\s+Lights\s*\{\s*Light\s+lights\s*\[\s*(\d+)\s*]\s*;\s*}""")
         private val RECORD = Regex(
             """struct\s+Light\s*\{\s*vec4\s+color\s*;\s*vec4\s+positionRadius\s*;\s*vec4\s+directionCone\s*;\s*}"""
@@ -106,4 +75,36 @@ class ForwardLights(
             return count
         }
     }
+}
+
+private val ZERO = Vector3F(0f, 0f, 0f)
+
+@Suppress("MagicNumber")
+internal fun PlatformBuffer.putLight(light: Light) {
+    val color = light.color
+    writeFloat(color.red / 255f)
+    writeFloat(color.green / 255f)
+    writeFloat(color.blue / 255f)
+    writeFloat(light.intensity * color.alpha.toFloat())
+    when (light) {
+        is Directional -> {
+            put(ZERO, 0f)
+            put(light.direction, -1f)
+        }
+        is Point -> {
+            put(light.position, light.radius)
+            put(ZERO, -1f)
+        }
+        is Spot -> {
+            put(light.position, light.radius)
+            put(light.direction, light.cosine)
+        }
+    }
+}
+
+private fun PlatformBuffer.put(vector: Vector3F, w: Float) {
+    writeFloat(vector.x)
+    writeFloat(vector.y)
+    writeFloat(vector.z)
+    writeFloat(w)
 }

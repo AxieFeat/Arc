@@ -5,6 +5,7 @@ import arc.graphics.GraphicsStatistics
 import arc.shader.spirvVertexLocations
 import arc.util.pattern.Cleanable
 import arc.vk.device.VulkanDevice
+import arc.vk.graphics.VkGraphicsBuffer
 import arc.vk.graphics.VulkanPass
 import arc.vk.graphics.VulkanPipeline
 import arc.vk.graphics.VulkanPipelineKey
@@ -70,6 +71,7 @@ internal class VulkanProgram(
     val values: ByteBuffer? = if (source.size == 0) null else MemoryUtil.memCalloc(source.size)
     val blocks = arrayOfNulls<VkUniformBuffer>(source.blocks.size)
     val units = IntArray(source.samplers.size)
+    val storage = arrayOfNulls<VkGraphicsBuffer>(source.buffers.size)
     private val pipelines = mutableMapOf<VulkanPipelineKey, Long>()
     private var lastKey: VulkanPipelineKey? = null
     private var lastPipeline = VK_NULL_HANDLE
@@ -133,7 +135,9 @@ internal class VulkanProgram(
             "Too many uniform buffers"
         }
         // The fragment stage also writes one color attachment.
-        require(units.size + buffers < limits.maxPerStageResources().asLimit()) { "Too many shader resources" }
+        require(storage.size <= limits.maxPerStageDescriptorStorageBuffers().asLimit() &&
+                storage.size <= limits.maxDescriptorSetStorageBuffers().asLimit()) { "Too many storage buffers" }
+        require(units.size + buffers + storage.size < limits.maxPerStageResources().asLimit()) { "Too many shader resources" }
     }
 
     private fun compile(compiler: Long, options: Long, code: String, kind: Int, stage: String): Long {
@@ -159,7 +163,7 @@ internal class VulkanProgram(
 
     private fun createLayout() {
         MemoryStack.stackPush().use { stack ->
-            val count = units.size + blocks.size + if (source.dynamic) 1 else 0
+            val count = units.size + blocks.size + storage.size + if (source.dynamic) 1 else 0
             val result = stack.mallocLong(1)
             val info = VkPipelineLayoutCreateInfo.calloc(stack).`sType$Default`()
 
@@ -169,6 +173,7 @@ internal class VulkanProgram(
                     val type = when {
                         i < units.size -> VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
                         i < units.size + blocks.size -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                        i < units.size + blocks.size + storage.size -> org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
                         else -> VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
                     }
                     bindings[i].binding(i).descriptorCount(1).descriptorType(type).stageFlags(stages)

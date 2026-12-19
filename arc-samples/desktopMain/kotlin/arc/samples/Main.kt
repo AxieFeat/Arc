@@ -18,12 +18,11 @@ private const val STATUS = "status"
 private const val REASON = "reason"
 
 // Resume suspending asset reads on the thread that owns the window and graphics context.
-fun main() = runBlocking {
+fun main() = runBlocking<Unit> {
     val sample = System.getProperty("arc.sample", "S01")
     val backend = System.getProperty("arc.application", OPENGL)
     val seed = System.getProperty("arc.sample.seed", "0").toInt()
-    require(sample in setOf("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10",
-        "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20")) { "Unknown sample '$sample'" }
+    require(sample.matches(Regex("S(0[1-9]|1[0-9]|2[0-9]|3[0-2]|4[12])"))) { "Unknown sample '$sample'" }
     require(backend.isNotEmpty() && backend.all { it.isLetterOrDigit() || it == '-' }) { "Invalid backend '$backend'" }
 
     // Keep every result, including failed frames, separate from previous runs.
@@ -46,6 +45,7 @@ fun main() = runBlocking {
     println("$sample $backend seed=$seed ${report[STATUS]} ${directory.absolutePath}")
     report.getProperty(REASON)?.let { println(it) }
     result.getOrThrow()
+    System.getProperty("arc.sample.manifest")?.let { File(it).writeText(directory.absolutePath) }
 }
 
 private suspend fun runSample(sample: String, backend: String, frame: ControlFrame, directory: File, report: Properties) {
@@ -99,12 +99,24 @@ private suspend fun Application.renderSample(
     interactive: Boolean
 ) {
     when (sample) {
+        "S31", "S32" -> runRayComparison(sample, directory, report)
+        "S30" -> runDirectForest(directory, report)
+        "S28", "S29" -> runDirectCube(directory, report)
         "S07" -> runSurfaceCycles(frame, directory, report)
-        "S08", "S09", "S10",
-        "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20" -> runGeometry(sample, directory, report)
+        in "S08".."S27", "S41", "S42" -> runGeometry(sample, directory, report)
         "S03" -> runRecovery(frame, directory, report)
         "S05", "S06" -> runCamera(frame, directory, report, interactive)
         else -> runControlFrame(frame, sample, directory, report)
+    }
+}
+
+private fun Application.runRayComparison(sample: String, directory: File, report: Properties) {
+    val caps = renderContext.capabilities
+    if (backend.name.startsWith("d3d") && !caps.rayQuery && !caps.rayPipeline) {
+        report["fallback"] = "Raster, DXR disabled or unavailable on ${backend.version}"
+        runDirectForest(directory, report)
+    } else {
+        runGeometry(sample, directory, report)
     }
 }
 
@@ -112,6 +124,8 @@ private fun Application.runGeometry(sample: String, directory: File, report: Pro
     val output = Path(directory.absolutePath)
     GeometrySample(this, backend.name == "opengles") { name, image -> PngSink.write(image, output, "$name.png") }.use {
         when (sample) {
+            "S42" -> it.measureForest()
+            "S41" -> it.stageVariants()
             "S08" -> it.mutableGeometry()
             "S09" -> it.indexedCube()
             "S10" -> it.instancedForest()
@@ -133,6 +147,13 @@ private fun GeometrySample.advancedSample(sample: String) {
         "S18" -> effects()
         "S19" -> computedForest()
         "S20" -> chunkBoundary()
+        "S21" -> visibility()
+        "S22", "S23" -> lightGrid(sample == "S23")
+        "S24" -> deferred(::measureGraph)
+        "S25" -> rayShadows()
+        "S26" -> hybrid()
+        "S31" -> queryComparison()
+        "S27", "S32" -> pathTracing()
         else -> error("Unknown geometry sample $sample")
     }
 }

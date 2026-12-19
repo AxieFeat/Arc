@@ -10,6 +10,7 @@ import org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE
 import org.lwjgl.util.vma.Vma.vmaCreateImage
 import org.lwjgl.util.vma.Vma.vmaDestroyImage
 import org.lwjgl.util.vma.VmaAllocationCreateInfo
+import org.lwjgl.util.vma.VmaAllocationInfo
 import org.lwjgl.vulkan.VK10.VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
 import org.lwjgl.vulkan.VK10.VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
 import org.lwjgl.vulkan.VK10.VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
@@ -60,6 +61,7 @@ internal class VulkanImage(
 
     val depth = usage and org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT != 0
     val handle: Long
+    val allocatedBytes: Long
     val view: Long
     val sampleView: Long
     private val allocation: Long
@@ -88,7 +90,9 @@ internal class VulkanImage(
             val memory = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE)
             val result = stack.mallocLong(1)
             val block = stack.mallocPointer(1)
-            vkCheck(vmaCreateImage(device.allocator, info, memory, result, block, null), "Allocate image")
+            val details = VmaAllocationInfo.calloc(stack)
+            vkCheck(vmaCreateImage(device.allocator, info, memory, result, block, details), "Allocate image")
+            allocatedBytes = details.size()
             handle = result[0]
             allocation = block[0]
 
@@ -117,7 +121,7 @@ internal class VulkanImage(
     fun transition(command: VkCommandBuffer, next: Int) {
         if (layout == next && next == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return
 
-        barrier(command, handle, aspect, layout, next)
+        barrier(command, handle, aspect, layout, next, device.physical.profile.compute)
         layout = next
     }
 
@@ -136,7 +140,8 @@ internal class VulkanImage(
 
     companion object {
 
-        fun barrier(command: VkCommandBuffer, image: Long, aspect: Int, from: Int, to: Int) {
+        @Suppress("LongParameterList")
+        fun barrier(command: VkCommandBuffer, image: Long, aspect: Int, from: Int, to: Int, compute: Boolean = false) {
             MemoryStack.stackPush().use { stack ->
                 val barrier = VkImageMemoryBarrier.calloc(1, stack).`sType$Default`()
                     .oldLayout(from)
@@ -148,15 +153,17 @@ internal class VulkanImage(
                     .image(image)
                 barrier.subresourceRange().set(aspect, 0, 1, 0, 1)
 
-                val source = if (from == VK_IMAGE_LAYOUT_UNDEFINED) stages(to) else stages(from)
-                vkCmdPipelineBarrier(command, source, stages(to), 0, null, null, barrier)
+                val destination = stages(to, compute)
+                val source = if (from == VK_IMAGE_LAYOUT_UNDEFINED) destination else stages(from, compute)
+                vkCmdPipelineBarrier(command, source, destination, 0, null, null, barrier)
             }
         }
 
-        private fun stages(layout: Int): Int = when (layout) {
+        private fun stages(layout: Int, compute: Boolean): Int = when (layout) {
             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL -> VK_PIPELINE_STAGE_TRANSFER_BIT
-            VK_IMAGE_LAYOUT_GENERAL -> VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_PIPELINE_STAGE_VERTEX_SHADER_BIT or VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+            VK_IMAGE_LAYOUT_GENERAL -> org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_PIPELINE_STAGE_VERTEX_SHADER_BIT or VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT or
+                    (if (compute) VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT else 0)
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL -> VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ->
                 VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT or VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT or

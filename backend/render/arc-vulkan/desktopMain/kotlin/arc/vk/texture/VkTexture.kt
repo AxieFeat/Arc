@@ -31,6 +31,7 @@ internal class VkTexture(
 ) : VkResource(), VkSampledTexture, TextureAtlas {
 
     private val image: VulkanImage
+    val allocatedBytes get() = image.allocatedBytes
     private var upload: VulkanBuffer?
 
     init {

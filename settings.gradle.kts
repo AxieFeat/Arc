@@ -13,6 +13,11 @@ dependencyResolutionManagement {
         mavenCentral()
 
         // PREFER_SETTINGS ignores the distribution repositories added by the Kotlin/Wasm plugin.
+        ivy("https://github.com/WebAssembly/binaryen/releases/download") {
+            content { includeModule("com.github.webassembly", "binaryen") }
+            patternLayout { artifact("version_[revision]/[artifact]-version_[revision]-[classifier].[ext]") }
+            metadataSources { artifact() }
+        }
         ivy("https://nodejs.org/dist") {
             content { includeModule("org.nodejs", "node") }
             patternLayout { artifact("v[revision]/[artifact]-v[revision]-[classifier].[ext]") }
@@ -51,12 +56,20 @@ project("extra")
 render("opengl")
 render("opengles")
 render("vulkan")
+render("d3d-common")
+render("d3d11")
+render("d3d12")
+render("metal")
+render("webgl")
+render("webgpu")
 
 // Window backends
 window("glfw")
 window("egl-common")
 window("egl")
 window("sdl")
+window("android")
+window("canvas")
 
 project("extensions")
 extension("font", "core", "simple", "native")
@@ -69,9 +82,12 @@ extension("input", "core", "common", "glfw", "sdl")
 extension("renderer", "core", "common")
 extension("lighting", "core", "common")
 extension("postprocessing")
+extension("raytracing", "core", "common", "vulkan", "d3d12")
 
 project("demo")
 project("samples")
+include(":arc-android-sample")
+settings.project(":arc-android-sample").projectDir = file("samples/android")
 
 /**
  * Function for including main subprojects.

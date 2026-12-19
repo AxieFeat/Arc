@@ -49,21 +49,33 @@ import org.lwjgl.vulkan.VkImageFormatProperties
 import org.lwjgl.vulkan.VkFormatProperties
 import org.lwjgl.vulkan.VkPhysicalDevice
 import org.lwjgl.vulkan.VkPhysicalDeviceFeatures
+import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2
+import org.lwjgl.vulkan.VkPhysicalDeviceVulkan12Features
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties
 import org.lwjgl.vulkan.VkQueueFamilyProperties
 import org.lwjgl.vulkan.VkSurfaceCapabilitiesKHR
 import org.lwjgl.vulkan.VkSurfaceFormatKHR
 
+@Suppress("LongParameterList")
 internal class VulkanPhysicalDevice private constructor(
     val handle: VkPhysicalDevice,
     val graphics: Int,
     val present: Int,
     val depthFormat: Int,
     val profile: Profile,
-    val portability: Boolean
+    val timestampBits: Int,
+    val stages: arc.graphics.StageCapabilities,
+    val rays: VulkanRayFeatures
 ) {
 
-    data class Profile(val compute: Boolean, val storageImages: Boolean, val hdr: Boolean, val samples: Int)
+    data class Profile(
+        val compute: Boolean,
+        val storageImages: Boolean,
+        val hdr: Boolean,
+        val samples: Int,
+        val indirectCount: Boolean,
+        val portability: Boolean
+    )
 
     private val properties = VkPhysicalDeviceProperties.create().also { vkGetPhysicalDeviceProperties(handle, it) }
     val features = VkPhysicalDeviceFeatures.create().also { vkGetPhysicalDeviceFeatures(handle, it) }
@@ -89,7 +101,7 @@ internal class VulkanPhysicalDevice private constructor(
                 VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU -> 2
                 else -> 1
             }
-            return type * 2 + if (graphics == present) 1 else 0
+            return rays.score * 16 + type * 2 + if (graphics == present) 1 else 0
         }
 
     companion object {
@@ -158,8 +170,17 @@ internal class VulkanPhysicalDevice private constructor(
 
                 val portability = extensions.any { it.extensionNameString() == VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME }
                 val api = minOf(version, properties.apiVersion())
-                val profile = Profile(compute, storage, hdr, sampleCount(stack, device, api, depth))
-                return VulkanPhysicalDevice(device, drawQueue, presentQueue, depth, profile, portability)
+                val indirectCount = if (api >= VK.VK_API_VERSION_1_2) {
+                    val features = VkPhysicalDeviceVulkan12Features.calloc(stack).`sType$Default`()
+                    VK.vkGetPhysicalDeviceFeatures2(device, VkPhysicalDeviceFeatures2.calloc(stack).`sType$Default`().pNext(features))
+                    features.drawIndirectCount()
+                } else false
+                val profile = Profile(compute, storage, hdr, sampleCount(stack, device, api, depth), indirectCount, portability)
+                val names = extensions.map { it.extensionNameString() }.toSet()
+                val rays = VulkanRayFeatures.inspect(device, api, profile, names)
+                val stages = device.inspectStages(api, families[drawQueue].queueCount(), compute, names)
+                val bits = families[drawQueue].timestampValidBits()
+                return VulkanPhysicalDevice(device, drawQueue, presentQueue, depth, profile, bits, stages, rays)
             }
         }
 
