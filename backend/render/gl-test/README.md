@@ -31,3 +31,9 @@ Shader binds validate all borrowed uniform buffers before publishing any change.
 ## Graphics buffer readback
 
 A blocking read or successful `isReady` poll retires that copy's sync object; later reads and polls do not wait again until another copy is submitted. The regression uses real native fences, repeated polling, replacement copies and nonzero byte offsets. Each buffer remains confined to its owning device/context.
+
+## Buffer transfers
+
+On OpenGL 4.5 or with `ARB_direct_state_access`, Arc creates materialized buffer objects and allocates, uploads, copies and maps them by name. These operations do not query or change either raw host copy-target binding. The OpenGL 4.1 fallback and OpenGL ES keep querying the host's current binding, but do not temporarily rebind when it already matches.
+
+The shared EGL regression uploads 4,096 full buffers, then issues an offset patch, a partial copy and a blocking read while the host exchanges its raw copy targets. It verifies source position, GPU bytes, both host bindings and their contents. Mesa's extension-only and legacy desktop paths can be exercised separately with `MESA_GL_VERSION_OVERRIDE=4.1`, then with `JAVA_TOOL_OPTIONS=-Dorg.lwjgl.opengl.extensionFilter=GL_ARB_direct_state_access` to hide the extension from LWJGL for the fallback test. These tests establish correctness, not a hardware timing or frame-rate result.

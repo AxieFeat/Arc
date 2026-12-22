@@ -11,13 +11,7 @@ internal object GlTransfers : TransferCommands {
     override fun bind(target: Int, id: Int) = GL.glBindBuffer(target, id)
 
     override fun reserve(size: Long, memory: MemoryUsage) {
-        val hint = when (memory) {
-            MemoryUsage.STATIC -> GL.GL_STATIC_DRAW
-            MemoryUsage.DYNAMIC -> GL.GL_DYNAMIC_DRAW
-            MemoryUsage.STREAM -> GL.GL_STREAM_DRAW
-            MemoryUsage.READBACK -> GL.GL_STREAM_READ
-        }
-        GL.glBufferData(GL.GL_COPY_WRITE_BUFFER, size, hint)
+        GL.glBufferData(GL.GL_COPY_WRITE_BUFFER, size, memory.bufferHint())
     }
 
     override fun update(offset: Long, data: ByteBuffer, orphan: Boolean) {
@@ -32,4 +26,11 @@ internal object GlTransfers : TransferCommands {
         GL.glMapBufferRange(GL.GL_COPY_READ_BUFFER, offset, bytes, GL.GL_MAP_READ_BIT)
 
     override fun unmap() = GL.glUnmapBuffer(GL.GL_COPY_READ_BUFFER)
+}
+
+internal fun MemoryUsage.bufferHint(): Int = when (this) {
+    MemoryUsage.STATIC -> GL.GL_STATIC_DRAW
+    MemoryUsage.DYNAMIC -> GL.GL_DYNAMIC_DRAW
+    MemoryUsage.STREAM -> GL.GL_STREAM_DRAW
+    MemoryUsage.READBACK -> GL.GL_STREAM_READ
 }
