@@ -1,7 +1,7 @@
 package arc.display
 
 import arc.graphics.DrawBuffer
-import arc.graphics.vertex.VertexBuffer
+import arc.graphics.vertex.VertexArrayBuffer
 import arc.input.mouse.PLANE_HEIGHT
 import arc.input.mouse.PLANE_WIDTH
 import arc.shader.FrameBuffer
@@ -10,7 +10,7 @@ import arc.shader.FrameBuffer
 internal const val DISPLAY_VERTEX_WORDS = 30
 
 /** Owns the geometry and target together, including while the vertex upload is in progress. */
-internal class DisplaySurface private constructor(val target: FrameBuffer, val geometry: VertexBuffer) : AutoCloseable {
+internal class DisplaySurface private constructor(val target: FrameBuffer, val geometry: VertexArrayBuffer) : AutoCloseable {
 
     private var closed = false
 
@@ -27,7 +27,7 @@ internal class DisplaySurface private constructor(val target: FrameBuffer, val g
     companion object {
 
         fun create(target: FrameBuffer, openWriter: () -> DrawBuffer): DisplaySurface {
-            var uploaded: VertexBuffer? = null
+            var uploaded: VertexArrayBuffer? = null
             try {
                 openWriter().use { writer ->
                     writer.addVertex(0f, PLANE_HEIGHT, 0f).setTexture(0f, 1f)
@@ -38,7 +38,7 @@ internal class DisplaySurface private constructor(val target: FrameBuffer, val g
                     writer.addVertex(PLANE_WIDTH, 0f, 0f).setTexture(1f, 0f)
                     writer.addVertex(PLANE_WIDTH, PLANE_HEIGHT, 0f).setTexture(1f, 1f)
                     // Publish ownership before use closes the writer: close can fail after a successful upload.
-                    uploaded = writer.build()
+                    uploaded = writer.buildArray()
                 }
                 return DisplaySurface(target, checkNotNull(uploaded))
             } catch (failure: Throwable) {

@@ -1,7 +1,7 @@
 package arc.display
 
 import arc.graphics.DrawBuffer
-import arc.graphics.vertex.VertexBuffer
+import arc.graphics.vertex.VertexArrayBuffer
 import arc.shader.FrameBuffer
 import java.lang.reflect.Proxy
 import kotlin.test.Test
@@ -94,7 +94,7 @@ private class SurfaceFixture {
         record(TARGET)
     }
 
-    private val geometry = proxy<VertexBuffer> { _, method, _ ->
+    private val geometry = proxy<VertexArrayBuffer> { _, method, _ ->
         check(method == "cleanup")
         record(GEOMETRY)
     }
@@ -145,5 +145,5 @@ private class SurfaceFixture {
 private const val WRITER = "writer"
 private const val GEOMETRY = "geometry"
 private const val TARGET = "target"
-private const val BUILD = "build"
+private const val BUILD = "buildArray"
 private const val OPEN = "open"
