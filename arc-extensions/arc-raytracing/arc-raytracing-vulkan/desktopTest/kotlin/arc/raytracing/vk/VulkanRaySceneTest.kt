@@ -116,6 +116,20 @@ class VulkanRaySceneTest {
             }
             val expected = byteArrayOf(7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0)
             assertArrayEquals(if (pipeline == null) expected else expected + byteArrayOf(9, 0, 0, 0, 0, 0, 0, 0), output.read.read())
+            verifyRecycledFrames(context, query, scene, output)
+        }
+    }
+
+    private fun verifyRecycledFrames(context: RenderContext, query: RayTracingPipeline, scene: RayTracingScene, output: Capture) {
+        repeat(3) {
+            context.beginFrame()
+            try {
+                output.trace(query, scene, 0)
+                output.trace(query, scene, 4)
+            } finally {
+                context.endFrame()
+            }
+            assertArrayEquals(ByteArray(8), output.read.read(0, 8))
         }
     }
 

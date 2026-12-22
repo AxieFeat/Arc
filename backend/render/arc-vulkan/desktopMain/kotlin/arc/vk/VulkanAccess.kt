@@ -26,6 +26,10 @@ class VulkanAccess(owner: GraphicsDevice, version: Int) {
     private val gpu = context.gpu
     val handle get() = gpu.handle
     val physical get() = gpu.physical.handle
+
+    /** Unique submission serial for the current frame's transient descriptor pools. */
+    val recordingSerial get() = gpu.serial
+
     val command get() = context.transferFrame.command
 
     init {
