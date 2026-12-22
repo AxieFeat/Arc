@@ -57,7 +57,7 @@ interface Model : Copyable<Model> {
     }
 
     /**
-     * Is some cube has near cube for some facing.
+     * Test rest-space adjacency, without considering whether groups could move apart during animation.
      *
      * @param cube Cube for check.
      * @param face Face for check.
@@ -67,17 +67,29 @@ interface Model : Copyable<Model> {
     fun hasNearFace(cube: Cube, face: Face): Boolean
 
     /**
-     * Cull faces in model, that not viewable (Close by other cube faces).
-     * It will ignore faces, where [CubeFace.isCullable] set to false.
-     *
-     * This algorithm is slow, and we recommend use in once in startup.
+     * Permanently remove occluded faces, except those with [CubeFace.isCullable] disabled. Run before uploading a model.
+     * The simple provider only culls within the same group or within the ungrouped section: independent poses may expose
+     * a seam later. Cubes instanced by several groups are kept conservatively. [hasNearFace] alone does not check this constraint.
+     * The default uses the provider's rest-space query only when all cubes share one space; providers may refine it per section.
      */
     fun cullFaces() {
+        if (!hasOneCullingSpace()) return
         cubes.forEach { cube ->
             cube.removeFaceIf {
-                hasNearFace(cube, it.key) && it.value.isCullable
+                it.value.isCullable && hasNearFace(cube, it.key)
             }
         }
+    }
+
+    private fun hasOneCullingSpace(): Boolean {
+        var owner: ElementGroup? = null
+        for (group in groups) {
+            if (group.cubes.isEmpty()) continue
+            if (owner != null) return false
+            owner = group
+        }
+        val grouped = owner?.cubes ?: return true
+        return cubes.all { it.uuid in grouped }
     }
 
     /**
