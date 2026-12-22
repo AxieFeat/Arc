@@ -23,11 +23,16 @@ internal class RayTable(owner: VkRays, pipeline: Long) : RayTracingShaderTable, 
             val handles = stack.malloc(bytes * 3)
             checkStatus(RT.vkGetRayTracingShaderGroupHandlesKHR(owner.driver.handle, pipeline, 0, 3, handles), "Read ray groups")
             buffer = owner.driver.allocate((3L * stride + alignment), RT.VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR, mapped = true)
-            base = buffer.address.align(alignment)
-            val offset = (base - buffer.address).toInt()
-            val packed = stack.calloc(offset + stride * 3)
-            repeat(3) { packed.put(offset + stride * it, handles, bytes * it, bytes) }
-            buffer.write(packed)
+            try {
+                base = buffer.address.align(alignment)
+                val offset = (base - buffer.address).toInt()
+                val packed = stack.calloc(offset + stride * 3)
+                repeat(3) { packed.put(offset + stride * it, handles, bytes * it, bytes) }
+                buffer.write(packed)
+            } catch (failure: Throwable) {
+                buffer.close()
+                throw failure
+            }
         }
     }
 

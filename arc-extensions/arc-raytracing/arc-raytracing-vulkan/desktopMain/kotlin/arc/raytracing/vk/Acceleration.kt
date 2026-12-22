@@ -15,55 +15,76 @@ internal class Acceleration(private val owner: VkRays, private val top: Boolean,
 
     private val driver = owner.driver
     private val type = if (top) AS.VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR else AS.VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR
-    private var storage: VulkanAccess.Allocation? = null
-    var handle = VK.VK_NULL_HANDLE
-        private set
-    var address = 0L
-        private set
-    private var previous = -1
+    private var storage: Storage? = null
+    val handle get() = storage?.handle ?: VK.VK_NULL_HANDLE
+    val address get() = storage?.address ?: 0L
+    private var previousCount = -1
+    private var previousMaxVertex = -1
 
-    private fun allocate(stack: MemoryStack, bytes: Long) {
-        if ((storage?.size ?: 0) >= bytes) return
+    private class Storage(val buffer: VulkanAccess.Allocation, val handle: Long, val address: Long)
+
+    private fun allocate(stack: MemoryStack, bytes: Long): Storage {
         val next = driver.allocate(bytes, AS.VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR)
-        val info = VkAccelerationStructureCreateInfoKHR.calloc(stack).`sType$Default`().type(type).buffer(next.handle).size(bytes)
-        val output = stack.mallocLong(1)
+        var created = VK.VK_NULL_HANDLE
         try {
+            val info = VkAccelerationStructureCreateInfoKHR.calloc(stack).`sType$Default`().type(type).buffer(next.handle).size(bytes)
+            val output = stack.mallocLong(1)
             checkStatus(AS.vkCreateAccelerationStructureKHR(driver.handle, info, null, output), "Create acceleration structure")
+            created = output[0]
+            val query = VkAccelerationStructureDeviceAddressInfoKHR.calloc(stack).`sType$Default`().accelerationStructure(created)
+            val address = AS.vkGetAccelerationStructureDeviceAddressKHR(driver.handle, query)
+            check(address != 0L) { "Acceleration structure has no device address" }
+            return Storage(next, created, address)
         } catch (failure: Throwable) {
+            if (created != VK.VK_NULL_HANDLE) AS.vkDestroyAccelerationStructureKHR(driver.handle, created, null)
             next.close()
             throw failure
         }
-
-        close()
-        handle = output[0]
-        storage = next
-        val query = VkAccelerationStructureDeviceAddressInfoKHR.calloc(stack).`sType$Default`().accelerationStructure(handle)
-        address = AS.vkGetAccelerationStructureDeviceAddressKHR(driver.handle, query)
-        owner.stats.accelerationBytes += next.size
     }
 
-    fun build(stack: MemoryStack, geometry: VkAccelerationStructureGeometryKHR.Buffer, count: Int, update: Boolean) {
-        val refit = dynamic && update && previous == count
-        val mode = if (refit) AS.VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR else AS.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR
+    private fun release(old: Storage) {
+        driver.retire { AS.vkDestroyAccelerationStructureKHR(driver.handle, old.handle, null) }
+        old.buffer.close()
+    }
+
+    fun build(stack: MemoryStack, geometry: VkAccelerationStructureGeometryKHR.Buffer, count: Int, update: Boolean, maxVertex: Int = 0) {
+        val command = driver.command
         val flags = if (dynamic) AS.VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR or
                 AS.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR else AS.VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR
         val infos = VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack)
         // LWJGL cannot derive the count shared by pGeometries and ppGeometries.
-        val info = infos[0].`sType$Default`().type(type).flags(flags).mode(mode)
+        val info = infos[0].`sType$Default`().type(type).flags(flags)
         info.geometryCount(geometry.remaining()).pGeometries(geometry)
         val sizes = VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).`sType$Default`()
         AS.vkGetAccelerationStructureBuildSizesKHR(driver.handle, AS.VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, info, stack.ints(count), sizes)
-        allocate(stack, sizes.accelerationStructureSize())
+        val current = storage
+        val bytes = sizes.accelerationStructureSize()
+        val allocated = current?.buffer?.size?.toLong() ?: 0L
+        val refit = canRefitAcceleration(dynamic, update, previousCount, count, previousMaxVertex, maxVertex, allocated, bytes)
+        info.mode(if (refit) AS.VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR else AS.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
         val scratch = if (refit) sizes.updateScratchSize() else sizes.buildScratchSize()
         info.scratchData().deviceAddress(owner.scratch(scratch))
-        info.dstAccelerationStructure(handle)
-        if (refit) info.srcAccelerationStructure(handle)
         val range = VkAccelerationStructureBuildRangeInfoKHR.calloc(stack).primitiveCount(count)
-        val command = driver.command
-        owner.barrier(stack, command)
-        AS.vkCmdBuildAccelerationStructuresKHR(command, infos, stack.pointers(range.address()))
-        owner.barrier(stack, command)
-        previous = count
+        val ranges = stack.pointers(range.address())
+        // Keep the previously built structure alive until the replacement command has been recorded.
+        val target = current?.takeIf { it.buffer.size >= bytes } ?: allocate(stack, bytes)
+        try {
+            info.dstAccelerationStructure(target.handle)
+            if (refit) info.srcAccelerationStructure(target.handle)
+            owner.barrier(stack, command)
+            AS.vkCmdBuildAccelerationStructuresKHR(command, infos, ranges)
+            owner.barrier(stack, command)
+        } catch (failure: Throwable) {
+            if (target !== current) release(target)
+            throw failure
+        }
+        if (target !== current) {
+            storage = target
+            owner.stats.accelerationBytes += target.buffer.size.toLong() - allocated
+            current?.let { release(it) }
+        }
+        previousCount = count
+        previousMaxVertex = maxVertex
         when {
             refit -> owner.stats.refits++
             top -> owner.stats.sceneBuilds++
@@ -72,15 +93,11 @@ internal class Acceleration(private val owner: VkRays, private val top: Boolean,
     }
 
     override fun close() {
-        val old = handle
-        if (old == VK.VK_NULL_HANDLE) return
-        driver.retire { AS.vkDestroyAccelerationStructureKHR(driver.handle, old, null) }
-        storage?.let {
-            owner.stats.accelerationBytes -= it.size
-            it.close()
-        }
+        val old = storage ?: return
         storage = null
-        handle = VK.VK_NULL_HANDLE
-        previous = -1
+        previousCount = -1
+        previousMaxVertex = -1
+        owner.stats.accelerationBytes -= old.buffer.size
+        release(old)
     }
 }
