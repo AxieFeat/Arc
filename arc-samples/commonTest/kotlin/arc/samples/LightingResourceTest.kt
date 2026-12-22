@@ -31,7 +31,7 @@ import kotlin.test.assertFailsWith
 internal class LightingResourceTest : GeometryFixture() {
 
     @Test
-    fun fullscreenSamplerFailureReleasesTheTriangle() {
+    fun samplerFailureFreesTriangle() {
         val driver = Driver(context)
         driver.run { render ->
             val failure = assertFailsWith<IllegalStateException> { Fullscreen(render) }
@@ -41,7 +41,7 @@ internal class LightingResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun forwardMaterialRollsBackPartiallyCreatedFallbackTextures() {
+    fun rollsBackFallbackTextures() {
         val driver = Driver(context, failAllocation = 2)
         driver.run { render ->
             val failure = assertFailsWith<IllegalStateException> { ForwardMaterial(render) }
@@ -51,7 +51,7 @@ internal class LightingResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun forwardMaterialClosesAllLayersAfterTextureFailure() {
+    fun closesLayersAfterFailure() {
         val driver = Driver(context, failRelease = "texture 2")
         driver.run { render ->
             val material = ForwardMaterial(render)
@@ -63,7 +63,7 @@ internal class LightingResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun shadowMapConstructionReleasesItsCompiledCasterOnFailure() {
+    fun failedShadowMapFreesCaster() {
         val driver = Driver(context, failAllocation = 1)
         driver.run { render ->
             val budget = ShadowBudget(resolution = 16, cascades = 1, point = false, spot = false)
@@ -91,8 +91,12 @@ internal class LightingResourceTest : GeometryFixture() {
                 val index = ++textureCount
                 check(index != failAllocation) { "allocate texture $index" }
                 return object : Texture {
-                    override fun bind() {}
-                    override fun unbind() {}
+                    override fun bind() {
+                        // This fake tracks lifetime without binding a GPU resource.
+                    }
+                    override fun unbind() {
+                        // This fake tracks lifetime without binding a GPU resource.
+                    }
                     override fun cleanup() = release("texture $index")
                 }
             }
@@ -106,8 +110,12 @@ internal class LightingResourceTest : GeometryFixture() {
                     override val vertices = vertices
                     override val size = vertices * format.nextOffset
                     override fun write(buffer: PlatformBuffer, vertices: Int) = error("Unexpected vertex upload")
-                    override fun bind() {}
-                    override fun unbind() {}
+                    override fun bind() {
+                        // This fake tracks lifetime without binding a GPU resource.
+                    }
+                    override fun unbind() {
+                        // This fake tracks lifetime without binding a GPU resource.
+                    }
                     override fun cleanup() = release("triangle")
                 }
             }
@@ -126,8 +134,12 @@ internal class LightingResourceTest : GeometryFixture() {
         private val uniforms = object : UniformBuffer.Factory {
             override fun create(size: Int): UniformBuffer = object : UniformBuffer {
                 override val size = size
-                override fun bind() {}
-                override fun unbind() {}
+                override fun bind() {
+                    // This fake tracks lifetime without binding a GPU resource.
+                }
+                override fun unbind() {
+                    // This fake tracks lifetime without binding a GPU resource.
+                }
                 override fun update(data: PlatformBuffer) = error("Unexpected uniform upload")
                 override fun update(size: Int, data: PlatformBuffer.() -> Unit) = error("Unexpected uniform upload")
                 override fun cleanup() = release("lights")
