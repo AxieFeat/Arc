@@ -10,13 +10,14 @@ import arc.graphics.TextureSampling
 import arc.graphics.vertex.VertexAttribute
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexBufferView
+import arc.graphics.vertex.VertexInputRate
 import arc.graphics.vertex.VertexLayout
 import arc.graphics.vertex.VertexType
 
 @Suppress("MagicNumber") // Numeric slots match the Direct3D bridge and shader layout.
 internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(context) {
 
-    private val packet = IntArray(29)
+    private val packet = IntArray(30)
     private val layouts = mutableMapOf<VertexLayout, IntArray>()
 
     override fun drawVertices(buffer: VertexBuffer) {
@@ -26,14 +27,21 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
     override fun drawGeometry(draw: GeometryDraw) {
         context.checkFrame()
         val state = context.state
-        if (state.cull == CullMode.FRONT_AND_BACK || state.scissor?.isEmpty == true || state.viewport?.isEmpty == true) return
-        require(draw.mesh.mode == DrawerMode.TRIANGLES && draw.mesh.vertices.size == 1)
-        val vertex = draw.mesh.vertices.single() as VertexBufferView
+        val mode = draw.mesh.mode
+        val lines = mode == DrawerMode.LINES || mode == DrawerMode.LINE_STRIP
+        if ((!lines && state.cull == CullMode.FRONT_AND_BACK) || state.scissor?.isEmpty == true || state.viewport?.isEmpty == true) return
+        packet[29] = when (mode) {
+            DrawerMode.LINES -> 2
+            DrawerMode.LINE_STRIP -> 3
+            DrawerMode.TRIANGLES -> 4
+            DrawerMode.TRIANGLE_STRIP -> 5
+            DrawerMode.TRIANGLE_FAN -> throw UnsupportedOperationException("Direct3D has no triangle fan topology")
+        }
         val shader = context.shader
         shader.checkCompiled()
 
-        pipeline(state, shader)
-        geometry(draw, vertex)
+        pipeline(state, shader, if (lines) CullMode.NONE else state.cull)
+        geometry(draw)
         viewport(state)
         packet[27] = draw.indirect?.arguments.id()
         packet[28] = draw.indirect?.arguments?.offset?.toInt() ?: 0
@@ -43,7 +51,7 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
         context.device.statistics.recordDraw(draw.count)
     }
 
-    private fun pipeline(state: D3dState, shader: D3dShader) {
+    private fun pipeline(state: D3dState, shader: D3dShader, cull: CullMode) {
         val texture = state.texture
         check(texture == null || texture.id != 0 && texture !== state.target?.colorTexture) { "Invalid or conflicting texture" }
         check(state.sampler?.closed != true)
@@ -54,20 +62,28 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
         packet[1] = state.target?.colorTexture?.id ?: 0
         packet[2] = texture?.id ?: 0
         packet[3] = if (state.sampler?.sampling == TextureSampling.NEAREST) 0 else 1
-        packet[4] = state.cull.ordinal or (if (state.depth.testEnabled) 4 else 0) or
+        packet[4] = cull.ordinal or (if (state.depth.testEnabled) 4 else 0) or
                 (if (state.depth.writeEnabled) 8 else 0) or (if (state.blend) 16 else 0) or (state.mask shl 5) or
                 (if (state.target == null) 0 else 512)
     }
 
-    private fun geometry(draw: GeometryDraw, vertex: VertexBufferView) {
+    private fun VertexBuffer.view(): VertexBufferView {
+        require(this is VertexBufferView) { "Use vertex views from the Direct3D device" }
+        return this
+    }
+
+    private fun geometry(draw: GeometryDraw) {
+        val vertex = draw.mesh.vertices.first().view()
+        val second = draw.mesh.vertices.getOrNull(1)?.view()
         val index = draw.mesh.indices
-        val instances = draw.instances
+        val secondRange = second?.range ?: draw.instances?.range
+        val secondFormat = second?.format ?: draw.instances?.format
         packet[5] = vertex.range.id()
         packet[6] = vertex.range.offset.toInt()
         packet[7] = vertex.format.nextOffset
-        packet[8] = instances?.range.id()
-        packet[9] = instances?.range?.offset?.toInt() ?: 0
-        packet[10] = instances?.format?.nextOffset ?: 0
+        packet[8] = secondRange.id()
+        packet[9] = secondRange?.offset?.toInt() ?: 0
+        packet[10] = secondFormat?.nextOffset ?: 0
         packet[11] = index?.range.id()
         packet[12] = if (draw.indirect == null) draw.indexOffset.toInt() else requireNotNull(index).range.offset.toInt()
         packet[13] = index?.type?.bytes ?: 0
@@ -109,7 +125,7 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
     private fun BufferRange?.id() = if (this == null) 0 else (buffer as D3dBuffer).id
 
     private fun layout(layout: VertexLayout): IntArray {
-        val result = IntArray(layout.streams.sumOf { it.attributes.size } * 4)
+        val result = IntArray(layout.streams.sumOf { it.attributes.size } * ATTRIBUTE_WORDS)
         var index = 0
         layout.streams.forEachIndexed { stream, binding ->
             for (input in binding.attributes) {
@@ -117,6 +133,7 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
                 result[index++] = stream
                 result[index++] = input.offset
                 result[index++] = input.format()
+                result[index++] = if (binding.rate == VertexInputRate.INSTANCE) 1 else 0
             }
         }
         return result
@@ -134,5 +151,10 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
             else -> error("Unsupported Direct3D vertex encoding $type")
         }
         return values[components - 1].also { require(it != 0) { "Pad three byte attributes to four bytes" } }
+    }
+
+    private companion object {
+
+        const val ATTRIBUTE_WORDS = 5
     }
 }

@@ -240,7 +240,9 @@ struct Device : Rays {
         auto& program = programs.at(d.program);
         auto first = reinterpret_cast<const BYTE*>(layout.data());
         Bytes key(first, first + layout.size() * sizeof(Attribute));
-        key.insert(key.end(), {BYTE(d.state), BYTE(d.state >> 8), BYTE(d.linear), BYTE(depth)});
+        const auto topology = d.topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || d.topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP
+            ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        key.insert(key.end(), {BYTE(d.state), BYTE(d.state >> 8), BYTE(d.linear), BYTE(depth), BYTE(topology)});
         auto& value = program.pipelines[key];
         if (value) return value.Get();
 
@@ -250,7 +252,7 @@ struct Device : Rays {
         desc.VS = {program.vertex.data(), program.vertex.size()};
         desc.PS = {program.pixel.data(), program.pixel.size()};
         desc.InputLayout = {inputs.data(), UINT(inputs.size())};
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        desc.PrimitiveTopologyType = topology;
         desc.SampleMask = UINT_MAX;
         desc.SampleDesc.Count = 1;
         desc.NumRenderTargets = 1;
@@ -303,9 +305,9 @@ struct Device : Rays {
         D3D12_RECT scissor{d.left, d.top, d.right, d.bottom};
         list->RSSetViewports(1, &viewport);
         list->RSSetScissorRects(1, &scissor);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(d.topology));
         vertex(0, d.vertex, d.offset, d.stride);
-        if (d.instances) vertex(1, d.instances, d.instanceOffset, d.instanceStride);
+        if (d.secondVertex) vertex(1, d.secondVertex, d.secondOffset, d.secondStride);
         if (d.index) {
             auto& index = buffers.at(d.index);
             const auto address = use(index, D3D12_RESOURCE_STATE_GENERIC_READ)->GetGPUVirtualAddress();
