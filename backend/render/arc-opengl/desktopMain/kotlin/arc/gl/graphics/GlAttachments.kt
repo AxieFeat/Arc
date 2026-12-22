@@ -4,6 +4,7 @@ import arc.graphics.Attachment
 import arc.graphics.PixelFormat
 import arc.graphics.TargetStorage
 import org.lwjgl.opengl.GL.getCapabilities
+import org.lwjgl.opengl.GL45C.glBlitNamedFramebuffer
 import org.lwjgl.opengl.GL33C as GL
 
 internal class GlAttachments(config: Attachment) : TargetStorage(config) {
@@ -86,24 +87,42 @@ internal class GlAttachments(config: Attachment) : TargetStorage(config) {
     }
 
     override fun resolve(source: Allocation) {
-        withFramebufferBindings {
-            // Blits use the scissor of viewport zero. Do not disturb independent host viewports.
-            val indexed = getCapabilities().let { it.OpenGL41 || it.GL_ARB_viewport_array }
-            val scissor = if (indexed) GL.glIsEnabledi(GL.GL_SCISSOR_TEST, 0) else GL.glIsEnabled(GL.GL_SCISSOR_TEST)
-            try {
-                if (scissor) {
-                    if (indexed) GL.glDisablei(GL.GL_SCISSOR_TEST, 0) else GL.glDisable(GL.GL_SCISSOR_TEST)
-                }
-                GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, source.draw)
-                GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, source.resolved)
+        val capabilities = getCapabilities()
+        val indexed = capabilities.OpenGL41 || capabilities.GL_ARB_viewport_array
+        val clipped = if (indexed) GL.glIsEnabledi(GL.GL_SCISSOR_TEST, 0) else GL.glIsEnabled(GL.GL_SCISSOR_TEST)
+        try {
+            if (clipped) {
+                if (indexed) GL.glDisablei(GL.GL_SCISSOR_TEST, 0) else GL.glDisable(GL.GL_SCISSOR_TEST)
+            }
+            resolveColor(source, capabilities.OpenGL45 || capabilities.GL_ARB_direct_state_access)
+        } finally {
+            if (clipped) {
+                if (indexed) GL.glEnablei(GL.GL_SCISSOR_TEST, 0) else GL.glEnable(GL.GL_SCISSOR_TEST)
+            }
+        }
+    }
+
+    private fun resolveColor(source: Allocation, named: Boolean) {
+        // READ_BUFFER cannot be queried by framebuffer name, even on core 4.5; its original selection belongs to the host.
+        val read = GL.glGetInteger(GL.GL_READ_FRAMEBUFFER_BINDING)
+        val draw = if (named) 0 else GL.glGetInteger(GL.GL_DRAW_FRAMEBUFFER_BINDING)
+        try {
+            GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, source.draw)
+            if (!named) GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, source.resolved)
+            source.withReadSelection(GL.glGetInteger(GL.GL_READ_BUFFER), GL.GL_COLOR_ATTACHMENT0, GL::glReadBuffer) {
                 var mask = GL.GL_COLOR_BUFFER_BIT
                 if (config.depthStencil) mask = mask or GL.GL_DEPTH_BUFFER_BIT or GL.GL_STENCIL_BUFFER_BIT
-                GL.glBlitFramebuffer(0, 0, source.width, source.height, 0, 0, source.width, source.height, mask, GL.GL_NEAREST)
-            } finally {
-                if (scissor) {
-                    if (indexed) GL.glEnablei(GL.GL_SCISSOR_TEST, 0) else GL.glEnable(GL.GL_SCISSOR_TEST)
+                val width = source.width
+                val height = source.height
+                if (named) {
+                    glBlitNamedFramebuffer(source.draw, source.resolved, 0, 0, width, height, 0, 0, width, height, mask, GL.GL_NEAREST)
+                } else {
+                    GL.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, GL.GL_NEAREST)
                 }
             }
+        } finally {
+            if (!named) GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, draw)
+            GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, read)
         }
     }
 

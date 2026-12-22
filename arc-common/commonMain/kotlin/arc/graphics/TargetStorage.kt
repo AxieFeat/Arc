@@ -12,6 +12,26 @@ abstract class TargetStorage(val config: Attachment) {
         var depth = 0
         var colorBuffer = 0
         var depthBuffer = 0
+
+        /** A shared draw framebuffer may have color reads disabled by its host. Never persist a different selector on it. */
+        inline fun withReadSelection(previous: Int, color: Int, select: (Int) -> Unit, blit: () -> Unit) {
+            if (previous == color) {
+                blit()
+                return
+            }
+            try {
+                select(color)
+                blit()
+            } catch (failure: Throwable) {
+                try {
+                    select(previous)
+                } catch (cleanup: Throwable) {
+                    if (cleanup !== failure) failure.addSuppressed(cleanup)
+                }
+                throw failure
+            }
+            select(previous)
+        }
     }
 
     protected var storage = Allocation(0, 0, IntArray(config.colors))
