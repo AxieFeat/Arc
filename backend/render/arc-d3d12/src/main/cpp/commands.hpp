@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dxgi.hpp"
+#include "commandBindings.hpp"
 #include "retirement.hpp"
 #include "transitionBatch.hpp"
 #include "uploadPages.hpp"
@@ -78,6 +79,7 @@ struct Commands : Surface {
     Event event;
     Frame batches[frames];
     Frame* frame = nullptr;
+    CommandBindings bindings;
     UINT64 submitted = 0;
     UINT increment = 0;
 
@@ -169,7 +171,38 @@ struct Commands : Surface {
         DX(next.allocator->Reset());
         DX(list->Reset(next.allocator.Get(), nullptr));
         list->SetDescriptorHeaps(1, next.descriptors.GetAddressOf());
+        bindings = {};
         frame = &next;
+    }
+
+    void graphicsSignature(ID3D12RootSignature* signature) {
+        bindings.graphics.bindSignature(signature, [&] { list->SetGraphicsRootSignature(signature); });
+    }
+
+    void computeSignature(ID3D12RootSignature* signature) {
+        bindings.compute.bindSignature(signature, [&] { list->SetComputeRootSignature(signature); });
+    }
+
+    void setPipeline(ID3D12PipelineState* state) {
+        bindings.pipeline.bind({state, false}, [&] { list->SetPipelineState(state); });
+    }
+
+    template<class Word, std::size_t Size>
+    void graphicsConstants(UINT slot, const std::array<Word, Size>& data) {
+        bindings.graphics.bindConstants(slot, data, [&] { list->SetGraphicsRoot32BitConstants(slot, UINT(Size), data.data(), 0); });
+    }
+
+    template<class Word, std::size_t Size>
+    void computeConstants(UINT slot, const std::array<Word, Size>& data) {
+        bindings.compute.bindConstants(slot, data, [&] { list->SetComputeRoot32BitConstants(slot, UINT(Size), data.data(), 0); });
+    }
+
+    void graphicsTable(UINT slot, UINT first) {
+        bindings.graphics.bindTable(slot, first, [&] { list->SetGraphicsRootDescriptorTable(slot, gpuDescriptor(first)); });
+    }
+
+    void computeTable(UINT slot, UINT first) {
+        bindings.compute.bindTable(slot, first, [&] { list->SetComputeRootDescriptorTable(slot, gpuDescriptor(first)); });
     }
 
     void submit() {

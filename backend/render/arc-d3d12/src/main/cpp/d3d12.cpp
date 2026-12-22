@@ -303,7 +303,7 @@ struct Device : Rays {
                 device->CreateShaderResourceView(nullptr, &nullView, cpu);
             }
         });
-        list->SetGraphicsRootDescriptorTable(1, gpuDescriptor(slot));
+        graphicsTable(1, slot);
     }
 
     void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
@@ -312,9 +312,9 @@ struct Device : Rays {
         auto rtv = target.rtv->GetCPUDescriptorHandleForHeapStart();
         auto dsv = target.dsv ? target.dsv->GetCPUDescriptorHandleForHeapStart() : D3D12_CPU_DESCRIPTOR_HANDLE{};
         list->OMSetRenderTargets(1, &rtv, FALSE, target.dsv ? &dsv : nullptr);
-        list->SetGraphicsRootSignature(roots[d.linear != 0].Get());
-        list->SetPipelineState(state(d, layout, target.depth != nullptr));
-        list->SetGraphicsRoot32BitConstants(0, UINT(data.size()), data.data(), 0);
+        graphicsSignature(roots[d.linear != 0].Get());
+        setPipeline(state(d, layout, target.depth != nullptr));
+        graphicsConstants(0, data);
         bind(d.texture);
         D3D12_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
         D3D12_RECT scissor{d.left, d.top, d.right, d.bottom};
@@ -386,10 +386,10 @@ struct Device : Rays {
             });
         });
 
-        list->SetComputeRootSignature(computeRoot.Get());
-        list->SetPipelineState(pipeline);
-        list->SetComputeRoot32BitConstants(0, UINT(data.size()), data.data(), 0);
-        list->SetComputeRootDescriptorTable(1, gpuDescriptor(table));
+        computeSignature(computeRoot.Get());
+        setPipeline(pipeline);
+        computeConstants(0, data);
+        computeTable(1, table);
         list->Dispatch(groups[0], groups[1], groups[2]);
         D3D12_RESOURCE_BARRIER written{};
         written.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
