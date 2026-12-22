@@ -8,16 +8,22 @@ import arc.graphics.PixelRect
 import arc.graphics.RenderTarget
 import arc.graphics.renderTo
 import arc.graphics.scopedPass
+import arc.graphics.vertex.VertexBinding
+import arc.graphics.vertex.VertexFormat
+import arc.graphics.vertex.VertexFormatElement
+import arc.graphics.vertex.VertexInputRate
+import arc.graphics.vertex.VertexLayout
 import arc.texture.EmptyTexture
 import com.ditchoom.buffer.PlatformBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 @Suppress("MagicNumber") // Byte offsets in these test vectors are intentionally explicit.
-internal class CoreGraphicsContractsTest {
+internal class CoreGraphicsContractsTest : GeometryFixture() {
 
     @Test
     fun addressesNestedBufferRanges() {
@@ -104,6 +110,47 @@ internal class CoreGraphicsContractsTest {
         }
         assertEquals(listOf(null, null), context.openedUnits)
         assertEquals(2, context.closed)
+    }
+
+    @Test
+    fun appendsInstancesWithTheSameRulesAsACompleteLayout() {
+        val mesh = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
+        val instance = VertexFormat.builder()
+            .add(VertexFormatElement.NORMAL)
+            .add(VertexFormatElement.PADDING)
+            .add(VertexFormatElement.UV)
+            .build()
+        val meshBinding = VertexBinding(mesh, locations = mapOf(0 to 4))
+        val base = VertexLayout(listOf(meshBinding))
+        val locations = mutableMapOf(0 to 6)
+        val binding = VertexBinding(instance, VertexInputRate.INSTANCE, locations)
+        val appended = base.withInstances(binding)
+        assertEquals(VertexLayout(listOf(meshBinding, binding)), appended)
+        assertEquals(listOf(6, 3), appended.streams.last().attributes.map { it.location })
+
+        for (invalid in listOf(mapOf(0 to 4), mapOf(0 to 3), mapOf(1 to 7), mapOf(3 to 7), mapOf(-1 to 7))) {
+            val bad = binding.copy(locations = invalid)
+            assertFailsWith<IllegalArgumentException> { base.withInstances(bad) }
+            assertFailsWith<IllegalArgumentException> { VertexLayout(listOf(meshBinding, bad)) }
+        }
+        locations.clear()
+        instance.clear()
+        assertEquals(listOf(6, 3), appended.streams.last().attributes.map { it.location })
+    }
+
+    @Test
+    fun requiresAnAdjacentInBoundsPaddingByteForFourComponentFetch() {
+        val format = VertexFormat.builder().add(VertexFormatElement.NORMAL).add(VertexFormatElement.PADDING).build()
+        val nonAdjacent = object : VertexFormat by format {
+            override val nextOffset = 5
+            override fun getOffset(index: Int) = if (index == 1) 4 else format.getOffset(index)
+        }
+        val absent = object : VertexFormat by format {
+            override val nextOffset = 3
+        }
+        for (custom in listOf(nonAdjacent, absent)) {
+            assertFalse(VertexLayout(listOf(VertexBinding(custom))).streams.single().attributes.single().padded)
+        }
     }
 
     private class PassContext : TestRenderContext() {
