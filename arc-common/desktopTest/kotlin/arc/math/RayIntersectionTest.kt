@@ -17,15 +17,15 @@ class RayIntersectionTest {
     }
 
     @Test
-    fun rayParametersUseTheOriginalDirectionAndIncludeBoundaryHits() {
+    fun hitsAtOriginalRayParameter() {
         val box = AABB.of(Vector3F.ZERO, Vector3F.ONE)
         val ray = Ray.of(Vector3F(2f, 1f, 0.5f), Vector3F(-2f, 0f, -0f))
 
         assertEquals(0.5, ray.intersectionParameter(box))
         assertEquals(0.5, ray.intersectionParameter(box, 0.5))
-        assertNull(ray.intersectionParameter(box, 0.49))
+        assertNull(ray.intersectionParameter(box, maxParameter = 0.49))
         assertNull(ray.withDirection(Vector3F.RIGHT).intersectionParameter(box))
-        assertNull(ray.withOrigin(Vector3F(2f, 1.1f, 0.5f)).intersectionParameter(box))
+        assertNull(ray.withOrigin(Vector3F(x = 2f, y = 1.1f, z = 0.5f)).intersectionParameter(box))
         assertEquals(0.0, Ray.ZERO.intersectionParameter(box, 0.0))
         assertNull(Ray.of(Vector3F(2f, 0f, 0f), Vector3F.ZERO).intersectionParameter(box))
 
@@ -34,7 +34,7 @@ class RayIntersectionTest {
     }
 
     @Test
-    fun handlesSubnormalDirectionsAndRejectsInvalidInput() {
+    fun handlesTinyAndInvalidRays() {
         val box = AABB.of(Vector3F.ONE, Vector3F.ONE)
         val ray = Ray.of(Vector3F(0f, 1f, 1f), Vector3F(Float.MIN_VALUE, 0f, 0f))
 
