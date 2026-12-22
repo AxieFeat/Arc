@@ -33,6 +33,25 @@ class FrameDescriptorCacheTest {
         assertEquals(lookup.data.size + 2L, resolve())
     }
 
+    @Test
+    fun separatesPoolsAndResets() {
+        val first = FrameDescriptorCache()
+        val second = FrameDescriptorCache()
+        val key = FrameDescriptorCache.Key(1, 2)
+        var next = 0L
+        fun resolve(cache: FrameDescriptorCache) = cache.getOrCreate(key) { ++next }
+        assertEquals(1L, resolve(first))
+        key.data[1] = key.data[1]
+        assertEquals(1L, resolve(first))
+        assertEquals(2L, resolve(second))
+        assertEquals(1L, resolve(first))
+        second.clear()
+        assertEquals(1L, resolve(first))
+        assertEquals(3L, resolve(second))
+        first.clear()
+        assertEquals(4L, resolve(first))
+    }
+
     /** Failed native descriptor initialization cannot publish a partially written set. */
     @Test
     fun retriesFailedSetCreation() {
@@ -42,5 +61,12 @@ class FrameDescriptorCacheTest {
             cache.getOrCreate(lookup) { error("Descriptor write failed") }
         }
         assertEquals(1L, cache.getOrCreate(lookup) { 1L })
+
+        lookup.data[1] = 2L
+        assertThrows(IllegalStateException::class.java) {
+            cache.getOrCreate(lookup) { error("Failed changed descriptor") }
+        }
+        lookup.data[1] = 0L
+        assertEquals(1L, cache.getOrCreate(lookup) { error("Lost the published set") })
     }
 }

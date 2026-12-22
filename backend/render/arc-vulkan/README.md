@@ -145,6 +145,11 @@ readback covers switching pipelines, switching buffers, and rebinding after raw 
 120 dispatches with repeated and changed inputs, Arc recorded 27 instead of 120 compute pushes, with
 the same 30 output words, three interleaved graphics pushes and three deliberate foreign compute pushes.
 
+A program reuses its last matching descriptor signature only within the same recording pool
+generation. When signatures keep changing, it uses the regular table until a set repeats. Table
+lookups on the same fixtures went from 132 to three for named uniforms, from 96 to 18 for alternating
+graphics programs, and from 96 to 45 for compute. The native sets and recorded commands did not change.
+
 Busy buffers queue partial uploads. Adjacent writes and edits inside the newest run share its copy;
 scattered or backwards writes remain ordered. A single upload reserves only its requested size, and
 subsequent small writes share staging pages that grow up to 4 KiB. A 38-write burst on the same host
