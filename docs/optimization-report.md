@@ -48,3 +48,13 @@ At this milestone the full Gradle verification is still in progress; the cloud e
 - The scoped input DSL combines keyboard/mouse controls from the devices exposed by `InputEngine`; it does not claim persistent identity of multiple physical keyboards or mice. Model-building DSL uses existing model providers and supports per-face overrides without duplicating immutable face descriptions.
 
 Full Gradle and further backend/voxel work remain in progress. Native and CPU results above are evidence for their exact test workloads, not a blanket performance claim.
+
+## Third integration milestone
+
+- Actual terrain generation on HotSpot/JDK 21, using the same eight chunks and 8,234 occupied cells: median thread allocation **22,607,832 → 1,942,016 bytes** (−91.4%), excluding mesh building, GPU uploads, rendering and counting. Five warmup runs and five measured runs. One local-space model template is shared until a block is edited; the boundary load/edit/unload/reload check rendered on SDL offscreen + Mesa GLES, with 1,622 visible faces and 994 triangles. Reproduce with `./gradlew :demos:terrain:runDemo -Parc.demo.frames=1 -Parc.demo.profileGeneration=true`.
+- Initialized GPU-buffer byte ranges now use sorted primitive half-open spans. In an isolated JDK 21 test of 250,000 adjacent marks, warmed allocation fell from 40.000224 to 0.000128 bytes/mark; for 120,000 queries across 4,096 disjoint spans, warmed latency went from 1.55–2.14 µs to 0.087–0.264 µs/query across two runs per revision. Reproduce with `./gradlew :arc-samples:benchmarkInitializedRanges`. This is CPU bookkeeping, not a graphics API or FPS measurement.
+- Actual integrated-core Vulkan desktop source and tests compile. All 23 Vulkan JUnit checks passed on SDL offscreen + Mesa lavapipe/Vulkan 1.4.305 + validation 1.4.309 with synchronization validation enabled. No validation output. Existing screenshot/pixel checks, staging/range readback, resize/input, surface rollback/recreation and device restart were exercised.
+- Kotlin/Wasm 2.4.21 WebGPU plus its actual browser renderer compiled and linked. Five tests passed in Node v24 with a recording GPU API, testing canvas ownership transfer and external replacement, not GPU rasterization.
+- Profiler replay of 10,000 frames with two nested scopes: the baseline's final tree grew to 20,001 entries and reused the original result, whereas the new final report contains exactly three entries and earlier snapshots remain distinct. OpenAL null-driver suite has nine passing tests, and scoped input has twelve passing tests.
+
+No performance result is generalized to other devices, workloads or actual frame rate.
