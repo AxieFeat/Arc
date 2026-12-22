@@ -1,7 +1,7 @@
 package arc.graphics
 
 /**
- * Shared attachment lifetime for immediate drivers. Keep the previous allocation on failure.
+ * Shared attachment lifetime for immediate drivers. Keep the previous allocation if a new allocation fails.
  */
 abstract class TargetStorage(val config: Attachment) {
 
@@ -17,6 +17,7 @@ abstract class TargetStorage(val config: Attachment) {
     protected var storage = Allocation(0, 0, IntArray(config.colors))
         private set
     private var dirty = false
+    private var closed = false
 
     protected abstract fun allocate(next: Allocation)
     protected abstract fun release(old: Allocation)
@@ -24,29 +25,40 @@ abstract class TargetStorage(val config: Attachment) {
     protected abstract fun resolve(source: Allocation)
 
     fun resizeStorage(width: Int, height: Int, maximum: Int): Boolean {
+        check(!closed) { "Render target storage is closed" }
         require(width in 1..maximum && height in 1..maximum)
         if (width == storage.width && height == storage.height) return false
-        check(storage.draw == 0 || !active(storage.draw)) { "Unbind a render target before resizing it" }
+        check(!activeStorage()) { "Unbind a render target before resizing it" }
 
         val next = Allocation(width, height, IntArray(config.colors))
         try {
             allocate(next)
         } catch (failure: Throwable) {
-            release(next)
+            releaseAfterFailure(next, failure)
             throw failure
         }
-        release(storage)
+        try {
+            if (storage.width != 0) release(storage)
+        } catch (failure: Throwable) {
+            // Old handles may be partially destroyed; neither allocation can be used safely.
+            closed = true
+            releaseAfterFailure(next, failure)
+            throw failure
+        }
         storage = next
         dirty = false
         return true
     }
 
     fun framebuffer(): Int {
+        checkAllocated()
         dirty = config.samples > 1
         return storage.draw
     }
 
     fun attachment(index: Int): Int {
+        checkAllocated()
+        require(index in storage.colors.indices || index == -1 && config.depthStencil) { "Invalid attachment $index" }
         check(!active(storage.draw)) { "Cannot read an active attachment" }
         if (dirty) {
             resolve(storage)
@@ -55,5 +67,26 @@ abstract class TargetStorage(val config: Attachment) {
         return if (index < 0) storage.depth else storage.colors[index]
     }
 
-    fun destroyStorage() = release(storage)
+    /** Release the current allocation once. The storage cannot be reused after destruction. */
+    fun destroyStorage() {
+        if (closed) return
+        check(!activeStorage()) { "Unbind a render target before destroying it" }
+        closed = true
+        if (storage.width != 0) release(storage)
+    }
+
+    private fun activeStorage(): Boolean = storage.draw != 0 &&
+            (active(storage.draw) || storage.resolved != storage.draw && active(storage.resolved))
+
+    private fun checkAllocated() {
+        check(!closed && storage.width != 0) { "Render target storage is not allocated" }
+    }
+
+    private fun releaseAfterFailure(allocation: Allocation, failure: Throwable) {
+        try {
+            release(allocation)
+        } catch (cleanup: Throwable) {
+            if (cleanup !== failure) failure.addSuppressed(cleanup)
+        }
+    }
 }
