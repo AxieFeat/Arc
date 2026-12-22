@@ -10,6 +10,7 @@ import kotlinx.coroutines.await
 import kotlin.js.Promise
 
 private val bindings = canvasBindings()
+private val frameFactory = webGpuFrames()
 
 /**
  * Device selection is asynchronous. Cancellation also retires a late device.
@@ -32,7 +33,7 @@ internal suspend fun createRenderer(canvas: JsAny, program: CanvasProgram, lost:
     val data = program.vertices.toJsFloats()
     val colors = program.packedColors()
     val shaders = sources(program.vertex, program.fragment, program.compute)
-    val result = create(canvas, request, shaders, data, colors, program.image, lost, bindings, platform)
+    val result = create(canvas, request, shaders, data, colors, program.image, lost, bindings, platform, frameFactory)
     return try {
         BrowserRenderer("WebGPU", result.await(), program)
     } catch (failure: Throwable) {
@@ -54,7 +55,8 @@ private fun create(
     image: JsAny,
     lost: (String) -> Unit,
     bindings: CanvasBindings,
-    platform: JsAny
+    platform: JsAny,
+    frames: JsAny
 ): Promise<CanvasCommands> = js("""{
     return (async () => {
         const {gpu, buffers:GPUBufferUsage, textures:GPUTextureUsage} = platform;
@@ -135,39 +137,7 @@ private fun create(
                 if (!active || !bindings.owns(context, device)) throw Error('WebGPU canvas has been replaced');
             };
 
-            // Separate constants for all draws encoded before the same submission.
-            const slots = [], values = new Float32Array(4);
-            let encoder, pass, index;
-            return {
-                begin() {
-                    requireOwner();
-                    encoder = device.createCommandEncoder();
-                    pass = encoder.beginRenderPass({colorAttachments:[{
-                        view:context.getCurrentTexture().createView(),
-                        clearValue:[0.23,0.32,0.24,1],loadOp:'clear',storeOp:'store'
-                    }]});
-                    pass.setPipeline(pipeline);
-                    pass.setVertexBuffer(0, points);
-                    pass.setVertexBuffer(1, instances);
-                    index = 0;
-                },
-                draw(first, count, n, x, y, z, w) {
-                    if (index === slots.length) {
-                        const buffer = device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
-                        const group = device.createBindGroup({layout:pipeline.getBindGroupLayout(0), entries:[
-                            {binding:0,resource:{buffer}},{binding:1,resource:view},{binding:2,resource:sampler}
-                        ]});
-                        slots.push({buffer,group});
-                    }
-                    const slot = slots[index++];
-                    values[0] = x; values[1] = y; values[2] = z; values[3] = w;
-                    queue.writeBuffer(slot.buffer, 0, values);
-                    pass.setBindGroup(0, slot.group);
-                    pass.draw(count, n, first);
-                },
-                end() { requireOwner(); pass.end(); queue.submit([encoder.finish()]); },
-                close
-            };
+            return frames(device, context, pipeline, points, instances, view, sampler, requireOwner, close, GPUBufferUsage);
         } catch (failure) {
             close();
             throw failure;
