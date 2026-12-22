@@ -139,7 +139,7 @@ internal object VulkanPipeline {
         val binding = VkVertexInputBindingDescription.calloc(layout.bindings.size, stack)
         layout.bindings.forEachIndexed { index, stream ->
             val rate = if (stream.instanced) VK_VERTEX_INPUT_RATE_INSTANCE else VK_VERTEX_INPUT_RATE_VERTEX
-            binding[index].binding(index).stride(stream.stride).inputRate(rate)
+            binding[index].binding(stream.index).stride(stream.stride).inputRate(rate)
         }
         val attributes = VkVertexInputAttributeDescription.calloc(layout.attributes.size, stack)
         val properties = VkFormatProperties.calloc(stack)

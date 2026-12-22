@@ -69,6 +69,7 @@ internal object VulkanGeometryChecks {
                 assertEquals(color.toInt(), result.argb((index * 2 + 1) * result.width / (BANDS * 2), result.height / 2))
             }
         }
+        VulkanPipelineInputChecks.verify(application)
     }
 
     private class Streams(lifetime: DriverLifetime, device: GraphicsDevice) {
