@@ -200,35 +200,33 @@ struct Device : Rays {
         return data;
     }
 
-    void texture(UINT id, UINT w, UINT h, bool depth, const Bytes& pixels) {
+    D3D12_TEXTURE_COPY_LOCATION stageTexture(UINT w, UINT h, const PixelUpload& upload) {
+        auto source = footprint(nullptr, 0, w, h);
+        const auto pitch = source.PlacedFootprint.Footprint.RowPitch;
+        const auto bytes = UINT64(pitch) * h;
+        require(bytes <= UINT_MAX, "Texture upload is too large");
+        const auto allocation = stage(UINT(bytes), D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+        upload(allocation.data, pitch);
+        source.pResource = allocation.resource;
+        source.PlacedFootprint.Offset = allocation.offset;
+        return source;
+    }
+
+    void texture(UINT id, UINT w, UINT h, bool depth, const PixelUpload& upload) {
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         desc.Width = w;
         desc.Height = h;
         desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
         desc.Format = colorFormat;
-        if (pixels.empty()) desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        if (!upload) desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
         Texture target;
         target.image = allocate(D3D12_HEAP_TYPE_DEFAULT, desc, target.state);
-        if (pixels.empty()) {
+        if (!upload) {
             target.rtv = heap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
             device->CreateRenderTargetView(target.image.Get(), nullptr, target.rtv->GetCPUDescriptorHandleForHeapStart());
-        } else {
-            auto src = footprint(nullptr, 0, w, h);
-            const UINT pitch = src.PlacedFootprint.Footprint.RowPitch;
-            auto allocation = stage(pitch * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
-            for (UINT y = 0; y < h; ++y) memcpy(allocation.data + y * pitch, pixels.data() + y * w * 4, w * 4);
-            src.pResource = allocation.resource;
-            src.PlacedFootprint.Offset = allocation.offset;
-            D3D12_TEXTURE_COPY_LOCATION dst{};
-            dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            dst.pResource = target.image.Get();
-            transition(target, D3D12_RESOURCE_STATE_COPY_DEST);
-            list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-            transition(target, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         }
-
         if (depth) {
             desc.Format = depthFormat;
             desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
@@ -236,7 +234,21 @@ struct Device : Rays {
             target.dsv = heap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
             device->CreateDepthStencilView(target.depth.Get(), nullptr, target.dsv->GetCPUDescriptorHandleForHeapStart());
         }
-        textures.emplace(id, std::move(target));
+
+        // Reading the Java array, allocating descriptors and registering ownership can all fail.
+        // No command may reference this texture before these operations succeed.
+        const auto source = upload ? stageTexture(w, h, upload) : D3D12_TEXTURE_COPY_LOCATION{};
+        const auto [entry, added] = textures.try_emplace(id, std::move(target));
+        require(added, "Texture handle already exists");
+        if (upload) {
+            auto& owned = entry->second;
+            D3D12_TEXTURE_COPY_LOCATION destination{};
+            destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            destination.pResource = owned.image.Get();
+            transition(owned, D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+            transition(owned, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        }
     }
 
     ID3D12PipelineState* state(const Draw& d, const std::vector<Attribute>& layout, bool depth) {

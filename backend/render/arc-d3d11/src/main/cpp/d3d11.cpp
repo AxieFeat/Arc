@@ -256,7 +256,7 @@ struct Device : Surface {
         return data;
     }
 
-    void texture(UINT id, UINT w, UINT h, bool depth, const Bytes& pixels) {
+    void texture(UINT id, UINT w, UINT h, bool depth, const PixelUpload& upload) {
         Texture t;
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = w;
@@ -264,12 +264,17 @@ struct Device : Surface {
         desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
         desc.Format = colorFormat;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        if (pixels.empty()) desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+        if (!upload) desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
 
+        Bytes pixels;
+        if (upload) {
+            pixels.resize(std::size_t(w) * h * 4);
+            upload(pixels.data(), w * 4);
+        }
         D3D11_SUBRESOURCE_DATA data{pixels.data(), w * 4, 0};
-        DX(device->CreateTexture2D(&desc, pixels.empty() ? nullptr : &data, &t.image));
+        DX(device->CreateTexture2D(&desc, !upload ? nullptr : &data, &t.image));
         DX(device->CreateShaderResourceView(t.image.Get(), nullptr, &t.srv));
-        if (pixels.empty()) DX(device->CreateRenderTargetView(t.image.Get(), nullptr, &t.rtv));
+        if (!upload) DX(device->CreateRenderTargetView(t.image.Get(), nullptr, &t.rtv));
 
         if (depth) {
             desc.Format = depthFormat;
@@ -278,7 +283,7 @@ struct Device : Surface {
             DX(device->CreateTexture2D(&desc, nullptr, &attachment));
             DX(device->CreateDepthStencilView(attachment.Get(), nullptr, &t.depth));
         }
-        textures.emplace(id, std::move(t));
+        require(textures.try_emplace(id, std::move(t)).second, "Texture handle already exists");
     }
 
     void unbind() {
