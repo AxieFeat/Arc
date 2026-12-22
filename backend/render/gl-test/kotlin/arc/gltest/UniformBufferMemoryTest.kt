@@ -14,7 +14,7 @@ import java.nio.ByteBuffer
 class UniformBufferMemoryTest {
 
     @Test
-    fun directUploadsNeedNoStagingAndWritersReserveOnlyTheirRange() = withPbuffer {
+    fun stagesOnlyWriterRange() = withPbuffer {
         val before = stagingBytes()
         val buffer = NativeUniformBuffer(64 * 1024)
         try {

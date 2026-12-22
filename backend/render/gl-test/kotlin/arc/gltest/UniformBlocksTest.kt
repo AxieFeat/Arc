@@ -8,12 +8,15 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.lwjgl.system.MemoryStack
 
+private const val LEFT_BLOCK = "Left"
+private const val RIGHT_BLOCK = "Right"
+
 /** Exercise block reflection, assignment and shader switches using linked GLSL programs. */
 @EnabledIfEnvironmentVariable(named = "ARC_TEST_EGL", matches = "true")
 class UniformBlocksTest {
 
     @Test
-    fun blocksRemainDistinctAcrossShaderSwitchesAndInactiveAssignments() = withPbuffer {
+    fun keepsBlockBindingsPerShader() = withPbuffer {
         val first = program()
         val second = program()
         val left = NativeUniformBuffer(16)
@@ -21,30 +24,30 @@ class UniformBlocksTest {
         val host = NativeGl.glGenBuffers()
         try {
             NativeGl.glBindBuffer(NativeGl.GL_UNIFORM_BUFFER, host)
-            first.uploadUniformBuffer("Left", left)
-            first.uploadUniformBuffer("Right", right)
+            first.uploadUniformBuffer(LEFT_BLOCK, left)
+            first.uploadUniformBuffer(RIGHT_BLOCK, right)
             first.bind()
             val program = NativeGl.glGetInteger(NativeGl.GL_CURRENT_PROGRAM)
-            val firstPoint = binding(program, "Left")
-            val secondPoint = binding(program, "Right")
+            val firstPoint = binding(program, LEFT_BLOCK)
+            val secondPoint = binding(program, RIGHT_BLOCK)
             assertNotEquals(firstPoint, secondPoint)
             assertBound(firstPoint, left.id)
             assertBound(secondPoint, right.id)
 
             // Preparing a different shader must not disturb a draw using the active shader.
-            second.uploadUniformBuffer("Left", right)
-            second.uploadUniformBuffer("Right", left)
+            second.uploadUniformBuffer(LEFT_BLOCK, right)
+            second.uploadUniformBuffer(RIGHT_BLOCK, left)
             assertBound(firstPoint, left.id)
             assertBound(secondPoint, right.id)
             second.bind()
             val changed = NativeGl.glGetInteger(NativeGl.GL_CURRENT_PROGRAM)
-            assertBound(binding(changed, "Left"), right.id)
-            assertBound(binding(changed, "Right"), left.id)
+            assertBound(binding(changed, LEFT_BLOCK), right.id)
+            assertBound(binding(changed, RIGHT_BLOCK), left.id)
 
             first.bind()
             assertBound(firstPoint, left.id)
             assertBound(secondPoint, right.id)
-            first.uploadUniformBuffer("Right", left)
+            first.uploadUniformBuffer(RIGHT_BLOCK, left)
             assertBound(secondPoint, left.id)
             assertEquals(host, NativeGl.glGetInteger(NativeGl.GL_UNIFORM_BUFFER_BINDING))
             assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
@@ -59,14 +62,14 @@ class UniformBlocksTest {
     }
 
     @Test
-    fun rejectsShortOrExpiredStorageWithoutRebindingARecycledName() = withPbuffer {
+    fun rejectsInvalidBlockStorage() = withPbuffer {
         val shader = program()
         val small = NativeUniformBuffer(4)
         val valid = NativeUniformBuffer(16)
         try {
             shader.uploadUniformBuffer("OptimizedAway", small)
-            assertThrows(IllegalArgumentException::class.java) { shader.uploadUniformBuffer("Left", small) }
-            shader.uploadUniformBuffer("Left", valid)
+            assertThrows(IllegalArgumentException::class.java) { shader.uploadUniformBuffer(LEFT_BLOCK, small) }
+            shader.uploadUniformBuffer(LEFT_BLOCK, valid)
             valid.cleanup()
             assertThrows(IllegalStateException::class.java) { shader.bind() }
             assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())

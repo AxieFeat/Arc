@@ -16,7 +16,7 @@ class AttachmentResolveTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun resolvesOutsideHostScissorAndPreservesBindings(depth: Boolean) = withPbuffer {
+    fun resolveIgnoresHostScissor(depth: Boolean) = withPbuffer {
         val size = 8
         val samples = 4
         assumeTrue(NativeGl.glGetInteger(NativeGl.GL_MAX_SAMPLES) >= samples) { "Four-sample storage is unavailable" }
