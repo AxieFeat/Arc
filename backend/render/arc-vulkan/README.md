@@ -198,3 +198,16 @@ buffer; idle buffers are updated in place starting at the first differing byte. 
 mixed-update fixture required 16 instead of 96 uniform-buffer allocations and mapped writes (256
 instead of 1,536 bytes), with 18 instead of 96 descriptor binds. A separate idle edit of the last byte
 in a 16-byte block wrote one byte rather than 16. All 25 sampled colors matched on the Linux test host.
+
+
+## Portable geometry queries
+
+Before selecting triangle fans or packing a vertex layout, inspect the active `RenderContext.capabilities.geometry`:
+
+```kotlin
+val geometry = context.capabilities.geometry
+val mode = if (geometry.triangleFans) DrawerMode.TRIANGLE_FAN else DrawerMode.TRIANGLES
+val alignment = geometry.minVertexStrideAlignment
+```
+
+A triangle list fallback must expand the fan's indices or vertices; changing the enum alone is not equivalent. A binding's stride must be a positive multiple of the reported alignment, within the maximum stride, and satisfy its individual attribute requirements. Direct3D does not support triangle fans. The Vulkan backend reports the selected device's portability limits; conformant devices and OpenGL/GLES expose byte-granular strides. In addition, `linePolygonMode` and `pointPolygonMode` describe the two non-filled raster modes separately; `nonSolidFill` continues to mean both are available.

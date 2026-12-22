@@ -45,7 +45,9 @@ internal abstract class VkRasterContext(val gpu: VulkanDevice) : RenderContext {
             readback = true,
             maxIndirectDraws = if (gpu.physical.features.multiDrawIndirect()) limits.maxDrawIndirectCount().asLimit() else 1,
             indirectCount = gpu.physical.profile.indirectCount,
-            indirectFirstInstance = gpu.physical.features.drawIndirectFirstInstance()
+            indirectFirstInstance = gpu.physical.features.drawIndirectFirstInstance(),
+            minVertexStrideAlignment = gpu.physical.profile.portability?.minVertexStrideAlignment ?: 1,
+            triangleFans = gpu.physical.profile.portability?.triangleFans ?: true
         ),
         scopedPass = true,
         scissor = true,
