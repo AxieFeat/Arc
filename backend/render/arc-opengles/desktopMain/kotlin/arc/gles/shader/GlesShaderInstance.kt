@@ -65,14 +65,15 @@ internal class GlesShaderInstance(
 
     override fun unbind() {
         requireCurrentContext()
-        GLES20.glUseProgram(0)
-
-        GlesRenderContext.shader = EmptyShaderInstance
+        releaseBinding()
     }
 
     override fun cleanup() {
         if (id != 0) {
-            if (isCurrentContext()) GLES20.glDeleteProgram(id)
+            if (isCurrentContext()) {
+                releaseBinding()
+                GLES20.glDeleteProgram(id)
+            }
             id = 0
         }
         uniformLocations.clear()
@@ -182,6 +183,13 @@ internal class GlesShaderInstance(
         val location: Int = uniformLocations.getOrPut(name) { GLES20.glGetUniformLocation(id, name) }
 
         if (location != -1) value.invoke(location)
+    }
+
+    private fun releaseBinding() {
+        val released = unbindProgram(id)
+        // A host can change the native program directly. Clear only a stale reference to this
+        // shader, unless we actually removed the current native program and no shader remains.
+        if (released || GlesRenderContext.shader === this) GlesRenderContext.shader = EmptyShaderInstance
     }
 
     private fun requireLiveProgram() {

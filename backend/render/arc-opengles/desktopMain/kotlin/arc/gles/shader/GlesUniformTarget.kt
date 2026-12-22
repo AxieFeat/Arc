@@ -47,8 +47,7 @@ private inline fun withBoundProgram(program: Int, supportsFeedback: Boolean, wri
     check(restorable) {
         "The current OpenGL ES program cannot be restored; switch the host program before updating another shader"
     }
-    val resume = supportsFeedback && GLES20.glGetBoolean(GLES30.GL_TRANSFORM_FEEDBACK_ACTIVE) &&
-            !GLES20.glGetBoolean(GLES30.GL_TRANSFORM_FEEDBACK_PAUSED)
+    val resume = feedbackRunning(supportsFeedback)
     if (resume) GLES30.glPauseTransformFeedback()
     try {
         GLES20.glUseProgram(program)
