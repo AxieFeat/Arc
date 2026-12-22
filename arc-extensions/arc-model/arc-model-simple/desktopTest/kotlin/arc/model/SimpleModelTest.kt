@@ -49,7 +49,7 @@ class SimpleModelTest {
     }
 
     @Test
-    fun modelDslSharesFaceDescriptionsAndOverridesIndividualSides() {
+    fun sharesAndOverridesFaces() {
         val texture = SimpleModelTexture()
         val built = model(texture) {
             cube {
@@ -74,7 +74,7 @@ class SimpleModelTest {
     }
 
     @Test
-    fun cullingLeavesOptedOutAdjacentFace() {
+    fun cullingHonorsFaceOptOut() {
         val built = model(SimpleModelTexture()) {
             cube {
                 setTo(1f, 1f, 1f)
