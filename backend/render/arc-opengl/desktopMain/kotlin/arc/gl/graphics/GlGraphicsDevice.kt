@@ -19,10 +19,26 @@ import org.lwjgl.opengl.GL45C
 
 internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
 
+    private val timers = mutableSetOf<GlGpuTimer>()
     private val namedTransfers = org.lwjgl.opengl.GL.getCapabilities().let { capabilities ->
         if (capabilities.OpenGL45 || capabilities.GL_ARB_direct_state_access) GlNamedTransfers else null
     }
     override val transfers = ImmediateTransfers(GlTransfers, GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER, namedTransfers)
+
+    override fun createGpuTimer(capacity: Int): GlGpuTimer {
+        checkCurrent()
+        val bits = timestampBits()
+        if (bits == 0) throw UnsupportedOperationException("GPU timestamps unavailable")
+        return GlGpuTimer(this, capacity, bits).also { timers.add(it) }
+    }
+
+    fun forgetTimer(timer: GlGpuTimer) {
+        timers.remove(timer)
+    }
+
+    override fun releaseBackendResources() {
+        timers.toList().forEach { it.cleanup() }
+    }
 
     override fun allocateTexture(width: Int, height: Int, rgba: ByteArray) =
         GlRgbaTexture(width, height, rgba)
@@ -115,6 +131,12 @@ internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
     }
 
     companion object {
+
+        fun timestampBits(): Int {
+            val capabilities = org.lwjgl.opengl.GL.getCapabilities()
+            if (!capabilities.OpenGL33 && !capabilities.GL_ARB_timer_query) return 0
+            return GL.glGetQueryi(GL.GL_TIMESTAMP, GL.GL_QUERY_COUNTER_BITS).takeIf { it in 1..Long.SIZE_BITS } ?: 0
+        }
 
         fun limits(): GeometryCapabilities {
             if (!org.lwjgl.opengl.GL.getCapabilities().OpenGL33) return GeometryCapabilities()

@@ -20,6 +20,7 @@ internal fun glCapabilities() = RenderCapabilities(
         maxSamples = if (glGetInteger(org.lwjgl.opengl.GL33C.GL_MAX_SAMPLES) >= 4) 4 else 1
     ),
     geometry = GlGraphicsDevice.limits(),
+    timestamps = GlGraphicsDevice.timestampBits() > 0,
     scopedPass = true,
     scissor = true,
     typedState = true,
