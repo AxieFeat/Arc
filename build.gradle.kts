@@ -11,6 +11,12 @@ allprojects {
     }
 }
 
+tasks.register("checkNative") {
+    group = "verification"
+    description = "Run the shared, D3D11 and D3D12 host C++ regression suites"
+    dependsOn(":arc-d3d-common:checkNative", ":arc-d3d11:checkNative", ":arc-d3d12:checkNative")
+}
+
 // Publish only to a disposable local repository for the independent consumer build.
 if (providers.gradleProperty("arc.consumer").orNull == "true") {
     val modules = listOf(
