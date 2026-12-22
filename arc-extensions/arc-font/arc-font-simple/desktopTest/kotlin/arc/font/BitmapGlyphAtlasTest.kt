@@ -14,16 +14,18 @@ class BitmapGlyphAtlasTest {
         Glyph(char, char.toString(), char.code, Collections.nCopies(height, Collections.nCopies(width, true)))
 
     @Test
-    fun thinAndRaggedGlyphsKeepTheirLastPixel() {
-        val ribbon = rectangle('W', 257, 1)
+    fun keepsThinAndRaggedEdges() {
+        val ribbonWidth = 257
+        val expectedWidth = 512
+        val ribbon = rectangle('W', ribbonWidth, 1)
         val atlas = BitmapGlyphAtlas(listOf(ribbon))
-        assertEquals(512, atlas.width)
+        assertEquals(expectedWidth, atlas.width)
         assertEquals(1, atlas.height)
         val ribbonPixels = atlas.pixels()
         assertTrue(ribbonPixels.isDirect)
         assertEquals(0, ribbonPixels.position())
-        assertEquals(-1, ribbonPixels.getInt(256 * Int.SIZE_BYTES))
-        assertEquals(0, ribbonPixels.getInt(257 * Int.SIZE_BYTES))
+        assertEquals(-1, ribbonPixels.getInt((ribbonWidth - 1) * Int.SIZE_BYTES))
+        assertEquals(0, ribbonPixels.getInt(ribbonWidth * Int.SIZE_BYTES))
 
         val ragged = Glyph('R', pattern = listOf(listOf(true), listOf(false, true, true)))
         val rows = BitmapGlyphAtlas(listOf(ragged))
@@ -34,7 +36,7 @@ class BitmapGlyphAtlasTest {
     }
 
     @Test
-    fun shelfWasteCannotPutGlyphsOutsideTheAtlas() {
+    fun packsWithoutOverlap() {
         val glyphs = listOf(rectangle('A', 5, 4), rectangle('B', 5, 4), rectangle('C', 5, 4))
         val atlas = BitmapGlyphAtlas(glyphs)
         val occupied = mutableSetOf<Int>()
@@ -52,37 +54,39 @@ class BitmapGlyphAtlasTest {
                 }
             }
         }
-        assertEquals(60, occupied.size)
+        assertEquals(glyphs.sumOf { it.width * it.height }, occupied.size)
         assertEquals(64, atlas.width * atlas.height)
     }
 
     @Test
-    fun lookupKeepsFirstAliasesAndVisitsSupplementaryCharactersOnce() {
+    fun resolvesAliasesAndCodepoints() {
         val first = rectangle('A', 1, 1)
         val alias = first.copy(pattern = listOf(listOf(false)))
-        val emoji = first.copy(char = '\u0000', name = "earth", codepoint = 0x1F30D)
+        val earth = 0x1F30D
+        val emoji = first.copy(char = '\u0000', name = "earth", codepoint = earth)
         val atlas = BitmapGlyphAtlas(listOf(first, alias, emoji, Glyph()))
         val visited = mutableListOf<String>()
 
         assertSame(first, atlas['A']?.glyph)
         assertSame(first, atlas["A"]?.glyph)
         assertSame(first, atlas['A'.code]?.glyph)
-        assertSame(emoji, atlas[0x1F30D]?.glyph)
+        assertSame(emoji, atlas[earth]?.glyph)
         assertNull(atlas["unknown"])
         atlas.forText("A🌍🌙 A\uD800A") { visited += it.glyph.name }
         assertEquals(listOf("A", "earth", "A", "A"), visited)
     }
 
     @Test
-    fun emptyFontHasValidTransparentStorageAndOversizeFailsBeforeAllocation() {
+    fun handlesEmptyAndOversizeFonts() {
         val atlas = BitmapGlyphAtlas(listOf(Glyph(), Glyph(pattern = listOf(emptyList()))))
         assertEquals(0, Glyph().width)
         assertEquals(1, atlas.width)
         assertEquals(1, atlas.height)
         assertEquals(0, atlas.pixels().getInt(0))
-        assertFailsWith<IllegalArgumentException> { BitmapGlyphAtlas(listOf(rectangle('X', 8193, 1))) }
+        val maxDimension = 8192
+        assertFailsWith<IllegalArgumentException> { BitmapGlyphAtlas(listOf(rectangle('X', maxDimension + 1, 1))) }
 
-        val full = rectangle('X', 8192, 8192)
+        val full = rectangle('X', maxDimension, maxDimension)
         assertFailsWith<IllegalArgumentException> { BitmapGlyphAtlas(listOf(full, full)) }
     }
 }
