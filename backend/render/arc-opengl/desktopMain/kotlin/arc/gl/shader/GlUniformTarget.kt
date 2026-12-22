@@ -40,8 +40,7 @@ private inline fun withBoundProgram(program: Int, supportsFeedback: Boolean, wri
     check(restorable) {
         "The current OpenGL program cannot be restored; switch the host program before updating another shader"
     }
-    val resume = supportsFeedback && GL11.glGetBoolean(GL40.GL_TRANSFORM_FEEDBACK_BUFFER_ACTIVE) &&
-            !GL11.glGetBoolean(GL40.GL_TRANSFORM_FEEDBACK_BUFFER_PAUSED)
+    val resume = feedbackRunning(supportsFeedback)
     if (resume) GL40.glPauseTransformFeedback()
     try {
         GL20.glUseProgram(program)

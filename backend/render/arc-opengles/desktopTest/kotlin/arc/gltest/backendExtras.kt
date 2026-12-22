@@ -3,6 +3,7 @@ package arc.gltest
 import org.lwjgl.opengles.GLES
 
 internal typealias NativeGl = org.lwjgl.opengles.GLES30
+internal typealias NativeContext = arc.gles.graphics.GlesRenderContext
 internal typealias NativeShader = arc.gles.shader.GlesShaderInstance
 internal typealias NativeUniformBuffer = arc.gles.shader.GlesUniformBuffer
 internal typealias AttachmentStore = arc.gles.graphics.GlesAttachments
