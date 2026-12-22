@@ -36,22 +36,28 @@ class ImmediateTransfers(
         }
     }
 
-    fun read(id: Int, offset: Int, bytes: Int): ByteArray {
-        val result = ByteArray(bytes)
+    fun read(id: Int, offset: Int, bytes: Int): ByteArray =
+        ByteArray(bytes).also { readInto(id, offset, it, 0, bytes) }
+
+    /** Copies exactly [bytes] mapped bytes into caller-owned storage without retaining a native view. */
+    fun readInto(id: Int, offset: Int, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+        require(offset >= 0 && bytes >= 0 && destinationOffset >= 0 && destinationOffset <= destination.size - bytes) {
+            "Invalid readback range"
+        }
+        if (bytes == 0) return
         if (named != null) {
-            copyMapped(result, named.map(id, offset.toLong(), bytes.toLong())) { named.unmap(id) }
+            copyMapped(named.map(id, offset.toLong(), bytes.toLong()), destination, destinationOffset, bytes) { named.unmap(id) }
         } else {
             bound(readTarget, id) {
-                copyMapped(result, commands.map(offset.toLong(), bytes.toLong())) { commands.unmap() }
+                copyMapped(commands.map(offset.toLong(), bytes.toLong()), destination, destinationOffset, bytes) { commands.unmap() }
             }
         }
-        return result
     }
 
-    private inline fun copyMapped(result: ByteArray, mapped: ByteBuffer?, unmap: () -> Boolean) {
+    private inline fun copyMapped(mapped: ByteBuffer?, destination: ByteArray, offset: Int, bytes: Int, unmap: () -> Boolean) {
         val data = checkNotNull(mapped) { "Could not map readback buffer" }
         try {
-            data.get(result)
+            data.get(destination, offset, bytes)
         } finally {
             check(unmap()) { "Invalid readback contents" }
         }

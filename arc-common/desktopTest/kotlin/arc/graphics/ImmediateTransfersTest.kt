@@ -22,6 +22,21 @@ class ImmediateTransfersTest {
     }
 
     @Test
+    fun fillsOnlySelectedOutput() {
+        val commands = RecordingCommands()
+        val transfers = ImmediateTransfers(commands, READ, WRITE)
+        val output = byteArrayOf(-1, -1, -1, -1)
+        assertFailsWith<IllegalArgumentException> { transfers.readInto(READ, 0, output, 3, 2) }
+        assertFailsWith<IllegalArgumentException> { transfers.readInto(READ, -1, output, 0, 0) }
+        transfers.readInto(READ, 0, output, output.size, 0)
+        assertEquals(0, commands.queries)
+        assertContentEquals(byteArrayOf(-1, -1, -1, -1), output)
+        transfers.readInto(READ, 0, output, 1, 2)
+        assertEquals(1, commands.queries)
+        assertContentEquals(byteArrayOf(-1, 1, 2, -1), output)
+    }
+
+    @Test
     fun restoresBindingsOnErrors() {
         val commands = RecordingCommands()
         val transfers = ImmediateTransfers(commands, READ, WRITE)

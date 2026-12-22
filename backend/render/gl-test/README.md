@@ -47,3 +47,9 @@ Close the timer on its creating render thread. Releasing the active device also 
 The [OpenGL 4.1 core specification, §6.1.7](https://registry.khronos.org/OpenGL/specs/gl/glspec41.core.pdf#page=345) guarantees that when the end timestamp is available, all earlier timestamp queries are available. Arc therefore tests just the end of the oldest pair before reading either counter.
 
 Use `JAVA_TOOL_OPTIONS=-Darc.tests.timerAllocations=true` with the EGL command to check warmed JVM heap allocation for completed results. The probe retains each nullable duration, so one boxed number per sample is allowed; native query reads should not construct additional NIO views. It takes the lowest of five 1,024-interval batches after nine warm-up batches and only waits for completion outside the measured region. Optionally add `-XX:-DoEscapeAnalysis` on HotSpot to expose temporary objects that a monomorphic microbenchmark could otherwise eliminate.
+
+## Caller-owned buffer readback
+
+`buffer.readInto(output, sourceOffset, destinationOffset, bytes)` waits for the same submitted copy as `read` and writes only the selected destination interval. `range.readInto` uses source offsets relative to the borrowed slice. An empty valid request does not wait, invalid requests do not change output, and a failed native transfer invalidates the selected output bytes. GL/GLES copy directly from mapped storage into the caller's array; other drivers without a direct override can still use the compatible default.
+
+With `JAVA_TOOL_OPTIONS=-Darc.tests.readbackAllocations=true`, the shared EGL check compares copying an allocating read to filling the same reusable array. It measures the lowest of three warmed 1,024-read batches on a completed 4 KiB GPU range, checks the bytes, and does not infer a GPU throughput or frame-rate improvement from JVM allocation counts.

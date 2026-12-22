@@ -142,8 +142,17 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
         }
 
         override fun download(offset: Int, bytes: Int): ByteArray {
-            check(readback?.ready(true, ::await, ::deleteFence) == true) { "Buffer fence timed out" }
+            awaitReadback()
             return transfers.read(id, offset, bytes)
+        }
+
+        override fun downloadInto(offset: Int, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+            awaitReadback()
+            transfers.readInto(id, offset, destination, destinationOffset, bytes)
+        }
+
+        private fun awaitReadback() {
+            check(readback?.ready(true, ::await, ::deleteFence) == true) { "Buffer fence timed out" }
         }
 
         override fun destroy() {
