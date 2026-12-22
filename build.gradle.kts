@@ -65,10 +65,35 @@ if (providers.gradleProperty("arc.consumer").orNull == "true") {
 tasks.register<Exec>("auditStyle") {
     group = "verification"
     description = "Inspect Kotlin syntax and file structure across all Arc targets"
+    val root = layout.projectDirectory.asFile
+    val gradleHome = gradle.gradleUserHomeDir
+    val sources = fileTree(root) {
+        include("**/*.kt")
+        if (gradleHome != root && gradleHome.toPath().startsWith(root.toPath())) {
+            exclude("${gradleHome.relativeTo(root).invariantSeparatorsPath}/**")
+        }
+        exclude {
+            // Skip generated/build-tool trees, but not a legitimate package named 'build' inside a kotlin source root.
+            it.relativePath.segments.takeWhile { segment -> segment != "kotlin" }.any { segment ->
+                segment.startsWith('.') || segment == "build" || segment == "out" || segment == "node_modules"
+            }
+        }
+    }
     val compiler = checkNotNull(gradle.gradleHomeDir).resolve("lib/*")
+    val tool = layout.projectDirectory.file("tools/style/ArcStyle.java")
     val output = layout.buildDirectory.file("reports/style/findings.tsv")
+    val strict = providers.gradleProperty("arc.style.strict").map { it == "true" }.orElse(false)
     val java = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
 
-    commandLine(java.get().executablePath.asFile, "-Dfile.encoding=UTF-8", "-cp", compiler, "tools/style/ArcStyle.java", output.get().asFile)
-    if (providers.gradleProperty("arc.style.strict").orNull == "true") args("--strict")
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(tool).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("strict", strict)
+    inputs.property("gradleVersion", gradle.gradleVersion)
+    outputs.file(output)
+    workingDir(root)
+    commandLine(java.get().executablePath.asFile, "-Dfile.encoding=UTF-8", "-cp", compiler, tool.asFile, output.get().asFile)
+    if (strict.get()) args("--strict")
+    doFirst {
+        standardInput = sources.files.joinToString("\u0000") { it.relativeTo(root).invariantSeparatorsPath }.byteInputStream()
+    }
 }
