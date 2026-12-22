@@ -1,7 +1,8 @@
 package arc.graphics
 
+import arc.graphics.vertex.PackedAttribute
+import arc.graphics.vertex.PackedVertexFormat
 import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.VertexFormatElement
 import arc.util.Color
 import arc.util.SimpleColor
 import com.ditchoom.buffer.BufferFactory
@@ -15,7 +16,7 @@ import korlibs.math.geom.Matrix4
  */
 internal open class PackedDrawBuffer(
     mode: DrawerMode,
-    format: VertexFormat,
+    format: PackedVertexFormat,
     bufferSize: Int,
     storage: PlatformBuffer = BufferFactory.Default.allocate(byteCapacity(bufferSize), ByteOrder.LITTLE_ENDIAN),
 ) : PackedVertexWriter(mode, format, bufferSize, storage) {
@@ -25,8 +26,7 @@ internal open class PackedDrawBuffer(
     private var zOffset = 0.0f
 
     override fun addVertex(x: Float, y: Float, z: Float): PackedDrawBuffer {
-        beginVertex()
-        val offset = beginElement(VertexFormatElement.POSITION)
+        val offset = beginElement(PackedAttribute.POSITION, startsVertex = true)
         putFloat(offset, x + xOffset)
         putFloat(offset + Float.SIZE_BYTES, y + yOffset)
         putFloat(offset + Float.SIZE_BYTES * 2, z + zOffset)
@@ -43,7 +43,7 @@ internal open class PackedDrawBuffer(
     }
 
     override fun setColor(red: Int, green: Int, blue: Int, alpha: Int): PackedDrawBuffer {
-        val offset = beginElement(VertexFormatElement.COLOR)
+        val offset = beginElement(PackedAttribute.COLOR)
         putInt(
             offset,
             (alpha shl COLOR_ALPHA_SHIFT) or
@@ -65,7 +65,7 @@ internal open class PackedDrawBuffer(
     }
 
     override fun setTexture(u: Float, v: Float): PackedDrawBuffer {
-        val offset = beginElement(VertexFormatElement.UV)
+        val offset = beginElement(PackedAttribute.UV)
         putFloat(offset, u)
         putFloat(offset + Float.SIZE_BYTES, v)
 
@@ -82,7 +82,7 @@ internal open class PackedDrawBuffer(
     }
 
     override fun setNormal(x: Float, y: Float, z: Float): PackedDrawBuffer {
-        val offset = beginElement(VertexFormatElement.NORMAL)
+        val offset = beginElement(PackedAttribute.NORMAL)
         putByte(offset, (x * Byte.MAX_VALUE).toInt().toByte())
         putByte(offset + 1, (y * Byte.MAX_VALUE).toInt().toByte())
         putByte(offset + 2, (z * Byte.MAX_VALUE).toInt().toByte())
@@ -97,7 +97,7 @@ internal open class PackedDrawBuffer(
     object Factory : DrawBuffer.Factory {
 
         override fun create(mode: DrawerMode, format: VertexFormat, bufferSize: Int): DrawBuffer {
-            return PackedDrawBuffer(mode, format, bufferSize)
+            return PackedDrawBuffer(mode, PackedVertexFormat.capture(format), bufferSize)
         }
     }
 

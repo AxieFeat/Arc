@@ -1,10 +1,9 @@
 package arc.graphics
 
+import arc.graphics.vertex.PackedAttribute
+import arc.graphics.vertex.PackedVertexFormat
 import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexBuffer
-import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.VertexFormatElement
-import arc.graphics.vertex.VertexUsage
 import com.ditchoom.buffer.PlatformBuffer
 
 /**
@@ -12,7 +11,7 @@ import com.ditchoom.buffer.PlatformBuffer
  */
 internal abstract class PackedVertexWriter(
     final override val mode: DrawerMode,
-    final override val format: VertexFormat,
+    final override val format: PackedVertexFormat,
     final override val bufferSize: Int,
     private val storage: PlatformBuffer
 ) : DrawBuffer {
@@ -26,8 +25,11 @@ internal abstract class PackedVertexWriter(
     final override var vertexCount = 0
         private set
 
+    final override var activeBytes = 0
+        private set
+
     private var closed = false
-    private var vertexFormatIndex = 0 // Current index of an element in format.
+    private var attributeIndex = 0
     private var readyForRead = false
 
     override fun finish(): PlatformBuffer {
@@ -57,61 +59,47 @@ internal abstract class PackedVertexWriter(
         storage.freeNativeMemory()
     }
 
-    protected fun beginVertex() {
-        checkOpen()
-        if (vertexFormatIndex != 0) endVertex()
-
-        // A previous upload limited the readable range to the completed vertices.
-        if (readyForRead) {
-            storage.setLimit(storage.capacity)
-            readyForRead = false
-        }
-    }
-
     protected fun checkOpen() {
         check(!closed) { "Draw buffer is closed" }
     }
 
-    protected fun beginElement(element: VertexFormatElement): Int {
+    protected fun beginElement(element: PackedAttribute, startsVertex: Boolean = false): Int {
         checkOpen()
-        check(vertexFormatIndex < format.count) {
+        if (startsVertex && attributeIndex != 0) endVertex()
+
+        check(attributeIndex < format.attributeCount) {
             "Can not begin element: ${element.name}, all elements already configured!"
         }
-        val expected = format.getElement(vertexFormatIndex)
-        check(expected == element) {
-            "Can not begin element, waited ${expected.name}, but receive ${element.name}!"
+        check(format.expects(attributeIndex, element)) {
+            "Can not begin element, waited ${format.attribute(attributeIndex).name}, but receive ${element.name}!"
         }
-
-        val offset = checkedOffset(element.size)
-        vertexFormatIndex++
-
-        // Padding is part of the uploaded range. Never expose uninitialized native memory.
-        while (vertexFormatIndex < format.count) {
-            val next = format.getElement(vertexFormatIndex)
-            if (next.usage != VertexUsage.PADDING) break
-
-            val padding = checkedOffset(next.size)
-            repeat(next.size) { putByte(padding + it, 0) }
-            vertexFormatIndex++
-        }
-
-        return offset
+        if (attributeIndex == 0) reserveVertex()
+        return activeBytes + format.attributeOffset(attributeIndex++)
     }
 
-    private fun checkedOffset(size: Int): Int {
-        val offset = vertexCount.toLong() * format.nextOffset + format.getOffset(vertexFormatIndex)
-        if (offset < 0 || size < 0 || offset + size > storage.capacity) {
+    private fun reserveVertex() {
+        val stride = format.nextOffset
+        if (stride > storage.capacity - activeBytes) {
             throw PackedDrawBuffer.DrawBufferOverflowException(
-                "DrawBuffer overflow! Required ${offset + size} bytes, but capacity is only ${storage.capacity} bytes."
+                "DrawBuffer overflow! Required ${activeBytes.toLong() + stride} bytes, but capacity is only ${storage.capacity} bytes."
             )
         }
+        if (readyForRead) {
+            storage.setLimit(storage.capacity)
+            readyForRead = false
+        }
 
-        return offset.toInt()
+        // Neither the allocator nor a previous use of this storage guarantees that holes contain zeros.
+        format.forEachGap { start, end ->
+            for (offset in (activeBytes + start) until (activeBytes + end)) {
+                putByte(offset, 0)
+            }
+        }
     }
 
     private fun endWriting() {
         checkOpen()
-        if (vertexFormatIndex != 0) endVertex()
+        if (attributeIndex != 0) endVertex()
 
         storage.position(0)
         storage.setLimit(activeBytes)
@@ -119,13 +107,14 @@ internal abstract class PackedVertexWriter(
     }
 
     private fun endVertex() {
-        require(vertexFormatIndex == format.count) {
-            val missing = format.elements.drop(vertexFormatIndex).joinToString(", ") { it.name }
+        require(attributeIndex == format.attributeCount) {
+            val missing = (attributeIndex until format.attributeCount).joinToString(", ") { format.attribute(it).name }
             "Can not build vertex! Missing element in vertex: $missing!"
         }
 
         vertexCount++
-        vertexFormatIndex = 0
+        activeBytes += format.nextOffset
+        attributeIndex = 0
     }
 
     override fun clear() {
@@ -135,7 +124,8 @@ internal abstract class PackedVertexWriter(
 
         readyForRead = false
         vertexCount = 0
-        vertexFormatIndex = 0
+        activeBytes = 0
+        attributeIndex = 0
     }
 
     protected open fun putFloat(offset: Int, value: Float) {

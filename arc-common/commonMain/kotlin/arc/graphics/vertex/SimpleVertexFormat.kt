@@ -1,54 +1,44 @@
 package arc.graphics.vertex
 
-internal class SimpleVertexFormat(
-    override val elements: MutableList<VertexFormatElement> = mutableListOf(),
-    override val offsets: MutableList<Int> = mutableListOf(),
-) : VertexFormat {
+import kotlin.concurrent.Volatile
 
+internal class SimpleVertexFormat : VertexFormat {
+
+    private val mutableElements = mutableListOf<VertexFormatElement>()
+    private val mutableOffsets = mutableListOf<Int>()
+    override val elements: List<VertexFormatElement> = View(mutableElements)
+    override val offsets: List<Int> = View(mutableOffsets)
     override var nextOffset = 0
-    private var colorElementOffset = -1
-    private val uvOffsetsById: MutableList<Int> = mutableListOf()
+        private set
     override var normalElementOffset = -1
+        private set
+
+    private var hasPosition = false
+
+    @Volatile
+    private var packed: PackedVertexFormat? = null
 
     override fun add(vertexFormatElement: VertexFormatElement) {
-        if (vertexFormatElement.usage == VertexUsage.POSITION && this.hasPosition()) {
-            return
-        }
+        if (vertexFormatElement.usage == VertexUsage.POSITION && hasPosition) return
 
-        elements.add(vertexFormatElement)
-        offsets.add(this.nextOffset)
-
+        val size = vertexFormatElement.type.size.toLong() * vertexFormatElement.count
+        require(size > 0 && size <= Int.MAX_VALUE - nextOffset) { "Invalid size for vertex element ${vertexFormatElement.name}: $size" }
+        mutableElements.add(vertexFormatElement)
+        mutableOffsets.add(nextOffset)
         when (vertexFormatElement.usage) {
-            VertexUsage.NORMAL -> {
-                this.normalElementOffset = this.nextOffset
-            }
-            VertexUsage.COLOR -> {
-                this.colorElementOffset = this.nextOffset
-            }
-            VertexUsage.UV -> {
-                while (uvOffsetsById.size <= vertexFormatElement.index) {
-                    uvOffsetsById.add(-1)
-                }
-                uvOffsetsById[vertexFormatElement.index] = this.nextOffset
-            }
-
-            else -> {}
+            VertexUsage.POSITION -> hasPosition = true
+            VertexUsage.NORMAL -> normalElementOffset = nextOffset
+            else -> Unit
         }
-
-        this.nextOffset += vertexFormatElement.size
+        nextOffset += size.toInt()
+        packed = null
     }
 
-    override fun contains(vertexFormatElement: VertexFormatElement): Boolean {
-        return elements.contains(vertexFormatElement)
-    }
+    override fun contains(vertexFormatElement: VertexFormatElement): Boolean = vertexFormatElement in elements
 
-    override fun getElement(index: Int): VertexFormatElement {
-        return elements[index]
-    }
+    override fun getElement(index: Int): VertexFormatElement = elements[index]
 
-    override fun getOffset(index: Int): Int {
-        return offsets[index]
-    }
+    override fun getOffset(index: Int): Int = offsets[index]
 
     override fun getElementOffset(usage: VertexUsage): Int {
         for (index in elements.indices) {
@@ -58,16 +48,21 @@ internal class SimpleVertexFormat(
     }
 
     override fun clear() {
-        elements.clear()
-        offsets.clear()
-        this.colorElementOffset = -1
-        uvOffsetsById.clear()
-        this.normalElementOffset = -1
-        this.nextOffset = 0
+        mutableElements.clear()
+        mutableOffsets.clear()
+        hasPosition = false
+        normalElementOffset = -1
+        nextOffset = 0
+        packed = null
     }
 
-    private fun hasPosition(): Boolean {
-        return elements.any { it.usage == VertexUsage.POSITION }
+    /** Concurrent readers of a finished format can share a snapshot. Mutating a format needs exclusive access. */
+    fun snapshot(): PackedVertexFormat = packed ?: PackedVertexFormat(this).also { packed = it }
+
+    private class View<T>(private val source: List<T>) : AbstractList<T>(), RandomAccess {
+
+        override val size get() = source.size
+        override fun get(index: Int): T = source[index]
     }
 
     class Builder : VertexFormat.Builder {

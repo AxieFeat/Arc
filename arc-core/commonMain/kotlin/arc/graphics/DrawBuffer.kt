@@ -64,7 +64,8 @@ interface DrawBuffer : VertexConsumer, Cleanable {
     val mode: DrawerMode
 
     /**
-     * Represents the format structure of the vertices used in the [DrawBuffer].
+     * Layout of the packed vertices. The standard writer captures a read-only snapshot at creation,
+     * so later edits to the supplied [VertexFormat] cannot reinterpret already packed or uploaded bytes.
      */
     val format: VertexFormat
 
