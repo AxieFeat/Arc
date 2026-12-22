@@ -1,8 +1,8 @@
 package arc.gl.shader
 
+import arc.buffer.nioView
 import arc.gl.graphics.GlContextResource
 import arc.shader.UniformBuffer
-import arc.buffer.nioView
 import com.ditchoom.buffer.DirectJvmBuffer
 import com.ditchoom.buffer.PlatformBuffer
 import org.lwjgl.opengl.GL11.glGetInteger
@@ -15,19 +15,24 @@ import org.lwjgl.opengl.GL15.glGenBuffers
 import org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER
 import org.lwjgl.opengl.GL31.GL_UNIFORM_BUFFER_BINDING
 import org.lwjgl.system.MemoryUtil
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 internal class GlUniformBuffer(override val size: Int) : GlContextResource(), UniformBuffer {
 
     var id = 0
         private set
-    private val cachedBuffer = MemoryUtil.memAlloc(size.also { require(it >= 0) { "Uniform buffer size must be nonnegative" } })
+    private var staging: ByteBuffer? = null
+    private var writing = false
     private var closed = false
 
     init {
-        id = glGenBuffers()
+        require(size >= 0) { "Uniform buffer size must be nonnegative" }
         val previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING)
+        id = glGenBuffers()
+        check(id != 0) { "Could not create uniform buffer" }
         try {
-            bind()
+            glBindBuffer(GL_UNIFORM_BUFFER, id)
             glBufferData(GL_UNIFORM_BUFFER, size.toLong(), GL_DYNAMIC_DRAW)
         } catch (failure: Throwable) {
             cleanup()
@@ -38,36 +43,52 @@ internal class GlUniformBuffer(override val size: Int) : GlContextResource(), Un
     }
 
     override fun update(data: PlatformBuffer) {
-        requireCurrentContext()
-        check(!closed) { CLOSED }
+        checkWritable()
         require(data.remaining() <= size) { "Uniform update exceeds capacity $size" }
-        cachedBuffer.clear()
-        cachedBuffer.put(data.nioView())
-        cachedBuffer.flip()
-        val previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING)
-        try {
-            bind()
-            glBufferSubData(GL_UNIFORM_BUFFER, 0, cachedBuffer)
-        } finally {
-            glBindBuffer(GL_UNIFORM_BUFFER, previous)
-        }
+        val source = data.nioView()
+        if (!source.hasRemaining()) return
+        val bytes = if (source.isDirect) source else staging(source.remaining()).put(source).flip()
+        upload(0, bytes)
     }
 
     override fun update(size: Int, data: PlatformBuffer.() -> Unit) = update(0, size, data)
 
     override fun update(offset: Int, size: Int, data: PlatformBuffer.() -> Unit) {
-        requireCurrentContext()
-        check(!closed) { CLOSED }
+        checkWritable()
         require(size in 0..this.size && offset in 0..this.size - size) { "Uniform update exceeds capacity" }
-        val view = cachedBuffer.clear().slice(0, size).order(java.nio.ByteOrder.nativeOrder())
-        DirectJvmBuffer(view).apply(data)
+        val view = staging(size).slice(0, size).order(ByteOrder.nativeOrder())
+        writing = true
+        try {
+            DirectJvmBuffer(view).apply(data)
+        } finally {
+            writing = false
+        }
+        view.flip()
+        if (view.hasRemaining()) upload(offset, view)
+    }
+
+    private fun upload(offset: Int, bytes: ByteBuffer) {
         val previous = glGetInteger(GL_UNIFORM_BUFFER_BINDING)
         try {
-            bind()
-            glBufferSubData(GL_UNIFORM_BUFFER, offset.toLong(), view.flip())
+            glBindBuffer(GL_UNIFORM_BUFFER, id)
+            glBufferSubData(GL_UNIFORM_BUFFER, offset.toLong(), bytes)
         } finally {
             glBindBuffer(GL_UNIFORM_BUFFER, previous)
         }
+    }
+
+    private fun staging(required: Int): ByteBuffer {
+        val previous = staging
+        if (previous != null && previous.capacity() >= required) return previous.clear().limit(required)
+        val next = MemoryUtil.memAlloc(required)
+        staging = next
+        MemoryUtil.memFree(previous)
+        return next
+    }
+
+    private fun checkWritable() {
+        checkedId()
+        check(!writing) { "Cannot update a uniform buffer from inside its writer" }
     }
 
     fun checkedId(): Int {
@@ -89,8 +110,10 @@ internal class GlUniformBuffer(override val size: Int) : GlContextResource(), Un
 
     override fun cleanup() {
         if (closed) return
+        check(!writing) { "Cannot close a uniform buffer from inside its writer" }
         if (isCurrentContext()) glDeleteBuffers(id)
-        MemoryUtil.memFree(cachedBuffer)
+        MemoryUtil.memFree(staging)
+        staging = null
         id = 0
         closed = true
     }

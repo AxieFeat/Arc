@@ -7,3 +7,5 @@ On headless Linux with Mesa:
 ```sh
 ARC_TEST_EGL=true EGL_PLATFORM=surfaceless ./gradlew :arc-opengl:desktopTest :arc-opengles:desktopTest
 ```
+
+To include the native staging allocation check, set `JAVA_TOOL_OPTIONS=-Dorg.lwjgl.util.DebugAllocator=true` as well. This enables LWJGL's live allocation report in the test JVM; it does not measure video memory or frame rate.
