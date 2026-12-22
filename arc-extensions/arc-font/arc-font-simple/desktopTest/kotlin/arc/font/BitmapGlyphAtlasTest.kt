@@ -16,16 +16,16 @@ class BitmapGlyphAtlasTest {
     @Test
     fun keepsThinAndRaggedEdges() {
         val ribbonWidth = 257
-        val expectedWidth = 512
         val ribbon = rectangle('W', ribbonWidth, 1)
         val atlas = BitmapGlyphAtlas(listOf(ribbon))
-        assertEquals(expectedWidth, atlas.width)
-        assertEquals(1, atlas.height)
+        assertEquals(ribbonWidth + 1, atlas.width)
+        assertEquals(2, atlas.height)
         val ribbonPixels = atlas.pixels()
         assertTrue(ribbonPixels.isDirect)
         assertEquals(0, ribbonPixels.position())
         assertEquals(-1, ribbonPixels.getInt((ribbonWidth - 1) * Int.SIZE_BYTES))
         assertEquals(0, ribbonPixels.getInt(ribbonWidth * Int.SIZE_BYTES))
+        assertEquals(0, ribbonPixels.getInt(atlas.width * Int.SIZE_BYTES))
 
         val ragged = Glyph('R', pattern = listOf(listOf(true), listOf(false, true, true)))
         val rows = BitmapGlyphAtlas(listOf(ragged))
@@ -55,7 +55,7 @@ class BitmapGlyphAtlasTest {
             }
         }
         assertEquals(glyphs.sumOf { it.width * it.height }, occupied.size)
-        assertEquals(64, atlas.width * atlas.height)
+        assertEquals(glyphs.sumOf { (it.width + 1) * (it.height + 1) }, atlas.width * atlas.height)
     }
 
     @Test

@@ -25,3 +25,16 @@ For a reproducible HotSpot heap check, set
 `:arc-extensions:arc-font:arc-font-simple:desktopTest`. The probe walks long
 Cyrillic and mixed supplementary labels, including characters missing from a
 Latin-only bitmap font. It checks lookup allocations, not FPS.
+
+Bitmap rectangles normally share a one-texel transparent gutter. With Arc's
+default level-zero linear filter, enlarged glyphs therefore sample their own
+bitmap against transparency, never an adjacent mark (even across repeating
+texture edges). The gutter is not a copy of the outermost ink. Geometry, text
+advances and line height still use the original bitmap dimensions. Only the
+used atlas rectangle is uploaded; it need not have power-of-two dimensions.
+
+If the 8192-texel side limit makes a gutter impossible, packing keeps one
+guarded axis when possible. On an unguarded axis, UVs run from the first to
+the last texel center: edge texels remain visible without borrowing a neighbor,
+although the filter mapping differs slightly from the usual transparent edge.
+These guarantees concern level zero, not custom mipmapped or anisotropic filters.

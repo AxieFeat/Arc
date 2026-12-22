@@ -2,7 +2,6 @@ package arc.font
 
 import arc.texture.TextureAtlas
 import java.nio.ByteBuffer
-import kotlin.math.abs
 
 /** CPU layout and lookup tables for one bitmap font. Texture storage is created separately. */
 internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
@@ -13,8 +12,9 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
     private val ascii: Array<Region?>
     private val names = mutableMapOf<String, Region>()
 
-    val width: Int
-    val height: Int
+    private val packing: BitmapGlyphPacking
+    val width: Int get() = packing.width
+    val height: Int get() = packing.height
     val lineHeight: Int
 
     init {
@@ -22,7 +22,9 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
         var tallest = 0
         var totalArea = 0L
         for (region in entries) {
-            require(region.width <= MAX_SIDE && region.height <= MAX_SIDE) { "Glyph '${region.glyph.name}' exceeds the bitmap atlas limit" }
+            require(region.width <= BitmapGlyphPacking.MAX_SIDE && region.height <= BitmapGlyphPacking.MAX_SIDE) {
+                "Glyph '${region.glyph.name}' exceeds the bitmap atlas limit"
+            }
             totalArea += region.width.toLong() * region.height
             widest = maxOf(widest, region.width)
             if (region.width > 0) tallest = maxOf(tallest, region.height)
@@ -30,30 +32,8 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
             names.putIfAbsent(region.glyph.name, region)
         }
         lineHeight = tallest
-        require(totalArea <= MAX_SIDE.toLong() * MAX_SIDE) { "Glyph area exceeds the bitmap atlas limit" }
-
-        val sorted = entries.sortedByDescending { it.height }
-        var bestWidth = 0
-        var bestHeight = 0
-        var bestArea = Int.MAX_VALUE
-        var candidate = powerOfTwo(widest)
-        while (candidate <= MAX_SIDE) {
-            val used = pack(sorted, candidate, place = false)
-            if (used <= MAX_SIDE) {
-                val rows = powerOfTwo(used)
-                val area = candidate * rows
-                if (area < bestArea || area == bestArea && abs(candidate - rows) < abs(bestWidth - bestHeight)) {
-                    bestWidth = candidate
-                    bestHeight = rows
-                    bestArea = area
-                }
-            }
-            candidate *= 2
-        }
-        require(bestWidth > 0) { "The glyphs do not fit a ${MAX_SIDE}x$MAX_SIDE shelf atlas" }
-        width = bestWidth
-        height = bestHeight
-        pack(sorted, width, place = true)
+        require(totalArea <= BitmapGlyphPacking.MAX_SIDE.toLong() * BitmapGlyphPacking.MAX_SIDE) { "Glyph area exceeds the bitmap atlas limit" }
+        packing = BitmapGlyphPacking.place(entries, widest)
 
         characters = BitmapGlyphIndex(entries) { it.glyph.char.code }
         codepoints = BitmapGlyphIndex(entries) { it.glyph.codepoint }
@@ -101,10 +81,13 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
             if (region.width == 0 || region.height == 0) continue
             val min = atlas.uv(region.x, region.y)
             val max = atlas.uv(region.x + region.width, region.y + region.height)
-            region.u0 = min.first
-            region.v1 = min.second
-            region.u1 = max.first
-            region.v0 = max.second
+            // If a capped atlas cannot fit a guard on an axis, confine its filter footprint to this bitmap.
+            val insetU = if (packing.gapX == 0) (max.first - min.first) * 0.5f / region.width else 0f
+            val insetV = if (packing.gapY == 0) (max.second - min.second) * 0.5f / region.height else 0f
+            region.u0 = min.first + insetU
+            region.v1 = min.second + insetV
+            region.u1 = max.first - insetU
+            region.v0 = max.second - insetV
         }
     }
 
@@ -122,32 +105,6 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
 
     private companion object {
 
-        const val MAX_SIDE = 8192
         const val ASCII_COUNT = 128
-
-        fun powerOfTwo(value: Int): Int = if (value <= 1) 1 else Integer.highestOneBit(value - 1) * 2
-
-        /** Height-sorted shelves: measure first, record coordinates only for the chosen width. */
-        fun pack(sorted: List<Region>, width: Int, place: Boolean): Int {
-            var x = 0
-            var y = 0
-            var shelfHeight = 0
-            for (region in sorted) {
-                if (region.width == 0 || region.height == 0) continue
-                if (x + region.width > width) {
-                    x = 0
-                    y += shelfHeight
-                    shelfHeight = 0
-                }
-                if (y + region.height > MAX_SIDE) return MAX_SIDE + 1
-                if (place) {
-                    region.x = x
-                    region.y = y
-                }
-                x += region.width
-                shelfHeight = maxOf(shelfHeight, region.height)
-            }
-            return y + shelfHeight
-        }
     }
 }
