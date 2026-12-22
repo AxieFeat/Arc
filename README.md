@@ -44,6 +44,7 @@ The desktop demos use Pixzel for settings. Keep the updated Pixzel checkout next
 - **arc-annotations**: Utility annotations for better API understanding
 - **arc-annotation-processor**: Processor for annotations
 - [demos](demos/README.md) contains one module per example. The original `:arc-demo:runDemo` task remains available.
+- [verification](verification/README.md) groups integration tests, benchmarks, platform apps and a standalone consumer of published Arc libraries.
 
 ### Requirements
 - JDK 21 or higher
