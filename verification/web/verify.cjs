@@ -6,7 +6,7 @@ const { PNG } = require("pngjs")
 const playwright = require("playwright")
 
 const [bundle = "production", engine = "chromium"] = process.argv.slice(2)
-const root = path.resolve(__dirname, "../../arc-samples/build/dist/wasmJs", bundle + "Executable")
+const root = path.resolve(__dirname, "../integration/build/dist/wasmJs", bundle + "Executable")
 const mime = { ".wasm": "application/wasm", ".js": "application/javascript", ".html": "text/html", ".png": "image/png" }
 
 const server = http.createServer((request, response) => {

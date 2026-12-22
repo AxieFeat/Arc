@@ -48,6 +48,7 @@ if (providers.gradleProperty("arc.consumer").orNull == "true") {
         }
     }
 
+    val scenes = layout.projectDirectory.dir("verification/integration/commonMain/kotlin/arc/samples")
     tasks.register<Sync>("stageConsumer") {
         group = "verification"
         description = "Publish local KMP metadata and desktop artifacts for the isolated consumer"
@@ -56,12 +57,12 @@ if (providers.gradleProperty("arc.consumer").orNull == "true") {
             dependsOn("$path:publishKotlinMultiplatformPublicationToConsumerRepository")
         }
         into(layout.buildDirectory.dir("consumer/application"))
-        from("samples/consumer")
-        from("arc-samples/commonMain/kotlin/arc/samples") {
+        from("verification/consumer")
+        from(scenes) {
             include("CameraScene.kt", "CameraScenario.kt", "CameraRecording.kt", "CameraFrame.kt")
             into("full/arc/samples")
         }
-        from("arc-samples/commonMain/kotlin/arc/samples") {
+        from(scenes) {
             include("ControlFrame.kt", "ControlScene.kt", "drawControlFrameExtras.kt", "sampleApplicationExtras.kt")
             into("src/main/kotlin/arc/samples")
         }

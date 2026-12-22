@@ -13,6 +13,7 @@ val host = when {
 val exe = if (host.startsWith("windows")) ".exe" else ""
 val binaries = layout.buildDirectory.dir("generated/arc/jni")
 val assets = layout.buildDirectory.dir("generated/arc/assets")
+val integration = layout.projectDirectory.dir("../integration")
 
 android {
     namespace = "arc.samples.android"
@@ -23,7 +24,7 @@ android {
         versionName = "1.0"
     }
 
-    sourceSets["main"].assets.directories.add(rootProject.file("arc-samples/commonMain/resources").absolutePath)
+    sourceSets["main"].assets.directories.add(integration.dir("commonMain/resources").asFile.absolutePath)
     if (vulkan) {
         sourceSets["main"].assets.directories.add(assets.get().asFile.absolutePath)
         sourceSets["main"].jniLibs.directories.add(binaries.get().asFile.absolutePath)
@@ -67,7 +68,7 @@ if (vulkan) {
         compile.configure { dependsOn(task) }
     }
     for (stage in listOf("vert", "frag")) {
-        val input = rootProject.file("arc-samples/androidMain/shaders/portable.$stage")
+        val input = integration.file("androidMain/shaders/portable.$stage").asFile
         val output = assets.get().file("arc/portable.$stage.spv").asFile
         val task = tasks.register<Exec>("compileVulkan$stage") {
             inputs.files(input, glslc)

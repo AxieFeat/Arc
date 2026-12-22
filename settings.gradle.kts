@@ -107,9 +107,11 @@ include(":demos:render-graph")
 include(":demos:sound")
 include(":demos:input")
 
+// Keep existing task paths and type-safe accessors independent of the verification layout.
 project("samples")
+settings.project(":arc-samples").projectDir = file("verification/integration")
 include(":arc-android-sample")
-settings.project(":arc-android-sample").projectDir = file("samples/android")
+settings.project(":arc-android-sample").projectDir = file("verification/android")
 
 /**
  * Function for including main subprojects.

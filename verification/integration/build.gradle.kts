@@ -10,7 +10,7 @@ plugins {
     id("arc.shaders")
 }
 
-apply(from = "../backend/render/dxil.gradle.kts")
+apply(from = rootProject.file("backend/render/dxil.gradle.kts"))
 apply(from = "release.gradle.kts")
 
 kotlin {
@@ -73,6 +73,8 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutinesTest)
         }
+        // Benchmarks use the same test fixtures and driver classpaths as the desktop checks.
+        desktopTest.get().kotlin.srcDir("../benchmarks/desktopTest/kotlin")
         desktopTest.dependencies {
             implementation(projects.arcGlfw)
             implementation(projects.arcExtensions.arcInput.arcInputGlfw)
