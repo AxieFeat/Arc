@@ -23,6 +23,19 @@ The OpenGL implementation restores draw/read targets, renderbuffer, program, VAO
 
 `createRenderTarget(width, height, depthStencil)` creates owned RGBA8 storage and optionally a packed depth/stencil attachment. `colorTexture` is a borrowed attachment view; its cleanup does not delete the target. Resize requires an unbound target and discards contents; dimensions and attachment storage change together. Close the target before destroying its context when possible. `bindTarget` never clears. `clearTarget` is explicit, respects scissor/write masks and uses depth 1/stencil 0 when requested. Stencil masks require ownership of their target/bits; do not clear an application's stencil to implement an overlay.
 
+For a cube `TextureDescription`, select renderable faces by direction instead of numeric slots. Each view is allocated on first use and owned by the `RenderTexture`. This is a set of independently renderable views, not a sampled native cube map.
+
+```kotlin
+val description = TextureDescription(Attachment(256, 256), levels = 2, cube = true)
+RenderTexture(context.device, description).use { cube ->
+    val face = cube.cubeFace(CubeMapFace.NEGATIVE_Y, mip = 1)
+    context.renderTo(face) {
+        clearTarget(0f, 0f, 0f, 1f, depth = true)
+        // Draw the negative-Y view at 128 by 128.
+    }
+}
+```
+
 `createSampler`/`bindSampler` separate filtering from borrowed texture parameters. Texture binding no longer forces nearest filtering on every bind; existing callers needing nearest filtering should bind a nearest sampler explicitly. `createRgbaTexture` copies top-row-first, tightly packed RGBA8 bytes, restores upload bindings/pixel-store state and releases temporary native upload memory. Returned textures are owned. `OpenGL.currentRenderContext()` supplies neutral services for an externally owned current context after `GL.createCapabilities`; polling/presentation remain with that host.
 
 `DrawBuffer.bufferSize` retains its legacy allocation unit (four bytes), rather than pretending to count vertices. `activeBytes` is initialized vertex count times stride. Native buffers finalize only pending vertices, support empty/repeated builds, have per-instance scratch and idempotent cleanup. OpenGL/GLES vertex uploads honor input position/limit, upload active bytes, grow capacity, preserve the prior binding and orphan storage before writes. No unsynchronized in-flight overwrite or retained CPU buffer pointer is used. Uniform locations are cached after shader linking.

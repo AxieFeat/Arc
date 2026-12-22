@@ -45,5 +45,3 @@ data class Attachment(
         return copy(format = resolvedFormat, colors = resolvedColors, samples = resolvedSamples)
     }
 }
-
-internal const val CUBE_FACES = 6

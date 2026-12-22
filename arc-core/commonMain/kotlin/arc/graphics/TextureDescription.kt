@@ -20,9 +20,13 @@ data class TextureDescription(val base: Attachment, val levels: Int = 1, val lay
      * @param key Layer, face and mip level to expose.
      *
      * @return View of the selected texture subresource.
+     * @throws IllegalArgumentException If the layer, face or mip index is outside this description.
      */
     fun view(key: Subresource): Attachment {
-        require(key.layer in 0 until layers && key.face in 0 until (if (cube) CUBE_FACES else 1) && key.mip in 0 until levels)
+        val faces = if (cube) CubeMapFace.entries.size else 1
+        require(key.layer in 0 until layers) { "Texture layer ${key.layer} is outside 0 until $layers" }
+        require(key.face in 0 until faces) { "Texture face ${key.face} is outside 0 until $faces" }
+        require(key.mip in 0 until levels) { "Texture mip ${key.mip} is outside 0 until $levels" }
         return base.copy(width = maxOf(1, base.width shr key.mip), height = maxOf(1, base.height shr key.mip))
     }
 }
