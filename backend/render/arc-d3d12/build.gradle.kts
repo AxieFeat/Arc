@@ -14,3 +14,4 @@ kotlin {
 }
 
 apply(from = "../d3d.gradle.kts")
+apply(from = "../d3d-tests.gradle.kts")

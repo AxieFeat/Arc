@@ -18,3 +18,5 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+
+apply(from = "../d3d-tests.gradle.kts")
