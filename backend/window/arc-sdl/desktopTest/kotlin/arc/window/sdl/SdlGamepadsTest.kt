@@ -16,6 +16,8 @@ import org.lwjgl.sdl.SDL_VirtualJoystickDesc
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.system.MemoryUtil.NULL
 
+private const val VIRTUAL_NAME = "Arc virtual gamepad"
+
 class SdlGamepadsTest {
 
     @Test
@@ -28,7 +30,7 @@ class SdlGamepadsTest {
                     right.axis(SDLGamepad.SDL_GAMEPAD_AXIS_LEFTX, Short.MIN_VALUE)
                     SdlRuntime.poll()
                     session.poll()
-                    val first = session.connected.single { it.down(GamepadButton.SOUTH) }
+                    val first = session.connected.single { it.name == VIRTUAL_NAME && it.down(GamepadButton.SOUTH) }
                     val second = session.connected.single { it.id !== first.id && it.name == first.name }
                     assertFalse(first.pressed(GamepadButton.SOUTH))
                     assertSame(first, session[first.id])
@@ -62,13 +64,13 @@ class SdlGamepadsTest {
                 pad.button(SDLGamepad.SDL_GAMEPAD_BUTTON_EAST, true)
                 SdlRuntime.poll()
                 session.poll()
-                session.connected.single { it.down(GamepadButton.EAST) }
+                session.connected.single { it.name == VIRTUAL_NAME && it.down(GamepadButton.EAST) }
             }
             val replacement = VirtualPad.open().use { next ->
                 next.button(SDLGamepad.SDL_GAMEPAD_BUTTON_EAST, true)
                 SdlRuntime.poll()
                 session.poll()
-                val second = session.connected.single { it.down(GamepadButton.EAST) }
+                val second = session.connected.single { it.name == VIRTUAL_NAME && it.down(GamepadButton.EAST) }
                 assertNotSame(first.id, second.id)
                 assertFalse(first.connected)
                 assertFalse(first.down(GamepadButton.EAST))
@@ -76,7 +78,7 @@ class SdlGamepadsTest {
                 assertFalse(second.pressed(GamepadButton.EAST))
                 SdlRuntime.openGamepads().use { independent ->
                     independent.poll()
-                    assertNotSame(second.id, independent.connected.single { it.down(GamepadButton.EAST) }.id)
+                    assertNotSame(second.id, independent.connected.single { it.name == VIRTUAL_NAME && it.down(GamepadButton.EAST) }.id)
                 }
                 assertTrue(SDLInit.SDL_WasInit(SDLInit.SDL_INIT_GAMEPAD) != 0)
                 second
@@ -114,7 +116,7 @@ class SdlGamepadsTest {
                 descriptor.type(SDLJoystick.SDL_JOYSTICK_TYPE_GAMEPAD.toShort())
                 descriptor.naxes(GamepadAxis.entries.size.toShort())
                 descriptor.nbuttons(GamepadButton.entries.size.toShort())
-                descriptor.name(stack.UTF8("Arc virtual gamepad"))
+                descriptor.name(stack.UTF8(VIRTUAL_NAME))
                 val id = SDLJoystick.SDL_AttachVirtualJoystick(descriptor)
                 check(id != 0) { "Could not attach a virtual controller" }
                 val handle = SDLJoystick.SDL_OpenJoystick(id)
