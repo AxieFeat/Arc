@@ -56,7 +56,10 @@ the surface, and the graphics driver releases it after the swapchain and before 
 
 Use the render thread for GPU operations. Call `cleanup()` when a resource is no longer needed.
 Vulkan defers native destruction until submitted draws finish. After reinitialization, recreate resources
-for the new `resourceGeneration`. Screenshots read the last presented frame.
+for the new `resourceGeneration`. Screenshots read the last presented frame. Completing a capture
+makes that submission available for buffer reuse, even if a newer frame is already recording; it
+does not make the newer frame readable. GPU timers poll the submitted frame's fence without
+blocking, so results remain available when rendering stops after the last submission.
 
 ## Shaders and capabilities
 
