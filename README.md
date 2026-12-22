@@ -30,7 +30,6 @@ The desktop demos use Pixzel for settings. Keep the updated Pixzel checkout next
 ### Project Structure
 - **arc-core**: Main engine API interfaces
 - **arc-common**: Common implementation of core features (math, window, etc.)
-- **arc-extra**: Extra utilities and helpers for engine usage
 - **arc-opengl**: OpenGL-based engine implementation
 - **arc-opengles**: OpenGLES-based engine implementation. In fact created for Google ANGLE.
 - **[arc-vulkan](backend/render/arc-vulkan/README.md)**: Vulkan-based engine implementation

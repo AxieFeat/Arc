@@ -52,7 +52,6 @@ project("annotations")
 project("annotation-processor")
 project("core")
 project("common")
-project("extra")
 
 // Render backends
 render("opengl")
