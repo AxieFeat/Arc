@@ -41,6 +41,9 @@ internal data class VulkanVertexLayout(
     val bindings: List<Binding> = listOf(Binding(0, stride, false))
 ) {
 
+    // A projected layout can skip leading or internal streams. Its indices still address the original mesh bindings.
+    val bindingLimit = (bindings.lastOrNull()?.index ?: -1) + 1
+
     data class Binding(val index: Int, val stride: Int, val instanced: Boolean)
 
     data class Attribute(val location: Int, val format: Int, val offset: Int, val binding: Int = 0)

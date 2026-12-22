@@ -167,6 +167,10 @@ variant, while participating bindings keep their actual stream indices, formats,
 input rates. If reflection cannot describe the interface safely, the full mesh layout is retained.
 Nine mesh layouts across three shaders required seven native pipelines instead of 20, and seven
 rather than 20 pipeline binds per submission. All 60 output colors matched across three submissions.
+The same projection limits vertex-buffer use: the fixture resolved 11 instead of 32 buffer handles
+and recorded seven instead of 20 vertex-buffer binds per submission. Unused streams are still
+validated, but a pending upload waits for an actual reader and can be superseded without a GPU copy.
+Sparse layouts keep their binding indices; activating a previously unused slot may need a new bind.
 
 Scoped passes record only the first real change to each texture or sampler unit. Closing a nested
 pass restores its parent's values, including unbound units. With 16 populated units, 24 passes and
