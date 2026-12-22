@@ -3,6 +3,7 @@ package arc.gltest
 import org.lwjgl.opengles.GLES
 
 internal typealias NativeGl = org.lwjgl.opengles.GLES30
+internal typealias AttachmentStore = arc.gles.graphics.GlesAttachments
 internal typealias TextureUpload = arc.gles.texture.TextureUtil
 
 internal const val EMBEDDED = true
