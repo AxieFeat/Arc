@@ -1,6 +1,7 @@
 package arc.audio
 
 import arc.ArcObjectProvider
+import korlibs.math.geom.Vector3F
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
@@ -78,6 +79,55 @@ class AlSoundTest {
             assertTrue(replacement.isPlaying)
         }
         assertTrue(engine.playing.isEmpty())
+    }
+
+    @Test
+    fun rejectsInvalidReplayBeforeChangingAnActiveSource() {
+        SoundLoader.WAV.load(silence()).use { sound ->
+            sound.play(volume = 1f, pitch = 2f, loop = true)
+            assertFailsWith<IllegalArgumentException> { sound.play(volume = 0f, pitch = 0f, loop = false) }
+            assertFailsWith<IllegalArgumentException> { sound.play(volume = 0f, pitch = 1f, position = Vector3F(Float.NaN, 0f, 0f)) }
+            assertEquals(1f, sound.volume)
+            assertEquals(2f, sound.pitch)
+            assertTrue(sound.isLoop)
+            assertTrue(sound in engine.playing)
+        }
+    }
+
+    @Test
+    fun restartingOrStoppingCancelsAnUndeliveredCompletion() {
+        val ended = AtomicInteger()
+        val sound = SoundLoader.WAV.load(silence()) as AlSound
+        sound.use {
+            val replaced = captureCompletion(sound) { ended.incrementAndGet() }
+            sound.play(volume = 0f, loop = true)
+            replaced()
+            assertTrue(sound in engine.playing)
+
+            val stopped = captureCompletion(sound) { ended.incrementAndGet() }
+            sound.stop()
+            stopped()
+
+            val closed = captureCompletion(sound) { ended.incrementAndGet() }
+            sound.close()
+            closed()
+        }
+        assertEquals(0, ended.get())
+        assertTrue(engine.playing.isEmpty())
+    }
+
+    private fun captureCompletion(sound: AlSound, action: Sound.() -> Unit): () -> Unit {
+        // Hold the same lock as the monitor so the test observes the exact pre-dispatch interval.
+        synchronized(engine) {
+            sound.play(volume = 0f, loop = false, end = action)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)
+            while (System.nanoTime() < deadline) {
+                val callback = sound.completion()
+                if (callback != null) return callback
+                Thread.sleep(1)
+            }
+        }
+        error("OpenAL did not complete playback")
     }
 
     @Test

@@ -19,12 +19,13 @@ internal object AlSoundEngine : SoundEngine {
 
     private val logger = KotlinLogging.logger {}
     private val sounds = mutableSetOf<AlSound>()
+    private val active = mutableSetOf<AlSound>()
     private var device: Long = NULL
     private var context: Long = NULL
     private var monitor: ScheduledExecutorService? = null
 
     override val playing: Set<Sound>
-        get() = synchronized(this) { sounds.filterTo(mutableSetOf()) { sound -> sound.isPlaying } }
+        get() = synchronized(this) { active.toSet() }
 
     @Volatile
     override var isLoaded = false
@@ -55,9 +56,20 @@ internal object AlSoundEngine : SoundEngine {
 
     private fun poll() {
         val completed = synchronized(this) {
-            if (!isLoaded || sounds.isEmpty()) return
-            sounds.mapNotNull(AlSound::completion)
-        }
+            if (!isLoaded || active.isEmpty()) return
+            var callbacks: MutableList<() -> Unit>? = null
+            val iterator = active.iterator()
+            while (iterator.hasNext()) {
+                val sound = iterator.next()
+                val callback = sound.completion()
+                if (!sound.isPlaying) iterator.remove()
+                if (callback != null) {
+                    if (callbacks == null) callbacks = mutableListOf()
+                    callbacks.add(callback)
+                }
+            }
+            callbacks
+        } ?: return
 
         // User callbacks may start another sound or close the device.
         for (callback in completed) {
@@ -74,19 +86,35 @@ internal object AlSoundEngine : SoundEngine {
     }
 
     fun unregister(sound: AlSound) {
+        active.remove(sound)
         sounds.remove(sound)
+    }
+
+    fun activate(sound: AlSound) {
+        active.add(sound)
+    }
+
+    fun deactivate(sound: AlSound) {
+        active.remove(sound)
     }
 
     @Synchronized
     override fun stop() {
         if (!isLoaded) return
 
+        var failure: Throwable? = null
         for (sound in sounds.toList()) {
-            sound.close()
+            val cleanup = runCatching { sound.close() }.exceptionOrNull() ?: continue
+            if (failure == null) failure = cleanup else if (cleanup !== failure) failure.addSuppressed(cleanup)
         }
 
         isLoaded = false
-        release()
+        val cleanup = runCatching { release() }.exceptionOrNull()
+        if (cleanup != null) {
+            if (failure == null) throw cleanup
+            if (cleanup !== failure) failure.addSuppressed(cleanup)
+        }
+        failure?.let { throw it }
     }
 
     private fun release() {
