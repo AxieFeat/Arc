@@ -8,94 +8,67 @@ import arc.graphics.CanvasRenderer
 import arc.graphics.toJsFloats
 
 /**
- * A restored WebGL context needs fresh programs, textures and vertex arrays.
+ * Create a WebGL2 canvas renderer. Compute shaders are not supported. Programs and buffers must
+ * be recreated after context loss; closing an old renderer does not unbind a replacement.
  *
  * @param canvas Browser canvas that owns the drawing surface.
- * @param program Shader program for the canvas renderer.
+ * @param program Vertex inputs, RGBA image and GLSL sources to upload.
  *
- * @return Renderer bound to the WebGL canvas.
+ * @return Renderer that draws into the canvas between begin and end.
  */
 fun webGL(canvas: JsAny, program: CanvasProgram): CanvasRenderer {
-    val commands = create(canvas, program.vertex, program.fragment, program.vertices.toJsFloats(), program.packedColors(), program.image)
-    return BrowserRenderer("WebGL2", commands, program)
+    require(program.compute == null) { "WebGL2 does not support compute shaders" }
+    val gl = context(canvas)
+    val resources = allocateResources(gl, program.vertex, program.fragment, program.vertices.toJsFloats(), program.packedColors(), program.image)
+    return try {
+        BrowserRenderer("WebGL2", commands(canvas, gl, resources), program)
+    } catch (failure: Throwable) {
+        resources.close()
+        throw failure
+    }
 }
 
-@Suppress("UnusedParameter", "LongMethod", "LongParameterList") // JavaScript reads the parameters by name inside the js expression.
-private fun create(
-    canvas: JsAny,
-    vertex: String,
-    fragment: String,
-    vertices: JsAny,
-    colors: JsAny,
-    image: JsAny
-): CanvasCommands = js("""{
+@Suppress("UnusedParameter") // JavaScript reads canvas from the js expression.
+private fun context(canvas: JsAny): JsAny = js("""{
     const gl = canvas.getContext('webgl2', {alpha:false, antialias:false, depth:false});
     if (!gl || gl.isContextLost()) throw Error('WebGL2 unavailable');
-    if (Math.max(image.width, image.height) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw Error('Texture exceeds WebGL limits');
+    return gl;
+}""")
 
-    const program = gl.createProgram();
-    const texture = gl.createTexture();
-    const vao = gl.createVertexArray();
-    const points = gl.createBuffer();
-    const instances = gl.createBuffer();
-    const close = () => {
-        gl.useProgram(null);
-        gl.bindVertexArray(null);
-        gl.deleteVertexArray(vao);
-        gl.deleteBuffer(points);
-        gl.deleteBuffer(instances);
-        gl.deleteTexture(texture);
-        gl.deleteProgram(program);
+@Suppress("UnusedParameter") // JavaScript reads the parameters from the js expression.
+private fun commands(canvas: JsAny, gl: JsAny, resources: WebGlResources): CanvasCommands = js("""{
+    let drawing = false, lost = false;
+    const onLoss = () => { lost = true; drawing = false; };
+    canvas.addEventListener('webglcontextlost', onLoss);
+    return {
+        begin() {
+            if (lost || gl.isContextLost()) { onLoss(); throw Error('WebGL2 context lost; recreate the renderer after restoration'); }
+            if (drawing) throw Error('WebGL2 frame already open');
+            gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+            gl.useProgram(resources.program);
+            gl.bindVertexArray(resources.array);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D, resources.texture);
+            gl.bindSampler(0, null);
+            gl.disable(gl.DITHER);
+            gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+            gl.clearColor(0.23, 0.32, 0.24, 1);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            drawing = true;
+        },
+        draw(first, count, n, x, y, z, w) {
+            if (!drawing) throw Error('No active WebGL2 frame');
+            gl.uniform4f(resources.scene, x, y, z, w);
+            gl.drawArraysInstanced(gl.TRIANGLES, first, count, n);
+        },
+        end() {
+            if (!drawing) throw Error('No active WebGL2 frame');
+            drawing = false;
+        },
+        close() {
+            canvas.removeEventListener('webglcontextlost', onLoss);
+            drawing = false;
+            if (!lost && !gl.isContextLost()) resources.close();
+        }
     };
-    const attach = (type, text) => {
-        const shader = gl.createShader(type);
-        try {
-            gl.shaderSource(shader, text);
-            gl.compileShader(shader);
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
-            gl.attachShader(program, shader);
-        } finally { gl.deleteShader(shader); }
-    };
-
-    try {
-        attach(gl.VERTEX_SHADER, vertex);
-        attach(gl.FRAGMENT_SHADER, fragment);
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-        gl.useProgram(program);
-        gl.bindVertexArray(vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, points);
-        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-        gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 4, 0);
-        gl.vertexAttribDivisor(1, 1);
-        gl.disable(gl.DITHER);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
-        gl.uniform1i(gl.getUniformLocation(program, 'image'), 0);
-        const scene = gl.getUniformLocation(program, 'scene');
-        if (gl.getError() !== gl.NO_ERROR) throw Error('WebGL2 upload failed');
-        return {
-            begin() {
-                gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-                gl.clearColor(0.23, 0.32, 0.24, 1);
-                gl.clear(gl.COLOR_BUFFER_BIT);
-            },
-            draw(first, count, n, x, y, z, w) {
-                gl.uniform4f(scene, x, y, z, w);
-                gl.drawArraysInstanced(gl.TRIANGLES, first, count, n);
-            },
-            end() {},
-            close
-        };
-    } catch (failure) {
-        close();
-        throw failure;
-    }
 }""")
