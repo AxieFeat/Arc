@@ -49,15 +49,14 @@ class GeometryDraw(
         } else {
             require(count == 1 && firstInstance == 0) { "Missing instance buffer" }
         }
-        checkStreams(device)
+        checkStreams(device, limits)
     }
 
-    private fun checkStreams(device: GraphicsDevice) {
-        val limits = device.capabilities.geometry
-        layout.streams.forEachIndexed { index, stream ->
-            require(stream.stride <= limits.maxVertexStride) { "Vertex stride limit is ${limits.maxVertexStride}" }
+    private fun checkStreams(device: GraphicsDevice, limits: GeometryCapabilities) {
+        for (index in layout.streams.indices) {
             val buffer = mesh.vertices.getOrNull(index)
             val range = (buffer as? VertexBufferView)?.range ?: if (buffer == null) instances?.range else null
+            val stream = layout.validatedStream(index, range?.offset ?: 0L, limits)
             if (buffer != null) {
                 require(buffer.format.nextOffset == stream.stride && buffer.resourceGeneration == device.resourceGeneration) {
                     "Invalid stream $index or stale vertex buffer"
@@ -69,11 +68,6 @@ class GeometryDraw(
                 val first = if (buffer == null) firstInstance else if (mesh.indices == null) section.first else 0
                 val records = if (buffer == null) count else if (mesh.indices == null) section.count else buffer.vertices
                 range.buffer.requireInitialized(range.offset + first.toLong() * stream.stride, records.toLong() * stream.stride)
-            }
-            for (attribute in stream.attributes) {
-                require(attribute.location < limits.maxVertexAttributes) { "Vertex attribute limit is ${limits.maxVertexAttributes}" }
-                require(attribute.offset <= limits.maxAttributeOffset) { "Attribute offset limit is ${limits.maxAttributeOffset}" }
-                require((range?.offset ?: 0L) % attribute.type.size == 0L) { "Misaligned stream $index" }
             }
         }
     }
