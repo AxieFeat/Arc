@@ -139,3 +139,8 @@ subsequent small writes share staging pages that grow up to 4 KiB. A 38-write bu
 used three staging allocations instead of 38, eight staging copies instead of 38, and 16 staging
 barriers instead of 76, with 196 instead of 185 bytes of staging capacity. Five full readbacks for
 each of dynamic and static memory also check gaps, overlaps, full replacement and cross-frame writes.
+
+Alternating one- and two-sampler graphics programs for 96 draws produces the same 96 sampled colors
+and 12 immutable descriptor sets. Each program owns a reusable lookup key: on this fixture, 96
+scratch key/array pairs during drawing become zero, replaced by two keys allocated when the programs
+are created. This count excludes the 12 immutable snapshots, which are still required.

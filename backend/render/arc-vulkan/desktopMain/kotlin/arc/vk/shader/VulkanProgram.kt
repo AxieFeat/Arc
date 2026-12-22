@@ -33,8 +33,8 @@ internal class VulkanProgram(
     private var inputs: Set<Int>? = null
     private var vertex = VK10.VK_NULL_HANDLE
     private var fragment = VK10.VK_NULL_HANDLE
-    var descriptors = VK10.VK_NULL_HANDLE
-        private set
+    private var descriptors = VK10.VK_NULL_HANDLE
+    val descriptorKey: FrameDescriptorCache.Key?
     var layout = VK10.VK_NULL_HANDLE
         private set
 
@@ -76,7 +76,7 @@ internal class VulkanProgram(
                     Shaderc.shaderc_compiler_release(compiler)
                 }
             }
-            createLayout()
+            descriptorKey = createLayout()
         } catch (failure: Throwable) {
             cleanup()
             throw failure
@@ -128,7 +128,7 @@ internal class VulkanProgram(
         }
     }
 
-    private fun createLayout() {
+    private fun createLayout(): FrameDescriptorCache.Key? {
         MemoryStack.stackPush().use { stack ->
             val count = units.size + blocks.size + storage.size + if (source.dynamic) 1 else 0
             val result = stack.mallocLong(1)
@@ -157,6 +157,8 @@ internal class VulkanProgram(
             }
             vkCheck(VK10.vkCreatePipelineLayout(device.handle, info, null, result), "Create pipeline layout")
             layout = result[0]
+            // Scratch belongs to the immutable program layout. Each frame cache keeps only detached snapshots.
+            return if (count == 0) null else FrameDescriptorCache.Key(count, 2).also { it.data[0] = descriptors }
         }
     }
 
