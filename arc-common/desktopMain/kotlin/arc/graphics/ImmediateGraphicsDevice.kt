@@ -106,7 +106,7 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
     private inner class ImmediateBuffer(description: BufferDescription) : AbstractGraphicsBuffer(this, description) {
 
         val id = createStorage()
-        private var pending = 0L
+        private val readback = if (memoryUsage == MemoryUsage.READBACK) ReadbackFence() else null
 
         init {
             check(id != 0) { "Could not allocate a buffer name" }
@@ -121,7 +121,7 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
         override val isReady: Boolean
             get() {
                 checkOpen()
-                return pending == 0L || await(pending, false)
+                return readback?.ready(false, ::await, ::deleteFence) ?: true
             }
 
         override fun upload(data: PlatformBuffer, offset: Int, bytes: Int) {
@@ -134,20 +134,17 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
         override fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long) {
             val target = destination as ImmediateBuffer
             transfers.copy(id, target.id, sourceOffset, destinationOffset, bytes)
-            if (target.memoryUsage == MemoryUsage.READBACK) {
-                if (target.pending != 0L) deleteFence(target.pending)
-                target.pending = fence()
-            }
+            target.readback?.record(::fence, ::deleteFence)
         }
 
         override fun download(offset: Int, bytes: Int): ByteArray {
-            if (pending != 0L) check(await(pending, true)) { "Buffer fence timed out" }
+            check(readback?.ready(true, ::await, ::deleteFence) == true) { "Buffer fence timed out" }
             return transfers.read(id, offset, bytes)
         }
 
         override fun destroy() {
             checkOpen()
-            if (pending != 0L) deleteFence(pending)
+            readback?.clear(::deleteFence)
             invalidate(id)
             deleteStorage(id)
             buffers.remove(this)

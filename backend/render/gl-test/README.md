@@ -27,3 +27,7 @@ A legacy driver cannot safely switch away from a delete-pending host program or 
 `context.bindShader(shader)` publishes a successful shader selection, not an attempt. A failure before the native bind preserves the previous tracked program. If a provider fails after a native bind or selects another shader, the context reports the actual published selection without rerunning callbacks. Selecting `EmptyShaderInstance` asks the previously tracked shader to unbind itself; when Arc owns no current binding, it leaves an external program alone. Custom shader implementations are responsible for releasing only the native binding they own.
 
 Shader binds validate all borrowed uniform buffers before publishing any change. During unpaused native transform feedback, Arc can reuse the actual active program but cannot switch to another one or overwrite its indexed uniform bindings. On regular binds the cached shader identity is only a hint: a repeated selection checks the actual current program before skipping the native bind. Uniform providers still run on each successful bind.
+
+## Graphics buffer readback
+
+A blocking read or successful `isReady` poll retires that copy's sync object; later reads and polls do not wait again until another copy is submitted. The regression uses real native fences, repeated polling, replacement copies and nonzero byte offsets. Each buffer remains confined to its owning device/context.
