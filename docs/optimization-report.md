@@ -211,3 +211,12 @@ publication-coordinate/staging tests passed.
   allocation fell from 68,776 to 5,784 bytes/pass; three declared units
   from 8,312 to 1,288, and active-unit-only from 7,552 to 1,208.
   These figures cover CPU snapshot work, not GPU rendering throughput.
+
+The first repaired hosted workflow completed successfully:
+[run 50949618893](https://github.com/AxieFeat/Arc/actions/runs/50949618893)
+passed Detekt and its complete external Publish step. Subsequent integration
+runs with the Windows native bridges and complete local staging are tracked
+separately. Source verification now also retries only identified transient
+dependency GET/HEAD failures, with the same bounded policy; deterministic
+compiler or lint failures are never retried. Sixteen publication and
+source-verification script tests passed.
