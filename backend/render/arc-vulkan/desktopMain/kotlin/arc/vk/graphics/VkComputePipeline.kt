@@ -30,6 +30,7 @@ internal class VkComputePipeline(
 ) : VkResource(), ComputePipeline {
 
     private val limits = device.physical.limits
+    private val storageImageSlots = bindings.indices.filter { bindings[it].image }.toIntArray()
     private var descriptors = 0L
     private var layout = 0L
     private var pipeline = 0L
@@ -97,7 +98,7 @@ internal class VkComputePipeline(
             val writes = VkWriteDescriptorSet.calloc(bindings.size, stack)
             for (i in bindings.indices) {
                 val write = writes[i].`sType$Default`().dstSet(set).dstBinding(i).descriptorType(descriptor(i)).descriptorCount(1)
-                bind(stack, command, write, bindings[i], resources[i])
+                bind(stack, command, write, i, resources)
             }
             VK.vkUpdateDescriptorSets(device.handle, writes, null)
             dependency(stack, command, true)
@@ -119,22 +120,14 @@ internal class VkComputePipeline(
         stack: MemoryStack,
         command: VkCommandBuffer,
         write: VkWriteDescriptorSet,
-        binding: ComputeBinding,
-        resource: ComputeResource
+        index: Int,
+        resources: List<ComputeResource>
     ) {
+        val binding = bindings[index]
+        val resource = resources[index]
         if (binding.sampled) {
             require(resource is SampledImage)
-            val texture = resource.texture
-            val sampler = resource.sampler
-            require(texture is VkSampledTexture && texture.resourceGeneration == resourceGeneration)
-            require(sampler is VkTextureSampler && sampler.resourceGeneration == resourceGeneration)
-            require(!texture.depth || sampler.sampling == TextureSampling.NEAREST)
-            sampler.checkOpen()
-            val info = VkDescriptorImageInfo.calloc(1, stack)
-                .imageView(texture.prepare().sampleView)
-                .sampler(sampler.handle)
-                .imageLayout(VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-            write.pImageInfo(info)
+            write.pImageInfo(sampledInfo(stack, resource, resources))
         } else if (binding.image) {
             require(resource is VkStorageImage && resource.resourceGeneration == resourceGeneration)
             require(resource.initialized || binding.access == StorageAccess.WRITE)
@@ -149,6 +142,22 @@ internal class VkComputePipeline(
             require(offset % limits.minStorageBufferOffsetAlignment() == 0L && size <= limits.maxStorageBufferRange().toUInt().toLong())
             if (binding.access != StorageAccess.WRITE) buffer.requireInitialized(offset, size)
             write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.useHandle()).offset(offset).range(size))
+        }
+    }
+
+    private fun sampledInfo(stack: MemoryStack, image: SampledImage, resources: List<ComputeResource>): VkDescriptorImageInfo.Buffer {
+        val texture = image.texture
+        val sampler = image.sampler
+        require(texture is VkSampledTexture && texture.resourceGeneration == resourceGeneration)
+        require(sampler is VkTextureSampler && sampler.resourceGeneration == resourceGeneration)
+        require(!texture.depth || sampler.sampling == TextureSampling.NEAREST)
+        sampler.checkOpen()
+        val info = VkDescriptorImageInfo.calloc(1, stack).sampler(sampler.handle)
+        return if (texture is VkStorageImage && storageImageSlots.any { resources[it] === texture }) {
+            // Its storage descriptor records the single GENERAL transition before dispatch, in either binding order.
+            info.imageView(texture.storageSampleView).imageLayout(VK.VK_IMAGE_LAYOUT_GENERAL)
+        } else {
+            info.imageView(texture.prepare().sampleView).imageLayout(VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         }
     }
 

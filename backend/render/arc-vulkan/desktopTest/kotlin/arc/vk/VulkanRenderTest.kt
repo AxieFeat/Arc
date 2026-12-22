@@ -51,6 +51,7 @@ class VulkanRenderTest {
             assertThrows(IllegalArgumentException::class.java) { context.bindTexture(null, context.capabilities.maxTextureUnits) }
 
             VulkanBufferChecks.copyUpdatedRanges(context)
+            VulkanImageChecks.verifyComputeImageAliases(context)
             VulkanUniformChecks.verifyWriterRollback(application)
             VulkanDrawChecks.renderFrames(application)
             VulkanStateChecks.verifyScreenshot(application, directory)
