@@ -36,8 +36,8 @@ internal class TimestampSlots(private val capacity: Int, counterBits: Int) {
         if (!hasPending) return null
         val start = first * 2
         val end = start + 1
-        // Never request a result that could block, even if a driver reports the pair out of order.
-        if (!available(end) || !available(start)) return null
+        // GL guarantees all earlier queries of the same type are ready once the end timestamp is ready.
+        if (!available(end)) return null
         val duration = (value(end) - value(start)) and mask
         first = (first + 1) % capacity
         count--

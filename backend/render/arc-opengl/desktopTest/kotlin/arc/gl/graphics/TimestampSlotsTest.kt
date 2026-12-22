@@ -14,6 +14,7 @@ class TimestampSlotsTest {
         val slots = TimestampSlots(2, 8)
         val issued = mutableListOf<Int>()
         val reads = mutableListOf<Int>()
+        val probes = mutableListOf<Int>()
         val values = longArrayOf(254, 1, 1, 3)
         val read: (Int) -> Long = {
             reads.add(it)
@@ -26,11 +27,17 @@ class TimestampSlotsTest {
         }
         assertFalse(slots.begin(issued::add))
         assertEquals(listOf(0, 1, 2, 3), issued)
-        assertNull(slots.poll({ it == 0 }, read))
-        assertNull(slots.poll({ it == 1 }, read))
+        var ready = false
+        val available: (Int) -> Boolean = { index ->
+            probes.add(index)
+            ready
+        }
+        assertNull(slots.poll(available, read))
         assertTrue(reads.isEmpty())
-        assertEquals(3L, slots.poll({ true }, read))
-        assertEquals(2L, slots.poll({ true }, read))
+        ready = true
+        assertEquals(3L, slots.poll(available, read))
+        assertEquals(2L, slots.poll(available, read))
+        assertEquals(listOf(1, 1, 3), probes)
         assertEquals(listOf(1, 0, 3, 2), reads)
         assertTrue(slots.begin(issued::add))
         assertEquals(0, issued.last())
