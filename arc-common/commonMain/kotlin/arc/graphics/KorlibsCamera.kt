@@ -7,6 +7,7 @@ import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Quaternion
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.degrees
+import kotlin.math.sqrt
 
 internal class KorlibsCamera(
     override var fov: Float,
@@ -14,52 +15,102 @@ internal class KorlibsCamera(
     override var windowHeight: Float,
 ) : Camera {
 
-    override var ray: Ray = Ray.of(Vector3F(0f, 0f, 0f), Vector3F(0f, 0f, 0f))
-    override var view: Matrix4 = Matrix4()
-    override var projection: Matrix4 = Matrix4()
-    override var combined: Matrix4 = Matrix4()
+    override var view = Matrix4()
+    override var projection = Matrix4()
+    override var combined = Matrix4()
         private set
-    override var position: Vector3F = Vector3F(0f, 0f, 0f)
-    override var rotation: Quaternion = Quaternion()
-    override var zNear: Float = 0.1f
-    override var zFar: Float = 1000f
+    override var position = ORIGIN
+    override var zNear = 0.1f
+    override var zFar = 1000f
 
-    private var aspect = windowWidth / windowHeight
+    private var aspect = if (windowWidth > 0f && windowHeight > 0f) windowWidth / windowHeight else 1f
+    private var rotationBase = Quaternion()
     private var pitch = 0f
     private var yaw = 0f
-    private var front = Vector3F(0f, 0f, -1f)
-    private var up = Vector3F(0f, 1f, 0f)
-    private var right = Vector3F(1f, 0f, 0f)
+    private var roll = 0f
+    private var orientation = rotationBase
+    private var front = FORWARD
+    private var up = UP
+    private var right = RIGHT
 
+    override var rotation: Quaternion
+        get() = orientation
+        set(value) {
+            // An assigned rotation is the new local reference for subsequent relative controls.
+            rotationBase = unitRotation(value)
+            pitch = 0f
+            yaw = 0f
+            roll = 0f
+            orient(rotationBase)
+        }
+
+    override var ray = Ray.of(position, front)
+        private set
     override val frustum: Frustum = KorlibsFrustum()
 
+    private var appliedPosition: Vector3F? = null
+    private var appliedOrientation: Quaternion? = null
+    private var appliedFov = Float.NaN
+    private var appliedAspect = Float.NaN
+    private var appliedNear = Float.NaN
+    private var appliedFar = Float.NaN
+    private var cameraView = view
+    private var cameraProjection = projection
+
     override fun rotate(pitch: Float, yaw: Float, roll: Float) {
+        if (pitch == 0f && yaw == 0f && roll == 0f) return
         this.pitch = (this.pitch + pitch).coerceIn(MIN_CAMERA_PITCH, MAX_CAMERA_PITCH)
-        this.yaw += yaw
-        rotation = Quaternion.fromAxisAngle(Vector3F(0f, 1f, 0f), (-this.yaw).degrees) *
-            Quaternion.fromAxisAngle(Vector3F(1f, 0f, 0f), this.pitch.degrees)
-        front = rotation.transform(Vector3F(0f, 0f, -1f))
-        right = rotation.transform(Vector3F(1f, 0f, 0f))
-        up = rotation.transform(Vector3F(0f, 1f, 0f))
+        this.yaw = (this.yaw + yaw) % 360f
+        this.roll = (this.roll + roll) % 360f
+        val look = rotationBase * Quaternion.fromAxisAngle(UP, (-this.yaw).degrees) *
+                Quaternion.fromAxisAngle(RIGHT, this.pitch.degrees)
+        orient(if (this.roll == 0f) look else look * Quaternion.fromAxisAngle(LOCAL_Z, this.roll.degrees))
+    }
+
+    private fun orient(value: Quaternion) {
+        orientation = value
+        front = value.transform(FORWARD)
+        right = value.transform(RIGHT)
+        up = value.transform(UP)
     }
 
     override fun update() {
-        projection = Matrix4.perspective(fov.degrees, aspect, zNear, zFar)
-        // Korlibs 6.1 lookAt constructs orientation only, without the eye translation.
-        view = Matrix4.fromRows(
-            right.x, right.y, right.z, -(right.x * position.x + right.y * position.y + right.z * position.z),
-            up.x, up.y, up.z, -(up.x * position.x + up.y * position.y + up.z * position.z),
-            -front.x, -front.y, -front.z, front.x * position.x + front.y * position.y + front.z * position.z,
-            0f, 0f, 0f, 1f
-        )
-        combined = projection * view
-        ray = ray.withOriginAndDirection(position, front)
+        val lensChanged = fov != appliedFov || aspect != appliedAspect || zNear != appliedNear || zFar != appliedFar
+        val poseChanged = position != appliedPosition || orientation != appliedOrientation
+
+        if (lensChanged) {
+            cameraProjection = Matrix4.perspective(fov.degrees, aspect, zNear, zFar)
+            appliedFov = fov
+            appliedAspect = aspect
+            appliedNear = zNear
+            appliedFar = zFar
+        }
+        if (poseChanged) {
+            // Korlibs lookAt constructs orientation only, without the eye translation.
+            cameraView = Matrix4.fromRows(
+                right.x, right.y, right.z, -right.dot(position),
+                up.x, up.y, up.z, -up.dot(position),
+                -front.x, -front.y, -front.z, front.dot(position),
+                0f, 0f, 0f, 1f
+            )
+            if (ray.origin != position || ray.direction != front) {
+                ray = ray.withOriginAndDirection(position, front)
+            }
+            appliedPosition = position
+            appliedOrientation = orientation
+        }
+
+        // update() replaces manual view/projection overrides just as a full recomputation would.
+        view = cameraView
+        projection = cameraProjection
+        if (poseChanged || lensChanged) combined = cameraProjection * cameraView
         frustum.update(combined)
     }
 
     override fun updateAspect(width: Int, height: Int) {
-        if (height == 0) return
+        if (width <= 0 || height <= 0) return
         if (windowHeight == height.toFloat() && windowWidth == width.toFloat()) return
+
         windowHeight = height.toFloat()
         windowWidth = width.toFloat()
         aspect = windowWidth / windowHeight
@@ -71,12 +122,10 @@ internal class KorlibsCamera(
         projection = Matrix4()
         combined = Matrix4()
         rotation = Quaternion()
-        position = Vector3F(0f, 0f, 0f)
-        pitch = 0f
-        yaw = 0f
-        front = Vector3F(0f, 0f, -1f)
-        up = Vector3F(0f, 1f, 0f)
-        right = Vector3F(1f, 0f, 0f)
+        position = ORIGIN
+        ray = ray.withOriginAndDirection(position, front)
+        appliedPosition = null
+        appliedFov = Float.NaN
         frustum.update(combined)
     }
 
@@ -85,9 +134,25 @@ internal class KorlibsCamera(
         override fun create(fov: Float, width: Float, height: Float): Camera = KorlibsCamera(fov, width, height)
     }
 
-    companion object {
+    private companion object {
 
         const val MIN_CAMERA_PITCH = -89f
         const val MAX_CAMERA_PITCH = 89f
+        val ORIGIN = Vector3F(0f, 0f, 0f)
+        val FORWARD = Vector3F(0f, 0f, -1f)
+        val LOCAL_Z = Vector3F(0f, 0f, 1f)
+        val UP = Vector3F(0f, 1f, 0f)
+        val RIGHT = Vector3F(1f, 0f, 0f)
+
+        fun unitRotation(value: Quaternion): Quaternion {
+            val x = value.x.toDouble()
+            val y = value.y.toDouble()
+            val z = value.z.toDouble()
+            val w = value.w.toDouble()
+            val norm = sqrt(x * x + y * y + z * z + w * w)
+            require(norm.isFinite() && norm > 0.0) { "Camera rotation must be finite and nonzero" }
+
+            return Quaternion(x / norm, y / norm, z / norm, w / norm)
+        }
     }
 }
