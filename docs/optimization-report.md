@@ -108,3 +108,9 @@ The warmed five-round medians were 5,145,180 ns for an exhaustive index-based
 scan and 102,874 ns for the restricted scan. This fixture uses occupancy
 markers rather than real block models, and excludes neighbor meshing, uploads,
 GPU rendering and frame rate.
+
+A rebuild-local packed occupancy halo was evaluated but not retained. The
+synthetic 16³ occupancy/AO fixture reduced source-map queries from 21,888 to
+3,513 with matching checksum, yet the warmed elapsed time increased from
+about 120 µs to 184 µs per scan. Avoided map calls alone are not sufficient
+reason to add a cache; the actual CPU loop must improve.
