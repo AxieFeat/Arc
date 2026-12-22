@@ -1,4 +1,5 @@
 #include "dxgi.hpp"
+#include "attachmentBindings.hpp"
 #include "bufferCopy.hpp"
 #include "constantUpload.hpp"
 #include "layoutCache.hpp"
@@ -48,6 +49,7 @@ namespace {
 struct Device : Surface {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
+    d3d11::AttachmentBindings attachments;
     ComPtr<ID3D11InfoQueue> messages;
     ComPtr<ID3D11Debug> debug;
     D3D_FEATURE_LEVEL level{};
@@ -148,12 +150,13 @@ struct Device : Surface {
     void begin(UINT w, UINT h) {
         prepareTarget(w, h, textures, [this] {
             context->ClearState();
+            attachments = {};
             finish();
         }, [this, w, h] { texture(0, w, h, true, {}); });
     }
 
     void present(bool vsync) {
-        context->OMSetRenderTargets(0, nullptr, nullptr);
+        unbindTarget();
         ComPtr<ID3D11Texture2D> back;
         DX(swap->GetBuffer(0, IID_PPV_ARGS(&back)));
         context->CopyResource(back.Get(), textures.at(0).image.Get());
@@ -296,10 +299,18 @@ struct Device : Surface {
         require(textures.try_emplace(id, std::move(t)).second, "Texture handle already exists");
     }
 
-    void unbind() {
+    void clearSample() {
         ID3D11ShaderResourceView* empty = nullptr;
         context->PSSetShaderResources(0, 1, &empty);
-        context->OMSetRenderTargets(0, nullptr, nullptr);
+    }
+
+    void unbindTarget() {
+        attachments.target(nullptr, nullptr, [this] { clearSample(); }, [this] { context->OMSetRenderTargets(0, nullptr, nullptr); });
+    }
+
+    void unbind() {
+        attachments.sample(nullptr, [this] { clearSample(); });
+        unbindTarget();
     }
 
     State& state(UINT key) {
@@ -329,9 +340,12 @@ struct Device : Surface {
     void draw(const Draw& d, std::span<const Attribute> layout, const Constants& data) {
         auto& p = programs.at(d.program);
         auto& target = textures.at(d.target);
+        auto* sampled = d.texture ? &textures.at(d.texture) : nullptr;
+        require(target.rtv != nullptr && (!sampled || sampled->image.Get() != target.image.Get()), "Invalid or conflicting render target");
         auto& s = state(d.state);
-        unbind();
-        context->OMSetRenderTargets(1, target.rtv.GetAddressOf(), target.depth.Get());
+        attachments.target(target.image.Get(), target.depth.Get(), [this] { clearSample(); }, [&] {
+            context->OMSetRenderTargets(1, target.rtv.GetAddressOf(), target.depth.Get());
+        });
         context->OMSetBlendState(s.blend.Get(), nullptr, UINT_MAX);
         context->OMSetDepthStencilState(s.depth.Get(), 0);
         context->RSSetState(s.raster.Get());
@@ -359,7 +373,10 @@ struct Device : Surface {
         context->PSSetShader(p.pixel.Get(), nullptr, 0);
         context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
         context->PSSetConstantBuffers(0, 1, constants.GetAddressOf());
-        if (d.texture) context->PSSetShaderResources(0, 1, textures.at(d.texture).srv.GetAddressOf());
+        attachments.sample(sampled ? sampled->image.Get() : nullptr, [&] {
+            if (sampled) context->PSSetShaderResources(0, 1, sampled->srv.GetAddressOf());
+            else clearSample();
+        });
         context->PSSetSamplers(0, 1, sampler[d.linear != 0].GetAddressOf());
 
         if (d.indirect) context->DrawIndexedInstancedIndirect(buffers.at(d.indirect).resource.Get(), d.indirectOffset);
