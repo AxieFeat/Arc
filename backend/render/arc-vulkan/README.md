@@ -89,8 +89,19 @@ are unavailable. Requesting an unsupported raster state throws before changing t
 .\gradlew.bat :arc-vulkan:desktopTest "-Parc.vulkan.test=true" "-Parc.vulkan.validation=true"
 ```
 
-The first command tests shader translation without a GPU. The second checks rollback after a simulated
+The first command tests host-side shader, buffer, vertex-layout and presentation logic without a GPU. The second checks rollback after a simulated
 surface failure, renders to a hidden window, checks pixels, resizes and recreates the application.
-It needs a working display and the
+With the default GLFW window driver, it needs a working display and the
 [`VK_LAYER_KHRONOS_validation` layer](https://github.com/KhronosGroup/Vulkan-ValidationLayers).
 Omit `"-Parc.vulkan.validation=true"` to run the GPU test without the layer.
+
+On Linux, SDL's offscreen driver can run the same integration test without X11 or Wayland. It still creates a real Vulkan surface and swapchain, so the Vulkan implementation must expose `VK_EXT_headless_surface`. For example, with Mesa lavapipe and the Khronos validation layer installed:
+
+```sh
+SDL_VIDEO_DRIVER=offscreen \
+VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+./gradlew :arc-vulkan:desktopTest \
+  -Parc.vulkan.test=true -Parc.vulkan.window=sdl -Parc.vulkan.validation=true
+```
+
+This checks GPU API usage and rendering correctness. A software driver's timings are not representative of hardware performance.

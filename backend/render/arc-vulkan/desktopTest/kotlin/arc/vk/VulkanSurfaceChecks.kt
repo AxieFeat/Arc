@@ -15,7 +15,6 @@ import arc.window.Window
 import arc.window.WindowDriver
 import arc.window.WindowException
 import arc.window.WindowHandler
-import arc.window.defaultWindowDriver
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -28,8 +27,8 @@ import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
 @Suppress("MagicNumber") // Offsets and colors are part of the expected test image.
 internal object VulkanSurfaceChecks {
 
-    fun verifySurfaceRollback() {
-        val driver = FailingSurfaceDriver()
+    fun verifySurfaceRollback(delegate: WindowDriver) {
+        val driver = FailingSurfaceDriver(delegate)
         ArcRuntime.configure {
             window(driver)
             graphics(Vulkan)
@@ -112,7 +111,7 @@ internal object VulkanSurfaceChecks {
     }
 
     // Keep the native window and instance real. Fail at the handoff between the two drivers.
-    private class FailingSurfaceDriver : WindowDriver {
+    private class FailingSurfaceDriver(private val delegate: WindowDriver) : WindowDriver {
 
         override val id = "fault"
         val failure = WindowException("Injected surface failure")
@@ -120,7 +119,7 @@ internal object VulkanSurfaceChecks {
         var closes = 0
 
         override fun factory(request: SurfaceRequest): Window.Factory? {
-            val factory = defaultWindowDriver("glfw").factory(request) ?: return null
+            val factory = delegate.factory(request) ?: return null
             return object : Window.Factory {
 
                 override fun create(name: String, handler: WindowHandler, width: Int, height: Int, isResizable: Boolean): Window {

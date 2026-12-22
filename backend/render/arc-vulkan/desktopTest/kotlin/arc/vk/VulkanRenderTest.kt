@@ -2,9 +2,11 @@ package arc.vk
 
 import arc.Application
 import arc.ArcObjectProvider
+import arc.ArcRuntime
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.graphics.vertex.VertexUsage
+import arc.window.defaultWindowDriver
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -23,8 +25,12 @@ class VulkanRenderTest {
         ArcObjectProvider.install()
         ArcObjectProvider.bootstrap()
 
-        VulkanSurfaceChecks.verifySurfaceRollback()
-        Vulkan.preload()
+        val driver = defaultWindowDriver(System.getProperty("arc.vulkan.window", "glfw"))
+        VulkanSurfaceChecks.verifySurfaceRollback(driver)
+        ArcRuntime.configure {
+            window(driver)
+            graphics(Vulkan)
+        }
 
         val application = Application.find()
         application.init()
