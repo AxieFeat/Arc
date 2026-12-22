@@ -45,6 +45,7 @@ internal class VulkanPhysicalDevice private constructor(
     private val properties = VkPhysicalDeviceProperties.create().also { VK10.vkGetPhysicalDeviceProperties(handle, it) }
     val features = VkPhysicalDeviceFeatures.create().also { VK10.vkGetPhysicalDeviceFeatures(handle, it) }
     val limits = properties.limits()
+    val vertexFormats = VulkanVertexFormats(handle)
     val maxTextureUnits = minOf(
         limits.maxPerStageDescriptorSamplers().asLimit(), limits.maxPerStageDescriptorSampledImages().asLimit(),
         limits.maxDescriptorSetSamplers().asLimit(), limits.maxDescriptorSetSampledImages().asLimit()

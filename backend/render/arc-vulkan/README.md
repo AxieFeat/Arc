@@ -181,6 +181,12 @@ and recorded seven instead of 20 vertex-buffer binds per submission. Unused stre
 validated, but a pending upload waits for an actual reader and can be superseded without a GPU copy.
 Sparse layouts keep their binding indices; activating a previously unused slot may need a new bind.
 
+Vertex format support is queried on first use and retained only for that selected physical device.
+Unsupported formats stay unsupported without a repeated query. The offscreen test run made four
+instead of 52 native vertex format queries while creating the same 49 graphics pipelines and
+recording the same 838 direct or indexed draw calls. This reduces pipeline setup calls, not the
+number of draws or the cost of executing them on the GPU.
+
 Scoped passes record only the first real change to each texture or sampler unit. Closing a nested
 pass restores its parent's values, including unbound units. With 16 populated units, 24 passes and
 64 draws, the test recorded 24 such changes instead of copying and restoring 744 map entries each.
