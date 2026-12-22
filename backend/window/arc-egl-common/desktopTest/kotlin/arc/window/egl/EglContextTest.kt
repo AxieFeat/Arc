@@ -18,10 +18,12 @@ import java.nio.IntBuffer
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
+private const val CONTEXT_TIMEOUT_SECONDS = 10L
+
 class EglContextTest {
 
     @Test
-    fun keepsOtherContextAndItsPixelsAlive() {
+    fun preservesPeerContextAndPixels() {
         val display = requirePbufferDisplay()
         EglContext().use { first ->
             EglContext().use { second ->
@@ -59,7 +61,7 @@ class EglContextTest {
     }
 
     @Test
-    fun releasesOneRenderThreadWithoutInvalidatingAnother() {
+    fun releasesThreadsIndependently() {
         val display = requirePbufferDisplay()
         EglContext().use { first ->
             first.createOffscreen(8, 8)
@@ -73,7 +75,7 @@ class EglContextTest {
                 }
             }
             Thread(other).start()
-            other.get(10, TimeUnit.SECONDS)
+            other.get(CONTEXT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             assertEquals(before, EglBinding.current())
             assertNotNull(EGL10.eglQueryString(display, EGL10.EGL_VERSION))
         }
@@ -81,7 +83,7 @@ class EglContextTest {
     }
 
     @Test
-    fun restoresSeparateDrawReadSurfacesAndAnEmptyBinding() {
+    fun restoresSplitAndEmptyBindings() {
         val display = requirePbufferDisplay()
         EglContext().use { first ->
             EglContext().use { second ->
@@ -108,7 +110,7 @@ class EglContextTest {
     }
 
     @Test
-    fun leavesAnExternallyInitializedDisplayAndApiAlone() {
+    fun preservesExternalDisplayAndApi() {
         val display = requirePbufferDisplay()
         checkEgl(EGL10.eglInitialize(display, null as IntBuffer?, null), "eglInitialize(host)")
         val previous = EGL12.eglQueryAPI()
@@ -132,7 +134,7 @@ class EglContextTest {
     }
 
     @Test
-    fun rollsBackUnsatisfiedWindowConfigWithoutReleasingAPeer() {
+    fun failedWindowKeepsPeerAlive() {
         val display = requirePbufferDisplay()
         EglContext().use { peer ->
             peer.createOffscreen(8, 8)
@@ -153,7 +155,7 @@ class EglContextTest {
     }
 
     @Test
-    fun enforcesSingleUseOwnerAndFixedOffscreenSize() {
+    fun enforcesOffscreenOwnership() {
         val display = requirePbufferDisplay()
         EglContext().use { context ->
             assertThrows(IllegalArgumentException::class.java) { context.createOffscreen(0, 8) }
