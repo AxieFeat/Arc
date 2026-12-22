@@ -81,8 +81,7 @@ struct Device : Rays {
     }
 
     void transition(Texture& texture, D3D12_RESOURCE_STATES state) {
-        barrier(texture.image.Get(), texture.state, state);
-        texture.state = state;
+        prepareTexture(texture, state, [this](const auto& change) { list->ResourceBarrier(1, &change); });
     }
 
     void begin(UINT w, UINT h) {
@@ -94,8 +93,10 @@ struct Device : Rays {
         auto& target = textures.at(0);
         ComPtr<ID3D12Resource> back;
         DX(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)));
-        transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        barrier(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+        transitions<2>([&](auto add) {
+            prepareTexture(target, D3D12_RESOURCE_STATE_COPY_SOURCE, add);
+            add(makeTransition(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST));
+        });
         list->CopyResource(back.Get(), target.image.Get());
         barrier(back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
         submit();
@@ -380,7 +381,9 @@ struct Device : Rays {
                 cpu.ptr += increment;
             }
         }, [&] {
-            for (std::size_t i = 0; i < slots.size(); ++i) use(*bound[i], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            transitions<ComputeUavTables::width>([&](auto add) {
+                for (std::size_t i = 0; i < slots.size(); ++i) prepareBuffer(*bound[i], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, add);
+            });
         });
 
         list->SetComputeRootSignature(computeRoot.Get());

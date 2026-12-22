@@ -74,6 +74,11 @@ struct Rays : Commands {
         require(textures.try_emplace(id, std::move(target)).second, "Texture handle already exists");
     }
 
+    template<class Add>
+    void prepareTexture(Texture& texture, D3D12_RESOURCE_STATES state, Add add) {
+        trackTransition(texture.state, state, [&](auto before, auto after) { add(makeTransition(texture.image.Get(), before, after)); });
+    }
+
     void synchronize() {
         D3D12_RESOURCE_BARRIER written{};
         written.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -270,9 +275,10 @@ struct Rays : Commands {
             cpu.ptr += increment;
             rawUav(memory.resource.Get(), 0, words, cpu);
         }, [&] {
-            barrier(target.image.Get(), target.state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            target.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            use(memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            transitions<RayUavTables::width>([&](auto add) {
+                prepareTexture(target, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, add);
+                prepareBuffer(memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, add);
+            });
         });
         auto address = top.resource->GetGPUVirtualAddress();
         list->SetComputeRootSignature(rayRoot.Get());

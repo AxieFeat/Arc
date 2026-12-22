@@ -2,6 +2,7 @@
 
 #include "dxgi.hpp"
 #include "retirement.hpp"
+#include "transitionBatch.hpp"
 #include "uploadPages.hpp"
 #include "uavTables.hpp"
 #include <cstdint>
@@ -237,16 +238,29 @@ struct Commands : Surface {
         return {slice.page.resource.Get(), slice.offset, slice.page.mapped + slice.offset};
     }
 
-    void barrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
-        if (before == after) return;
+    static D3D12_RESOURCE_BARRIER makeTransition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
         D3D12_RESOURCE_BARRIER change{};
         change.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         change.Transition = {resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after};
-        list->ResourceBarrier(1, &change);
+        return change;
     }
 
-    ID3D12Resource* use(Buffer& buffer, D3D12_RESOURCE_STATES state) {
-        record();
+    void barrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+        if (before != after) {
+            const auto change = makeTransition(resource, before, after);
+            list->ResourceBarrier(1, &change);
+        }
+    }
+
+    template<unsigned Capacity, class Collect>
+    void transitions(Collect collect) {
+        batchTransitions<D3D12_RESOURCE_BARRIER, Capacity>(collect, [this](UINT count, const auto* changes) {
+            list->ResourceBarrier(count, changes);
+        });
+    }
+
+    template<class Add>
+    void prepareBuffer(Buffer& buffer, D3D12_RESOURCE_STATES state, Add add) {
         if (buffer.readback) {
             require(state == D3D12_RESOURCE_STATE_COPY_DEST, "Invalid access to readback memory");
             buffer.lastWrite = submitted + 1;
@@ -254,12 +268,15 @@ struct Commands : Surface {
             // A GPU copy, CPU upload or possible shader write invalidates an indexed BLAS refit.
             if ((state == D3D12_RESOURCE_STATE_COPY_DEST || state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) &&
                     buffer.contentRevision != UINT64_MAX) ++buffer.contentRevision;
-            // Buffers decay to COMMON between ExecuteCommandLists calls.
-            if (buffer.epoch != submitted) buffer.state = D3D12_RESOURCE_STATE_COMMON;
-            barrier(buffer.resource.Get(), buffer.state, state);
-            buffer.epoch = submitted;
-            buffer.state = state;
+            trackBufferTransition(submitted, buffer.epoch, D3D12_RESOURCE_STATE_COMMON, buffer.state, state, [&](auto before, auto after) {
+                add(makeTransition(buffer.resource.Get(), before, after));
+            });
         }
+    }
+
+    ID3D12Resource* use(Buffer& buffer, D3D12_RESOURCE_STATES state) {
+        record();
+        prepareBuffer(buffer, state, [this](const auto& change) { list->ResourceBarrier(1, &change); });
         return buffer.resource.Get();
     }
 
