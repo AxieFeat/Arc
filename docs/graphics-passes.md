@@ -95,3 +95,21 @@ In a real application keep the timer across frames and poll its completed FIFO
 without blocking. Timings are GPU timestamp intervals, not CPU submission time.
 Read the capability before creating a timer; desktop OpenGL and Vulkan
 provide native implementations, ordinary GLES does not claim support here.
+
+## Reusing readback storage
+
+For repeated GPU downloads, keep the same output byte array and read into a
+specific interval rather than allocating a new array for every copy.
+
+```kotlin
+val output = ByteArray(4096)
+// After the copy's frame has been submitted:
+readback.readInto(output, sourceOffset = 0, destinationOffset = 0, bytes = output.size)
+```
+
+Source offsets are relative to the buffer or range being read. Destination
+offset and byte count are checked before waiting or writing; the rest of the
+array is unchanged. Empty requests validate but never wait. Native transfer
+failure invalidates the requested output interval. GL, GLES, Vulkan and
+Direct3D support direct caller-owned readback on their respective native
+backends; other implementations can use the source-compatible fallback.
