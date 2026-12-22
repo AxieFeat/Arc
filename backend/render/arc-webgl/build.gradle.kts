@@ -16,6 +16,7 @@ kotlin {
         }
         wasmJsTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutinesTest)
         }
     }
 }
