@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dxgi.hpp"
+#include "uploadPages.hpp"
 #include <cstdint>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
@@ -20,15 +21,19 @@ struct Event {
     }
 };
 
+// Upload heaps stay persistently mapped for their lifetime. A batch releases them only after its fence.
+struct UploadPage {
+    Resource resource;
+    BYTE* mapped;
+};
+
 struct Frame {
     ComPtr<ID3D12CommandAllocator> allocator;
     Heap descriptors;
     UINT cursor = 0;
     UINT64 fence = 0;
     std::vector<ComPtr<IUnknown>> retained;
-    Resource upload;
-    BYTE* mapped = nullptr;
-    UINT uploaded = 0;
+    UploadPages<UploadPage> uploads;
 };
 
 struct Allocation {
@@ -48,7 +53,6 @@ struct Buffer {
 
 struct Commands : Surface {
     static constexpr UINT capacity = 16384;
-    static constexpr UINT pageSize = 2 * 1024 * 1024;
 
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
@@ -94,9 +98,6 @@ struct Commands : Surface {
         for (auto& batch : batches) {
             DX(device->CreateCommandAllocator(desc.Type, IID_PPV_ARGS(&batch.allocator)));
             batch.descriptors = heap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, capacity);
-            batch.upload = storage(pageSize, D3D12_HEAP_TYPE_UPLOAD);
-            D3D12_RANGE empty{};
-            DX(batch.upload->Map(0, &empty, reinterpret_cast<void**>(&batch.mapped)));
         }
         DX(device->CreateCommandList(0, desc.Type, batches[0].allocator.Get(), nullptr, IID_PPV_ARGS(&list)));
         DX(list->Close());
@@ -150,7 +151,8 @@ struct Commands : Surface {
         auto& next = batches[submitted % frames];
         wait(next.fence);
         next.retained.clear();
-        next.cursor = next.uploaded = 0;
+        next.uploads.recycleAfterFence();
+        next.cursor = 0;
         DX(next.allocator->Reset());
         DX(list->Reset(next.allocator.Get(), nullptr));
         list->SetDescriptorHeaps(1, next.descriptors.GetAddressOf());
@@ -170,7 +172,10 @@ struct Commands : Surface {
     void finish() {
         submit();
         wait(submitted);
-        for (auto& batch : batches) batch.retained.clear();
+        for (auto& batch : batches) {
+            batch.retained.clear();
+            batch.uploads.recycleAfterFence();
+        }
         verify();
     }
 
@@ -181,21 +186,16 @@ struct Commands : Surface {
         }
     }
 
-    Allocation stage(UINT bytes) {
+    Allocation stage(UINT bytes, UINT alignment) {
         record();
-        constexpr UINT alignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
-        const UINT offset = (frame->uploaded + alignment - 1) & ~(alignment - 1);
-        if (bytes <= pageSize - offset) {
-            frame->uploaded = offset + bytes;
-            return {frame->upload.Get(), offset, frame->mapped + offset};
-        }
-
-        auto upload = storage(bytes, D3D12_HEAP_TYPE_UPLOAD);
-        BYTE* data = nullptr;
-        D3D12_RANGE empty{};
-        DX(upload->Map(0, &empty, reinterpret_cast<void**>(&data)));
-        retire(upload.Get());
-        return {upload.Get(), 0, data};
+        const auto slice = frame->uploads.reserve(bytes, alignment, [this](UINT size) {
+            auto resource = storage(size, D3D12_HEAP_TYPE_UPLOAD);
+            BYTE* mapped = nullptr;
+            D3D12_RANGE empty{};
+            DX(resource->Map(0, &empty, reinterpret_cast<void**>(&mapped)));
+            return UploadPage{std::move(resource), mapped};
+        });
+        return {slice.page.resource.Get(), slice.offset, slice.page.mapped + slice.offset};
     }
 
     void barrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
@@ -223,10 +223,7 @@ struct Commands : Surface {
 
     void shutdown() {
         list.Reset();
-        for (auto& batch : batches) {
-            batch.upload->Unmap(0, nullptr);
-            batch = {};
-        }
+        for (auto& batch : batches) batch = {};
         swap.Reset();
         fence.Reset();
         queue.Reset();

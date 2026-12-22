@@ -81,7 +81,9 @@ struct Rays : Commands {
         input.NumDescs = UINT(words.size() / 14);
         if (!input.NumDescs) return;
 
-        auto upload = stage(input.NumDescs * sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
+        constexpr auto stride = sizeof(D3D12_RAYTRACING_INSTANCE_DESC);
+        require(input.NumDescs <= UINT_MAX / stride, "DXR instance upload is too large");
+        auto upload = stage(UINT(input.NumDescs * stride), D3D12_RAYTRACING_INSTANCE_DESCS_BYTE_ALIGNMENT);
         auto entries = reinterpret_cast<D3D12_RAYTRACING_INSTANCE_DESC*>(upload.data);
         for (UINT i = 0; i < input.NumDescs; ++i) {
             const auto* entry = words.data() + i * 14;
