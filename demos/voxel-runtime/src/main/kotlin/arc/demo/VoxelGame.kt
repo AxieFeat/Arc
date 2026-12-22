@@ -54,15 +54,19 @@ object VoxelGame : WindowHandler {
         while (!application.window.shouldClose() && remaining != 0) {
             val window = application.window
             if (!window.metrics.drawable) {
+                screen?.pause()
                 window.waitEvents()
                 continue
             }
 
             renderSystem.beginFrame()
             try {
-                if (window.metrics.drawable) {
-                    screen?.render() // Render our scene.
+                if (!window.metrics.drawable) {
+                    screen?.pause()
+                    continue
                 }
+
+                screen?.render()
             } finally {
                 renderSystem.endFrame()
             }

@@ -18,7 +18,6 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
     implementation(project(":demos:voxel-runtime"))
-    implementation(projects.arcExtra)
     implementation(projects.arcExtensions.arcInput.arcInputCommon)
     implementation(projects.arcExtensions.arcModel.arcModelSimple)
     implementation(projects.arcExtensions.arcLighting.arcLightingCommon)
