@@ -1,6 +1,5 @@
 package arc.gles.graphics
 
-import org.lwjgl.opengles.GLES.getCapabilities
 import org.lwjgl.opengles.GLES30 as GL
 import org.lwjgl.opengles.NVViewportArray as NV
 import org.lwjgl.opengles.OESViewportArray as OES
@@ -9,8 +8,9 @@ import org.lwjgl.system.MemoryStack
 /** ES has one viewport unless the current context exposes OES or NV viewport arrays. */
 internal class GlesViewportState {
 
-    private val oes = getCapabilities().GL_OES_viewport_array
-    private val indexed = oes || getCapabilities().GL_NV_viewport_array
+    private val scissorControl = GlesScissorControl.current()
+    private val oes = scissorControl == GlesScissorControl.OES
+    private val indexed = scissorControl != GlesScissorControl.GLOBAL
     private val count = if (indexed) GL.glGetInteger(OES.GL_MAX_VIEWPORTS_OES) else 1
     private val viewports = FloatArray(count * 4)
     private val scissors = IntArray(count * 4)
@@ -29,7 +29,7 @@ internal class GlesViewportState {
                     values.get(0, depthRanges, index * 2, 2)
                     GL.glGetIntegeri_v(GL.GL_SCISSOR_BOX, index, scissor)
                     scissor.get(0, scissors, index * 4, 4)
-                    enabled[index] = if (oes) OES.glIsEnablediOES(GL.GL_SCISSOR_TEST, index) else NV.glIsEnablediNV(GL.GL_SCISSOR_TEST, index)
+                    enabled[index] = scissorControl.enabled(index)
                 }
             }
         } else {
@@ -61,13 +61,7 @@ internal class GlesViewportState {
         if (enabled.all { it == enabled[0] }) {
             glesToggle(GL.GL_SCISSOR_TEST, enabled[0])
         } else {
-            enabled.forEachIndexed { index, flag ->
-                if (oes) {
-                    if (flag) OES.glEnableiOES(GL.GL_SCISSOR_TEST, index) else OES.glDisableiOES(GL.GL_SCISSOR_TEST, index)
-                } else {
-                    if (flag) NV.glEnableiNV(GL.GL_SCISSOR_TEST, index) else NV.glDisableiNV(GL.GL_SCISSOR_TEST, index)
-                }
-            }
+            enabled.forEachIndexed { index, flag -> scissorControl.set(index, flag) }
         }
     }
 }

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private const val RELEASE_ERROR = "release"
@@ -91,6 +92,39 @@ class TargetStorageTest {
         assertFailsWith<IllegalStateException> { target.framebuffer() }
     }
 
+    @Test
+    fun changesOnlyDifferentSelectors() {
+        val target = Storage()
+        val calls = mutableListOf<Int>()
+        target.read(1, calls::add) { calls.add(-1) }
+        assertEquals(listOf(-1), calls)
+
+        calls.clear()
+        target.read(0, calls::add) { calls.add(-1) }
+        assertEquals(listOf(1, -1, 0), calls)
+    }
+
+    @Test
+    fun restoresSelectorAfterFailures() {
+        val target = Storage()
+        val draw = IllegalStateException("blit")
+        val reset = IllegalStateException("restore")
+        val calls = mutableListOf<Int>()
+        val failure = assertFailsWith<IllegalStateException> {
+            target.read(0, { value ->
+                calls.add(value)
+                if (value == 0) throw reset
+            }) { throw draw }
+        }
+        assertSame(draw, failure)
+        assertSame(reset, failure.suppressedExceptions.single())
+        assertEquals(listOf(1, 0), calls)
+
+        val shared = IllegalStateException("both")
+        assertSame(shared, assertFailsWith<IllegalStateException> { target.read(0, { throw shared }) { error("unexpected blit") } })
+        assertTrue(shared.suppressedExceptions.isEmpty())
+    }
+
     private class Storage : TargetStorage(Attachment(4, 4, depthStencil = false, samples = 2)) {
 
         var failAllocate = false
@@ -99,6 +133,10 @@ class TargetStorageTest {
         var resolves = 0
         val released = mutableListOf<Int>()
         private var nextId = 0
+
+        fun read(previous: Int, select: (Int) -> Unit, blit: () -> Unit) {
+            storage.withReadSelection(previous, 1, select, blit)
+        }
 
         override fun allocate(next: Allocation) {
             next.draw = ++nextId

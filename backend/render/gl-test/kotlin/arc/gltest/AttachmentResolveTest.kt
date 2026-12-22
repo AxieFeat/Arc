@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -75,6 +76,103 @@ class AttachmentResolveTest {
             NativeGl.glDeleteTextures(hostTexture)
             NativeGl.glDeleteBuffers(hostUnpack)
         }
+    }
+
+    @Test
+    fun restoresDisabledColorRead() = withPbuffer {
+        val size = 4
+        assumeTrue(NativeGl.glGetInteger(NativeGl.GL_MAX_SAMPLES) >= 2)
+        val probe = NativeGl.glGenFramebuffers()
+        val target = AttachmentStore(Attachment(size, size, depthStencil = true, samples = 2))
+        try {
+            target.resizeStorage(size, size, size)
+            clearTarget(target, 0f, 1f)
+            NativeGl.glBindFramebuffer(NativeGl.GL_FRAMEBUFFER, 0)
+            val color = target.attachment(0)
+            clearTarget(target, 1f, 0f)
+            val source = NativeGl.glGetInteger(NativeGl.GL_READ_FRAMEBUFFER_BINDING)
+            // A depth-only host operation is allowed to suppress color reads on the exposed draw FBO.
+            NativeGl.glReadBuffer(NativeGl.GL_NONE)
+            NativeGl.glBindFramebuffer(NativeGl.GL_FRAMEBUFFER, probe)
+            NativeGl.glFramebufferTexture2D(NativeGl.GL_FRAMEBUFFER, NativeGl.GL_COLOR_ATTACHMENT0, NativeGl.GL_TEXTURE_2D, color, 0)
+            assertEquals(NativeGl.GL_FRAMEBUFFER_COMPLETE, NativeGl.glCheckFramebufferStatus(NativeGl.GL_FRAMEBUFFER))
+            assertEquals(color, target.attachment(0))
+            assertEquals(probe, NativeGl.glGetInteger(NativeGl.GL_READ_FRAMEBUFFER_BINDING))
+            assertEquals(probe, NativeGl.glGetInteger(NativeGl.GL_DRAW_FRAMEBUFFER_BINDING))
+            val pixel = ByteBuffer.allocateDirect(4)
+            NativeGl.glReadPixels(0, 0, 1, 1, NativeGl.GL_RGBA, NativeGl.GL_UNSIGNED_BYTE, pixel)
+            assertArrayEquals(byteArrayOf(-1, 0, 0, -1), ByteArray(4).also { pixel.get(it) })
+            NativeGl.glBindFramebuffer(NativeGl.GL_READ_FRAMEBUFFER, source)
+            assertEquals(NativeGl.GL_NONE, NativeGl.glGetInteger(NativeGl.GL_READ_BUFFER))
+            assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
+        } finally {
+            NativeGl.glBindFramebuffer(NativeGl.GL_FRAMEBUFFER, 0)
+            target.destroyStorage()
+            NativeGl.glDeleteFramebuffers(probe)
+        }
+    }
+
+    @Test
+    fun resolvesPackedDepthAndStencil() = withPbuffer {
+        val size = 4
+        assumeTrue(NativeGl.glGetInteger(NativeGl.GL_MAX_SAMPLES) >= 2)
+        val probe = NativeGl.glGenFramebuffers()
+        val array = NativeGl.glGenVertexArrays()
+        val target = AttachmentStore(Attachment(size, size, depthStencil = true, samples = 2))
+        val shader = NativeShader(
+            shaderProfile + """
+                void main() {
+                    vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+                    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+                }
+            """.trimIndent(),
+            shaderProfile + "out vec4 color; void main() { color = vec4(0.0, 1.0, 0.0, 1.0); }",
+            testShaderSettings,
+        )
+        try {
+            target.resizeStorage(size, size, size)
+            clearTarget(target, 0f, 1f)
+            NativeGl.glClearBufferfi(NativeGl.GL_DEPTH_STENCIL, 0, 1f, 0)
+            NativeGl.glBindFramebuffer(NativeGl.GL_FRAMEBUFFER, probe)
+            val texture = NativeGl.GL_TEXTURE_2D
+            NativeGl.glFramebufferTexture2D(NativeGl.GL_FRAMEBUFFER, NativeGl.GL_COLOR_ATTACHMENT0, texture, target.attachment(0), 0)
+            NativeGl.glFramebufferTexture2D(NativeGl.GL_FRAMEBUFFER, NativeGl.GL_DEPTH_STENCIL_ATTACHMENT, texture, target.attachment(-1), 0)
+            assertEquals(NativeGl.GL_FRAMEBUFFER_COMPLETE, NativeGl.glCheckFramebufferStatus(NativeGl.GL_FRAMEBUFFER))
+            shader.compileShaders()
+            shader.bind()
+            NativeGl.glBindVertexArray(array)
+            NativeGl.glViewport(0, 0, size, size)
+            NativeGl.glEnable(NativeGl.GL_DEPTH_TEST)
+            NativeGl.glDepthFunc(NativeGl.GL_EQUAL)
+            NativeGl.glEnable(NativeGl.GL_STENCIL_TEST)
+            val stencilMask = 0xff
+            NativeGl.glStencilFunc(NativeGl.GL_EQUAL, 3, stencilMask)
+            // The test triangle writes green only when both the depth and stencil comparisons pass.
+            NativeGl.glDrawArrays(NativeGl.GL_TRIANGLES, 0, 3)
+            assertPixel(byteArrayOf(0, 0, -1, -1))
+
+            clearTarget(target, 1f, 0f)
+            NativeGl.glClearBufferfi(NativeGl.GL_DEPTH_STENCIL, 0, 0.5f, 3)
+            NativeGl.glReadBuffer(NativeGl.GL_NONE)
+            NativeGl.glBindFramebuffer(NativeGl.GL_FRAMEBUFFER, probe)
+            target.attachment(-1)
+            assertPixel(byteArrayOf(-1, 0, 0, -1))
+            NativeGl.glDrawArrays(NativeGl.GL_TRIANGLES, 0, 3)
+            assertPixel(byteArrayOf(0, -1, 0, -1))
+            assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
+        } finally {
+            NativeGl.glBindFramebuffer(NativeGl.GL_FRAMEBUFFER, 0)
+            shader.cleanup()
+            target.destroyStorage()
+            NativeGl.glDeleteFramebuffers(probe)
+            NativeGl.glDeleteVertexArrays(array)
+        }
+    }
+
+    private fun assertPixel(expected: ByteArray) {
+        val pixel = ByteBuffer.allocateDirect(4)
+        NativeGl.glReadPixels(0, 0, 1, 1, NativeGl.GL_RGBA, NativeGl.GL_UNSIGNED_BYTE, pixel)
+        assertArrayEquals(expected, ByteArray(4).also { pixel.get(it) })
     }
 
     private fun clearTarget(target: AttachmentStore, red: Float, blue: Float) {

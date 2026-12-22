@@ -86,16 +86,19 @@ internal class GlesAttachments(config: Attachment) : TargetStorage(config) {
 
     override fun resolve(source: Allocation) {
         withFramebufferBindings {
-            val scissor = GL.glIsEnabled(GL.GL_SCISSOR_TEST)
+            val control = GlesScissorControl.current()
+            val clipped = control.enabled(0)
             try {
-                if (scissor) GL.glDisable(GL.GL_SCISSOR_TEST)
+                if (clipped) control.set(0, false)
                 GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, source.draw)
                 GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, source.resolved)
-                var mask = GL.GL_COLOR_BUFFER_BIT
-                if (config.depthStencil) mask = mask or GL.GL_DEPTH_BUFFER_BIT or GL.GL_STENCIL_BUFFER_BIT
-                GL.glBlitFramebuffer(0, 0, source.width, source.height, 0, 0, source.width, source.height, mask, GL.GL_NEAREST)
+                source.withReadSelection(GL.glGetInteger(GL.GL_READ_BUFFER), GL.GL_COLOR_ATTACHMENT0, GL::glReadBuffer) {
+                    var mask = GL.GL_COLOR_BUFFER_BIT
+                    if (config.depthStencil) mask = mask or GL.GL_DEPTH_BUFFER_BIT or GL.GL_STENCIL_BUFFER_BIT
+                    GL.glBlitFramebuffer(0, 0, source.width, source.height, 0, 0, source.width, source.height, mask, GL.GL_NEAREST)
+                }
             } finally {
-                if (scissor) GL.glEnable(GL.GL_SCISSOR_TEST)
+                if (clipped) control.set(0, true)
             }
         }
     }
