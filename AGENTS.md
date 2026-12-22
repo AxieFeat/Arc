@@ -41,3 +41,5 @@ The rule names below are the project's explicit Detekt overrides, not a replacem
 | Tool settings | Configuration validation on, warningsAsErrors false; processors, console reports and output reports active; text and SARIF reports excluded. |
 
 EditorConfig controls all file formats, including IntelliJ continuation indent 8 and smart tabs flag, while the actual indent style is spaces. Preserve local naming, documentation and annotations even where a rule is not explicitly enabled. If a checked-in tool config changes intentionally in a later revision, update this checklist to match it.
+
+Run `./gradlew auditStyle -Parc.style.strict=true` (Windows: `gradlew.bat`) for repository-wide Kotlin syntax and primary-type/file naming checks. See [the audit documentation](tools/style/README.md). Run applicable Detekt and compilation/test tasks as well; the audit does not replace them.
