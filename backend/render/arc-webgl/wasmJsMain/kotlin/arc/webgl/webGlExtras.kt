@@ -4,7 +4,6 @@ package arc.webgl
 import arc.graphics.BrowserRenderer
 import arc.graphics.CanvasProgram
 import arc.graphics.CanvasRenderer
-import arc.graphics.toJsFloats
 
 /**
  * Create a WebGL2 canvas renderer. Compute shaders are not supported. Programs and buffers must
@@ -32,7 +31,7 @@ fun webGL(canvas: JsAny, program: CanvasProgram): CanvasRenderer =
 fun webGL(canvas: JsAny, program: CanvasProgram, mode: WebGlStateMode): CanvasRenderer {
     require(program.compute == null) { "WebGL2 does not support compute shaders" }
     val gl = context(canvas)
-    val resources = allocateResources(gl, program.vertex, program.fragment, program.vertices.toJsFloats(), program.packedColors(), program.image)
+    val resources = allocateResources(gl, program)
     return try {
         BrowserRenderer("WebGL2", frameCommands(canvas, gl, resources, mode == WebGlStateMode.SHARED, frameOwners), program)
     } catch (failure: Throwable) {

@@ -1,6 +1,9 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 package arc.webgl
 
+import arc.graphics.CanvasProgram
+import arc.graphics.toJsFloats
+
 /** GPU objects owned by one linked renderer; frame state is borrowed separately. */
 internal external interface WebGlResources : JsAny {
 
@@ -15,9 +18,40 @@ internal external interface WebGlResources : JsAny {
     fun close()
 }
 
+internal fun allocateResources(gl: JsAny, program: CanvasProgram): WebGlResources = uploadResources(
+    gl,
+    ownedResources(gl),
+    program.vertex,
+    program.fragment,
+    program.vertices.toJsFloats(),
+    program.packedColors(),
+    program.image,
+)
+
+// Keep the escaping cleanup method outside the upload scope: it must own native handles,
+// not the source image, shader strings or staging arrays shared by the setup helpers.
+@Suppress("UnusedParameter") // JavaScript uses the native WebGL context directly.
+private fun ownedResources(gl: JsAny): WebGlResources = js("""({
+    program:null, array:null, points:null, instances:null, texture:null, scene:null,
+    close() {
+        const {program, array, points, instances, texture} = this;
+        if (!gl.isContextLost()) {
+            // Deleting another renderer must never unbind the replacement's program or vertex array.
+            if (program && gl.getParameter(gl.CURRENT_PROGRAM) === program) gl.useProgram(null);
+            if (array) gl.deleteVertexArray(array);
+            if (points) gl.deleteBuffer(points);
+            if (instances) gl.deleteBuffer(instances);
+            if (texture) gl.deleteTexture(texture);
+            if (program) gl.deleteProgram(program);
+        }
+        this.program = this.array = this.points = this.instances = this.texture = this.scene = null;
+    }
+})""")
+
 @Suppress("UnusedParameter", "LongParameterList", "LongMethod") // JavaScript reads the parameters from the js expression.
-internal fun allocateResources(
+private fun uploadResources(
     gl: JsAny,
+    owned: WebGlResources,
     vertex: String,
     fragment: String,
     vertices: JsAny,
@@ -35,19 +69,9 @@ internal fun allocateResources(
         }
     }
 
-    let program, array, points, instances, texture;
     const required = (object, kind) => {
         if (!object) throw Error('Cannot create WebGL2 ' + kind);
         return object;
-    };
-    const close = () => {
-        // Deleting another renderer must never unbind the replacement's program or vertex array.
-        if (program && gl.getParameter(gl.CURRENT_PROGRAM) === program) gl.useProgram(null);
-        if (array) gl.deleteVertexArray(array);
-        if (points) gl.deleteBuffer(points);
-        if (instances) gl.deleteBuffer(instances);
-        if (texture) gl.deleteTexture(texture);
-        if (program) gl.deleteProgram(program);
     };
     const attach = (type, source) => {
         const shader = required(gl.createShader(type), 'shader');
@@ -55,7 +79,7 @@ internal fun allocateResources(
             gl.shaderSource(shader, source);
             gl.compileShader(shader);
             if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader) || 'WebGL2 shader compilation failed');
-            gl.attachShader(program, shader);
+            gl.attachShader(owned.program, shader);
             return shader;
         } catch (failure) {
             gl.deleteShader(shader);
@@ -67,11 +91,13 @@ internal fun allocateResources(
         try {
             vs = attach(gl.VERTEX_SHADER, vertex);
             fs = attach(gl.FRAGMENT_SHADER, fragment);
-            gl.linkProgram(program);
-            if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) || 'WebGL2 shader link failed');
+            gl.linkProgram(owned.program);
+            if (!gl.getProgramParameter(owned.program, gl.LINK_STATUS)) {
+                throw Error(gl.getProgramInfoLog(owned.program) || 'WebGL2 shader link failed');
+            }
         } finally {
-            if (vs) { gl.detachShader(program, vs); gl.deleteShader(vs); }
-            if (fs) { gl.detachShader(program, fs); gl.deleteShader(fs); }
+            if (vs) { gl.detachShader(owned.program, vs); gl.deleteShader(vs); }
+            if (fs) { gl.detachShader(owned.program, fs); gl.deleteShader(fs); }
         }
     };
     const upload = (buffer, values) => {
@@ -83,11 +109,11 @@ internal fun allocateResources(
         const previousArray = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
         const previousBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
         try {
-            gl.bindVertexArray(array);
-            upload(points, vertices);
+            gl.bindVertexArray(owned.array);
+            upload(owned.points, vertices);
             gl.enableVertexAttribArray(0);
             gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
-            upload(instances, colors);
+            upload(owned.instances, colors);
             gl.enableVertexAttribArray(1);
             gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 4, 0);
             gl.vertexAttribDivisor(1, 1);
@@ -110,7 +136,7 @@ internal fun allocateResources(
         const check = required(gl.createFramebuffer(), 'image validation framebuffer');
         try {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, check);
-            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, owned.texture, 0);
             if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('WebGL2 image upload failed');
         } finally {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
@@ -126,7 +152,7 @@ internal fun allocateResources(
         const bound = gl.getParameter(gl.TEXTURE_BINDING_2D);
         const unpack = gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING);
         try {
-            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.bindTexture(gl.TEXTURE_2D, owned.texture);
             if (unpack) gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
             parameters.forEach((parameter, index) => {
                 if (saved[index] !== defaults[index]) gl.pixelStorei(parameter, defaults[index]);
@@ -143,19 +169,20 @@ internal fun allocateResources(
         }
     };
     try {
-        program = required(gl.createProgram(), 'program');
+        owned.program = required(gl.createProgram(), 'program');
         link();
-        array = required(gl.createVertexArray(), 'vertex array');
-        points = required(gl.createBuffer(), 'vertex buffer');
-        instances = required(gl.createBuffer(), 'instance buffer');
-        texture = required(gl.createTexture(), 'texture');
+        owned.array = required(gl.createVertexArray(), 'vertex array');
+        owned.points = required(gl.createBuffer(), 'vertex buffer');
+        owned.instances = required(gl.createBuffer(), 'instance buffer');
+        owned.texture = required(gl.createTexture(), 'texture');
         layout();
         uploadImage();
         if (gl.isContextLost()) throw Error('WebGL2 context lost during setup');
         // Sampler uniforms default to unit zero after link. No program bind or getError() on the host's context is needed for setup.
-        return {program, array, texture, scene:gl.getUniformLocation(program, 'scene'), close};
+        owned.scene = gl.getUniformLocation(owned.program, 'scene');
+        return owned;
     } catch (failure) {
-        if (!gl.isContextLost()) close();
+        owned.close();
         throw failure;
     }
 }""")

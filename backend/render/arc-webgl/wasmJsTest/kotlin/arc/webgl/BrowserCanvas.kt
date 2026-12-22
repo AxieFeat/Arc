@@ -5,8 +5,8 @@ internal class BrowserCanvas : AutoCloseable {
 
     val canvas: JsAny = createCanvas()
     private val gl = createContext(canvas)
-    val red = image(red = 255, green = 0)
-    val green = image(red = 0, green = 255)
+    val red = testImage(red = 255, green = 0)
+    val green = testImage(red = 0, green = 255)
     val frame = hostFrame(gl)
     val unpack = hostUnpack(gl)
     val calls = callCounter(canvas, gl)
@@ -43,7 +43,7 @@ private fun createContext(canvas: JsAny): JsAny = js("""{
 }""")
 
 @Suppress("UnusedParameter") // Arguments are read by WebGL in the js expression.
-private fun image(red: Int, green: Int): JsAny = js("new ImageData(new Uint8ClampedArray([red,green,0,255]), 1, 1)")
+internal fun testImage(red: Int, green: Int): JsAny = js("new ImageData(new Uint8ClampedArray([red,green,0,255]), 1, 1)")
 
 @Suppress("UnusedParameter") // Arguments are read by WebGL in the js expression.
 private fun readPixel(gl: JsAny, red: Int, green: Int, blue: Int): Boolean = js("""{

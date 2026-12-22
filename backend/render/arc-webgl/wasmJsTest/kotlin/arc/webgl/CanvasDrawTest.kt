@@ -1,7 +1,6 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 package arc.webgl
 
-import arc.graphics.CanvasProgram
 import arc.graphics.CanvasRenderer
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
@@ -18,9 +17,9 @@ internal class CanvasDrawTest {
     @Test
     fun drawsAfterReplacement() {
         val host = BrowserCanvas()
-        val previous = webGL(host.canvas, program(host.red))
+        val previous = webGL(host.canvas, canvasTestProgram(host.red))
         try {
-            val replacement = webGL(host.canvas, program(host.green))
+            val replacement = webGL(host.canvas, canvasTestProgram(host.green))
             try {
                 assertFails { replacement.triangles(0, 3, 1, white) }
                 replacement.begin()
@@ -43,7 +42,7 @@ internal class CanvasDrawTest {
         val host = BrowserCanvas()
         try {
             host.unpack.prepare()
-            val renderer = webGL(host.canvas, program(host.red))
+            val renderer = webGL(host.canvas, canvasTestProgram(host.red))
             try {
                 assertTrue(host.unpack.intact)
                 frame(renderer)
@@ -62,7 +61,7 @@ internal class CanvasDrawTest {
         val host = BrowserCanvas()
         try {
             host.queueHostError()
-            val renderer = webGL(host.canvas, program(host.red))
+            val renderer = webGL(host.canvas, canvasTestProgram(host.red))
             try {
                 assertTrue(host.receivedHostError())
                 frame(renderer)
@@ -79,8 +78,8 @@ internal class CanvasDrawTest {
     @Test
     fun restoresSharedFrame() {
         val host = BrowserCanvas()
-        val previous = webGL(host.canvas, program(host.red))
-        val shared = webGL(host.canvas, program(host.green), WebGlStateMode.SHARED)
+        val previous = webGL(host.canvas, canvasTestProgram(host.red))
+        val shared = webGL(host.canvas, canvasTestProgram(host.green), WebGlStateMode.SHARED)
         try {
             frame(previous)
             host.frame.prepare()
@@ -107,8 +106,8 @@ internal class CanvasDrawTest {
     @Test
     fun dropsRetiredFrameBindings() {
         val host = BrowserCanvas()
-        val previous = webGL(host.canvas, program(host.red))
-        val shared = webGL(host.canvas, program(host.green), WebGlStateMode.SHARED)
+        val previous = webGL(host.canvas, canvasTestProgram(host.red))
+        val shared = webGL(host.canvas, canvasTestProgram(host.green), WebGlStateMode.SHARED)
         try {
             frame(previous)
             shared.begin()
@@ -128,7 +127,7 @@ internal class CanvasDrawTest {
     @Test
     fun skipsQueriesAndEmptyDraws() {
         val host = BrowserCanvas()
-        val renderer = webGL(host.calls.canvas, program(host.green))
+        val renderer = webGL(host.calls.canvas, canvasTestProgram(host.green))
         val scene = floatArrayOf(1f, 1f, 0f, 1f)
         val repeats = 8
         val negativeZero = -0f
@@ -167,14 +166,14 @@ internal class CanvasDrawTest {
     @Test
     fun recoversAfterLoss() = runTest {
         val host = BrowserCanvas()
-        val previous = webGL(host.canvas, program(host.red))
+        val previous = webGL(host.canvas, canvasTestProgram(host.red))
         try {
             val restored = host.loss.restore()
             // The browser has lost its objects but the host may not have received its event yet.
             frame(previous)
             restored.await()
             assertFails { previous.begin() }
-            val replacement = webGL(host.canvas, program(host.green))
+            val replacement = webGL(host.canvas, canvasTestProgram(host.green))
             try {
                 previous.close()
                 frame(replacement)
@@ -193,7 +192,7 @@ internal class CanvasDrawTest {
     fun uploadsBrowserSizedMedia() = runTest {
         val host = BrowserCanvas()
         try {
-            val image = webGL(host.canvas, program(densityImage().await()))
+            val image = webGL(host.canvas, canvasTestProgram(densityImage().await()))
             try {
                 frame(image)
                 assertTrue(host.pixel(red = 0, green = 255, blue = 0), "HTML image backing pixels must not be truncated to CSS dimensions")
@@ -203,7 +202,7 @@ internal class CanvasDrawTest {
             }
             val source = videoFrame()
             try {
-                val video = webGL(host.canvas, program(source))
+                val video = webGL(host.canvas, canvasTestProgram(source))
                 try {
                     frame(video)
                     assertTrue(host.pixel(red = 255, green = 0, blue = 0), "Video frames do not expose canvas width/height properties")
@@ -218,15 +217,6 @@ internal class CanvasDrawTest {
             host.close()
         }
     }
-
-    private fun program(image: JsAny) = CanvasProgram(
-        floatArrayOf(-1f, -1f, 0f, 1f, 3f, -1f, 0f, 1f, -1f, 3f, 0f, 1f),
-        intArrayOf(-1),
-        image,
-        "#version 300 es\nlayout(location=0) in vec4 point; void main(){gl_Position=point;}",
-        "#version 300 es\nprecision highp float; uniform sampler2D image; uniform vec4 scene;" +
-                "out vec4 color; void main(){color=texture(image,vec2(0.5))*scene;}",
-    )
 
     private fun frame(renderer: CanvasRenderer) {
         renderer.begin()
