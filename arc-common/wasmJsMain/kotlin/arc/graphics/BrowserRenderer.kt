@@ -9,7 +9,7 @@ class BrowserRenderer(
 ) : CanvasRenderer {
 
     private val vertices = program.vertices.size / 4
-    private val capacity = program.colors.size
+    private val capacity = program.instanceCount
     private var owned: CanvasCommands? = commands
 
     private val current get() = checkNotNull(owned) { "Canvas renderer is closed" }

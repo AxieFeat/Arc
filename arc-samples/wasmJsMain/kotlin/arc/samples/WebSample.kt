@@ -22,7 +22,7 @@ internal class WebSample : AutoCloseable {
     private val page = createPage(::contextLost, ::restore)
     private val scope = MainScope()
     private val scene = PortableScene(page.sample != "S38")
-    private val colors = IntArray(scene.instances) { 0xff50c800.toInt() or (it and 255) }
+    private val colors by lazy { IntArray(scene.instances) { 0xff50c800.toInt() or (it and 255) } }
     private var host: CanvasHost? = null
     private var controls: TouchControls? = null
     private var session: ArcSession? = null
@@ -66,8 +66,18 @@ internal class WebSample : AutoCloseable {
     private suspend fun select(): CanvasRenderer {
         if (page.backend == "webgl") return gl()
         require(page.backend == "auto" || page.backend == "webgpu")
-        val kernel = if (page.compute && scene.forest) TREE_COLORS else null
-        val program = CanvasProgram(scene.vertices, colors, page.image, WEB_VERTEX, WEB_FRAGMENT, kernel)
+        val program = if (page.compute && scene.forest) {
+            CanvasProgram.computedColors(
+                vertices = scene.vertices,
+                instanceCount = scene.instances,
+                image = page.image,
+                vertex = WEB_VERTEX,
+                fragment = WEB_FRAGMENT,
+                compute = TREE_COLORS,
+            )
+        } else {
+            CanvasProgram(scene.vertices, colors, page.image, WEB_VERTEX, WEB_FRAGMENT)
+        }
         return try {
             webGPU(page.canvas, program, ::deviceLost)
         } catch (failure: CancellationException) {
