@@ -9,7 +9,6 @@ import org.lwjgl.vulkan.VK10.VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK
 import org.lwjgl.vulkan.VK10.VK_DYNAMIC_STATE_STENCIL_REFERENCE
 import org.lwjgl.vulkan.VK10.VK_DYNAMIC_STATE_STENCIL_WRITE_MASK
 import org.lwjgl.vulkan.VK10.VK_DYNAMIC_STATE_VIEWPORT
-import org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT
 import org.lwjgl.vulkan.VK10.VK_FRONT_FACE_CLOCKWISE
 import org.lwjgl.vulkan.VK10.VK_LOGIC_OP_COPY
 import org.lwjgl.vulkan.VK10.VK_NULL_HANDLE
@@ -18,8 +17,6 @@ import org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT
 import org.lwjgl.vulkan.VK10.VK_VERTEX_INPUT_RATE_INSTANCE
 import org.lwjgl.vulkan.VK10.VK_VERTEX_INPUT_RATE_VERTEX
 import org.lwjgl.vulkan.VK10.vkCreateGraphicsPipelines
-import org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties
-import org.lwjgl.vulkan.VkFormatProperties
 import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo
 import org.lwjgl.vulkan.VkPipelineColorBlendAttachmentState
 import org.lwjgl.vulkan.VkPipelineColorBlendStateCreateInfo
@@ -150,11 +147,9 @@ internal object VulkanPipeline {
             binding[index].binding(stream.index).stride(stream.stride).inputRate(rate)
         }
         val attributes = VkVertexInputAttributeDescription.calloc(layout.attributes.size, stack)
-        val properties = VkFormatProperties.calloc(stack)
 
         layout.attributes.forEachIndexed { index, attribute ->
-            vkGetPhysicalDeviceFormatProperties(device.physical.handle, attribute.format, properties)
-            require(properties.bufferFeatures() and VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT != 0) {
+            require(device.physical.vertexFormats.supports(attribute.format, stack)) {
                 "Unsupported vertex format at location ${attribute.location}"
             }
             attributes[index].binding(attribute.binding).location(attribute.location).format(attribute.format).offset(attribute.offset)

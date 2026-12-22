@@ -19,6 +19,12 @@ import com.ditchoom.buffer.BufferFactory
 import com.ditchoom.buffer.ByteOrder
 import com.ditchoom.buffer.Default
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.lwjgl.system.MemoryStack
+import org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT
+import org.lwjgl.vulkan.VK10.VK_FORMAT_R32G32B32_SFLOAT
+import org.lwjgl.vulkan.VK10.VK_FORMAT_UNDEFINED
+import org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties
+import org.lwjgl.vulkan.VkFormatProperties
 
 /** Inactive streams do not affect a program, but active strides, formats, offsets and sparse binding indices do. */
 internal object VulkanPipelineInputChecks {
@@ -62,6 +68,19 @@ internal object VulkanPipelineInputChecks {
         }
         VulkanVertexUseChecks.verify(application)
         VulkanPortabilityChecks.verify(application)
+        verifyNativeFormats()
+    }
+
+    private fun verifyNativeFormats() {
+        val physical = VkApplication.physicalDevice
+        MemoryStack.stackPush().use { stack ->
+            val raw = VkFormatProperties.malloc(stack)
+            for (format in listOf(VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_UNDEFINED)) {
+                vkGetPhysicalDeviceFormatProperties(physical.handle, format, raw)
+                val expected = raw.bufferFeatures() and VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT != 0
+                repeat(3) { assertEquals(expected, physical.vertexFormats.supports(format, stack)) }
+            }
+        }
     }
 
     private class Recording(private val application: Application, lifetime: DriverLifetime) {
