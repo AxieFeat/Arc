@@ -31,8 +31,8 @@ class VulkanAccess(owner: GraphicsDevice, version: Int) {
     val recordingSerial get() = gpu.serial
 
     /**
-     * Borrow the command buffer for immediate external recording. Reacquire it after using Arc draw commands.
-     * Native recording can replace graphics bindings, so the next Arc draw must re-emit its state.
+     * Borrow the current frame's command buffer for immediate external recording. Reacquire it after any Arc draw or compute dispatch.
+     * Native recording can replace graphics or compute state, including push constants.
      */
     val command get() = context.transferFrame.command.also { context.encoder.reset() }
 

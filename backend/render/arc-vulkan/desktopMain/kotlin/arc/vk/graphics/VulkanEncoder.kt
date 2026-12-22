@@ -32,6 +32,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     private var descriptorLayout = VK10.VK_NULL_HANDLE
     private var dynamicOffset = -1
     private var pushed: VulkanUniformValues? = null
+    private var computeWords: IntArray? = null
     private val geometry = VulkanGeometryBindings()
     private var viewport: PixelRect? = null
     private var scissor: PixelRect? = null
@@ -175,11 +176,22 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
         // Values are program-owned, so identical native layout ranges do not alias different shader contents.
         values.push(command, program.layout, program.stages)
         pushed = values
+        computeWords = null
     }
 
-    /** Do not assume compatible push ranges across externally recorded or compute commands. */
+    /** Each compute program owns its snapshot; caller arrays can be mutated immediately after dispatch. */
+    fun pushCompute(layout: Long, snapshot: IntArray, values: IntArray) {
+        if (computeWords === snapshot && values.contentEquals(snapshot)) return
+        values.copyInto(snapshot)
+        VK10.vkCmdPushConstants(command, layout, VK10.VK_SHADER_STAGE_COMPUTE_BIT, 0, snapshot)
+        computeWords = snapshot
+        pushed = null
+    }
+
+    /** Do not assume compatible push ranges across externally recorded or procedural commands. */
     fun invalidatePushConstants() {
         pushed = null
+        computeWords = null
     }
 
     fun bindDescriptors(stack: MemoryStack, layout: Long, set: Long, offset: Int = -1) {
