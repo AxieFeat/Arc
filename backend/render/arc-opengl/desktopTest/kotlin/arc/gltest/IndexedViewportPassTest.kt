@@ -1,7 +1,6 @@
 package arc.gltest
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -15,16 +14,25 @@ class IndexedViewportPassTest {
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun preservesAllViewports(mutate: Boolean) = withPassContext {
-        assumeTrue(getCapabilities().let { it.OpenGL41 || it.GL_ARB_viewport_array })
-        val last = GL.glGetInteger(GL.GL_MAX_VIEWPORTS) - 1
-        val indices = intArrayOf(0, 1, last)
-        indices.forEachIndexed { ordinal, index ->
-            GL.glViewportIndexedf(index, ordinal + 0.5f, ordinal + QUARTER.toFloat(), 4f, 8f)
-            GL.glScissorIndexed(index, ordinal + 1, ordinal, 3, 4)
-            GL.glDepthRangeIndexed(index, ordinal * QUARTER, 1.0 - ordinal * QUARTER)
-            if (ordinal == 1) GL.glEnablei(GL.GL_SCISSOR_TEST, index) else GL.glDisablei(GL.GL_SCISSOR_TEST, index)
+        val indexed = getCapabilities().let { it.OpenGL41 || it.GL_ARB_viewport_array }
+        val indices = if (indexed) {
+            val last = GL.glGetInteger(GL.GL_MAX_VIEWPORTS) - 1
+            intArrayOf(0, 1, last).also { slots ->
+                slots.forEachIndexed { ordinal, index ->
+                    GL.glViewportIndexedf(index, ordinal + 0.5f, ordinal + QUARTER.toFloat(), 4f, 8f)
+                    GL.glScissorIndexed(index, ordinal + 1, ordinal, 3, 4)
+                    GL.glDepthRangeIndexed(index, ordinal * QUARTER, 1.0 - ordinal * QUARTER)
+                    if (ordinal == 1) GL.glEnablei(GL.GL_SCISSOR_TEST, index) else GL.glDisablei(GL.GL_SCISSOR_TEST, index)
+                }
+            }
+        } else {
+            GL.glViewport(1, 2, 4, 8)
+            GL.glScissor(1, 2, 3, 4)
+            GL.glDepthRange(QUARTER, 1.0)
+            GL.glDisable(GL.GL_SCISSOR_TEST)
+            intArrayOf(0)
         }
-        val original = indices.map(::viewport)
+        val original = indices.map { viewport(it, indexed) }
         NativeContext.beginScopedPass(emptySet()).use {
             if (mutate) {
                 GL.glViewport(0, 0, 8, 8)
@@ -33,21 +41,28 @@ class IndexedViewportPassTest {
                 GL.glEnable(GL.GL_SCISSOR_TEST)
             }
         }
-        assertEquals(original, indices.map(::viewport))
+        assertEquals(original, indices.map { viewport(it, indexed) })
         assertEquals(GL.GL_NO_ERROR, GL.glGetError())
     }
 
-    private fun viewport(index: Int): List<Double> = buildList {
+    private fun viewport(index: Int, indexed: Boolean): List<Double> = buildList {
         val rectangle = FloatArray(4)
         val box = IntArray(4)
         val depth = DoubleArray(2)
-        GL.glGetFloati_v(GL.GL_VIEWPORT, index, rectangle)
-        GL.glGetIntegeri_v(GL.GL_SCISSOR_BOX, index, box)
-        GL.glGetDoublei_v(GL.GL_DEPTH_RANGE, index, depth)
+        if (indexed) {
+            GL.glGetFloati_v(GL.GL_VIEWPORT, index, rectangle)
+            GL.glGetIntegeri_v(GL.GL_SCISSOR_BOX, index, box)
+            GL.glGetDoublei_v(GL.GL_DEPTH_RANGE, index, depth)
+        } else {
+            GL.glGetFloatv(GL.GL_VIEWPORT, rectangle)
+            GL.glGetIntegerv(GL.GL_SCISSOR_BOX, box)
+            GL.glGetDoublev(GL.GL_DEPTH_RANGE, depth)
+        }
         rectangle.forEach { add(it.toDouble()) }
         box.forEach { add(it.toDouble()) }
         depth.forEach { add(it) }
-        add(if (GL.glIsEnabledi(GL.GL_SCISSOR_TEST, index)) 1.0 else 0.0)
+        val enabled = if (indexed) GL.glIsEnabledi(GL.GL_SCISSOR_TEST, index) else GL.glIsEnabled(GL.GL_SCISSOR_TEST)
+        add(if (enabled) 1.0 else 0.0)
     }
 
     private companion object {

@@ -21,6 +21,25 @@ Pixel rectangles use lower-left render-target pixels. Zero width or height rejec
 
 The OpenGL implementation restores draw/read targets, renderbuffer, program, VAO, array/element/uniform/pixel buffers, indexed uniform ranges, texture targets/samplers, active texture, viewport/scissor, blending, depth/cull/color writes, front/back stencil, polygon/rasterizer-discard/logic/sample/clip-distance state and relevant upload pixel-store state, including when the body throws. Resource object contents (uniform values, texture data and deleted resources) are not rolled back. Do not resize/delete resources referenced by an open snapshot. The context and resources remain thread/context bound.
 
+
+### Indexed GL state and allocation checks
+
+A scope preserves each supported draw buffer's blend enable and color write mask, plus separate RGB/alpha blend factors and equations when supported. Desktop GL supports indexed blend equations/factors through GL 4.0 or `ARB_draw_buffers_blend`; ES uses 3.2, `EXT_draw_buffers_indexed` or `OES_draw_buffers_indexed`. Earlier contexts preserve the global blend state they actually expose.
+
+Viewport arrays are captured through GL 4.1/`ARB_viewport_array` or the ES `OES_viewport_array`/`NV_viewport_array` extensions. Fractional viewport coordinates, per-index depth ranges, scissor boxes and scissor enables are not flattened into viewport zero. Without viewport arrays the same pass uses the ordinary single-viewport queries. Neither behavior requires an opt-in.
+
+Both backends query all indexed uniform-buffer *names*, but read a start and size only for a bound name. An empty binding is still cleared on restore, even when the pass used that slot. For textures, declare the units that the pass can change rather than capturing every combined unit unnecessarily.
+
+To measure managed heap allocation per pass on a Linux host with Mesa/EGL and a HotSpot JVM:
+
+```sh
+ARC_TEST_EGL=true EGL_PLATFORM=surfaceless JAVA_TOOL_OPTIONS="-Darc.tests.passAllocations=true" \
+  ./gradlew :arc-opengl:desktopTest --tests arc.gltest.ScopedPassAllocationTest \
+            :arc-opengles:desktopTest --tests arc.gltest.ScopedPassAllocationTest --info
+```
+
+The benchmark prints active-only, three-unit and all-unit results together with the device's actual slot limits. These are JVM heap bytes, not GPU memory or frame rate.
+
 `createRenderTarget(width, height, depthStencil)` creates owned RGBA8 storage and optionally a packed depth/stencil attachment. `colorTexture` is a borrowed attachment view; its cleanup does not delete the target. Resize requires an unbound target and discards contents; dimensions and attachment storage change together. Close the target before destroying its context when possible. `bindTarget` never clears. `clearTarget` is explicit, respects scissor/write masks and uses depth 1/stencil 0 when requested. Stencil masks require ownership of their target/bits; do not clear an application's stencil to implement an overlay.
 
 `createSampler`/`bindSampler` separate filtering from borrowed texture parameters. Texture binding no longer forces nearest filtering on every bind; existing callers needing nearest filtering should bind a nearest sampler explicitly. `createRgbaTexture` copies top-row-first, tightly packed RGBA8 bytes, restores upload bindings/pixel-store state and releases temporary native upload memory. Returned textures are owned. `OpenGL.currentRenderContext()` supplies neutral services for an externally owned current context after `GL.createCapabilities`; polling/presentation remain with that host.
