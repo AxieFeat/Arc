@@ -19,6 +19,7 @@ internal class D3dCompute(
 
     override val resourceGeneration = context.resourceGeneration
     private val id = context.allocate()
+    private val groups = IntArray(3)
     private val slots = IntArray(bindings.size * 3)
     private var closed = false
 
@@ -39,9 +40,8 @@ internal class D3dCompute(
         context.checkFrame()
         check(!closed)
         require(resources.size == bindings.size && constants.size == words)
-        val groups = intArrayOf(groupsX, groupsY, groupsZ)
-        require(groups.all { it in 0..65535 })
-        if (0 in groups) return
+        require(groupsX in 0..65535 && groupsY in 0..65535 && groupsZ in 0..65535)
+        if (groupsX == 0 || groupsY == 0 || groupsZ == 0) return
 
         for (i in resources.indices) {
             val range = (resources[i] as StorageBuffer).range
@@ -54,6 +54,10 @@ internal class D3dCompute(
             slots[i * 3 + 1] = range.offset.toInt() / 4
             slots[i * 3 + 2] = range.size.toInt() / 4
         }
+        // The thread-owned JNI bridge consumes both packets synchronously, including the group counts.
+        groups[0] = groupsX
+        groups[1] = groupsY
+        groups[2] = groupsZ
         context.bridge.dispatch(id, groups, slots, constants)
         for (i in bindings.indices) {
             if (bindings[i].access != StorageAccess.WRITE) continue
