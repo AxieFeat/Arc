@@ -10,7 +10,7 @@ import arc.graphics.vertex.VertexFormat
  */
 @InternalApi
 class ImmediateVertexArray<T : VertexBuffer>(
-    private val commands: Commands,
+    private val commands: Commands<T>,
     private val current: () -> Boolean,
     upload: () -> T,
 ) : AutoCloseable {
@@ -24,20 +24,24 @@ class ImmediateVertexArray<T : VertexBuffer>(
     init {
         try {
             check(current()) { "Graphics context changed during vertex upload" }
-            val previousArray = commands.array()
-            val previousBuffer = commands.buffer()
             name = commands.create()
             check(name != 0) { "Could not create vertex array" }
-            restoring({ commands.bindArray(previousArray) }) {
-                restoring({ commands.bindBuffer(previousBuffer) }) {
-                    commands.bindArray(name)
-                    data.bind()
-                    commands.attributes(data.format)
-                }
-            }
+            if (!commands.configureNamed(name, data)) configureBound()
         } catch (failure: Throwable) {
             preserving(failure) { close() }
             throw failure
+        }
+    }
+
+    private fun configureBound() {
+        val previousArray = commands.array()
+        val previousBuffer = commands.buffer()
+        restoring({ commands.bindArray(previousArray) }) {
+            restoring({ commands.bindBuffer(previousBuffer) }) {
+                commands.bindArray(name)
+                data.bind()
+                commands.attributes(data.format)
+            }
         }
     }
 
@@ -58,11 +62,15 @@ class ImmediateVertexArray<T : VertexBuffer>(
     }
 
     /** All commands operate on the backend's current context. Attribute configuration reads a frozen format. */
-    interface Commands {
+    interface Commands<in T : VertexBuffer> {
 
         fun array(): Int
         fun buffer(): Int
         fun create(): Int
+
+        /** Configures the new VAO without touching host bindings, or returns false to request bound setup. */
+        fun configureNamed(name: Int, data: T): Boolean = false
+
         fun bindArray(name: Int)
         fun bindBuffer(name: Int)
         fun attributes(format: VertexFormat)

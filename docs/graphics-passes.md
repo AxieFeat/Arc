@@ -46,6 +46,14 @@ The benchmark prints active-only, three-unit and all-unit results together with 
 
 `DrawBuffer.bufferSize` retains its legacy allocation unit (four bytes), rather than pretending to count vertices. `activeBytes` is initialized vertex count times stride. Native buffers finalize only pending vertices, support empty/repeated builds, have per-instance scratch and idempotent cleanup. OpenGL/GLES vertex uploads honor input position/limit, upload active bytes, grow capacity, preserve the prior binding and orphan storage before writes. No unsynchronized in-flight overwrite or retained CPU buffer pointer is used. Uniform locations are cached after shader linking.
 
+### Immediate vertex uploads
+
+Legacy `VertexBuffer` and `VertexArrayBuffer` on desktop GL and GLES freeze their source layout at creation. Rewriting the buffer reuses that layout; edits to the source builder do not change the mesh. The buffer initializes exactly `vertices * stride` bytes starting at the source position. A full allocation is defined in one call; a shorter rewrite keeps its spare capacity and initializes only its active prefix. Padding does not bind a shader input, although its declaration still occupies a layout location.
+
+Creating an array on GLES or older GL preserves the host VAO and array-buffer binding without querying unrelated render state. OpenGL 4.5 or [ARB direct state access](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_direct_state_access.txt) can populate the buffer without binding it. Direct VAO setup also requires separate attribute bindings (GL 4.3 or `ARB_vertex_attrib_binding`) and uses the portable 2,048-byte interleaved stride range; larger valid layouts retain bound setup. These named operations do not change the host's active VAO/VBO. For raw GL interop, inspect the effective stride with `VERTEX_BINDING_STRIDE` for the attribute's binding on separate-format VAOs; the legacy pointer-stride query does not describe that layout.
+
+To measure heap allocation during an actual creation and release, use `ARC_TEST_EGL=true`, `EGL_PLATFORM=surfaceless`, and `JAVA_TOOL_OPTIONS="-Darc.tests.vertexUploads=true"` with the desktop test tasks above and `--tests arc.gltest.VertexUploadAllocationTest`. This measures JVM bytes per upload, not GPU instruction count, throughput or frame time.
+
 Legacy `FrameBuffer.render` now composites to the default target without an implicit color/depth clear, then restores prior state. Callers that depended on a clear must clear explicitly. Its geometry/sampler now belong to the framebuffer instance and release on cleanup; reported attachment dimensions follow resize. New integrations should prefer the scoped `RenderTarget` contract.
 
 ## Reproduction

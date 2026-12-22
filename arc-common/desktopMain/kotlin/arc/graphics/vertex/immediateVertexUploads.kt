@@ -34,3 +34,19 @@ fun Int.vertexCapacityFor(bytes: Int): Int {
     require(this >= 0) { "Vertex buffer capacity must be nonnegative" }
     return if (bytes <= this) this else maxOf(bytes, (toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 }
+
+/** Defines fresh storage in one call for a full payload, or reserves spare capacity and initializes just the active prefix. */
+@InternalApi
+inline fun ByteBuffer.defineVertexStore(
+    capacity: Int,
+    initialize: (ByteBuffer) -> Unit,
+    reserve: (Long) -> Unit,
+    update: (ByteBuffer) -> Unit,
+) {
+    if (hasRemaining() && remaining() == capacity) {
+        initialize(this)
+    } else {
+        reserve(capacity.toLong())
+        if (hasRemaining()) update(this)
+    }
+}

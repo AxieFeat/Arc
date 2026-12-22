@@ -40,7 +40,7 @@ internal class GlesVertexArrayBuffer(
         array.close()
     }
 
-    private object Commands : ImmediateVertexArray.Commands {
+    private object Commands : ImmediateVertexArray.Commands<GlesVertexBuffer> {
 
         override fun array() = GL.glGetInteger(GL.GL_VERTEX_ARRAY_BINDING)
 
