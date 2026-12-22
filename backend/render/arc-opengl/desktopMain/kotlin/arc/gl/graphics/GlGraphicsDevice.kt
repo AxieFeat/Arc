@@ -15,10 +15,14 @@ import arc.graphics.vertex.VertexAttribute
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexType
 import org.lwjgl.opengl.GL33C as GL
+import org.lwjgl.opengl.GL45C
 
 internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
 
-    override val transfers = ImmediateTransfers(GlTransfers, GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER)
+    private val namedTransfers = org.lwjgl.opengl.GL.getCapabilities().let { capabilities ->
+        if (capabilities.OpenGL45 || capabilities.GL_ARB_direct_state_access) GlNamedTransfers else null
+    }
+    override val transfers = ImmediateTransfers(GlTransfers, GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER, namedTransfers)
 
     override fun allocateTexture(width: Int, height: Int, rgba: ByteArray) =
         GlRgbaTexture(width, height, rgba)
@@ -97,7 +101,8 @@ internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
         }
     }
 
-    override fun createStorage() = GL.glGenBuffers()
+    // glGenBuffers only reserves a name; named storage commands require a materialized buffer object.
+    override fun createStorage() = if (namedTransfers != null) GL45C.glCreateBuffers() else GL.glGenBuffers()
     override fun deleteStorage(id: Int) = GL.glDeleteBuffers(id)
 
     override fun fence() = GL.glFenceSync(GL.GL_SYNC_GPU_COMMANDS_COMPLETE, 0).also { check(it != 0L) }
