@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { retryDelay } from './staging-retry.mjs';
+import { retryDelay } from './dependency-retry.mjs';
 
 const url = 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.3.21/bom.pom';
 const summary = (...causes) => ['* What went wrong:', "A problem occurred configuring project ':build-logic'.",
