@@ -27,6 +27,8 @@ package arc.graphics
  * @property maxStorageBufferRange Maximum size of a storage binding in bytes.
  * @property stages Optional procedural graphics paths.
  * @property timestamps GPU timestamps on the graphics queue.
+ * @property linePolygonMode Supports polygon edge rasterization, even when point mode is unavailable.
+ * @property pointPolygonMode Supports rasterizing polygons as points.
  */
 data class RenderCapabilities(
     val scopedPass: Boolean = false,
@@ -53,4 +55,6 @@ data class RenderCapabilities(
     val maxStorageBufferRange: Long = 0,
     val stages: StageCapabilities = StageCapabilities(),
     val timestamps: Boolean = false,
+    val linePolygonMode: Boolean = nonSolidFill,
+    val pointPolygonMode: Boolean = nonSolidFill,
 )
