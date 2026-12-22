@@ -14,19 +14,23 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
 
     val width: Int
     val height: Int
+    val lineHeight: Int
 
     init {
         var widest = 1
+        var tallest = 0
         var totalArea = 0L
         for (region in entries) {
             require(region.width <= MAX_SIDE && region.height <= MAX_SIDE) { "Glyph '${region.glyph.name}' exceeds the bitmap atlas limit" }
             totalArea += region.width.toLong() * region.height
             widest = maxOf(widest, region.width)
+            if (region.width > 0) tallest = maxOf(tallest, region.height)
             // Preserve the original first-match behavior when a font contains aliases.
             characters.putIfAbsent(region.glyph.char, region)
             codepoints.putIfAbsent(region.glyph.codepoint, region)
             names.putIfAbsent(region.glyph.name, region)
         }
+        lineHeight = tallest
         require(totalArea <= MAX_SIDE.toLong() * MAX_SIDE) { "Glyph area exceeds the bitmap atlas limit" }
 
         val sorted = entries.sortedByDescending { it.height }
@@ -57,17 +61,11 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
     operator fun get(name: String): Region? = names[name]
     operator fun get(codepoint: Int): Region? = codepoints[codepoint]
 
-    inline fun forText(text: String, visit: (Region) -> Unit) {
-        var index = 0
-        while (index < text.length) {
-            val char = text[index++]
-            val region = if (char.isHighSurrogate() && index < text.length && text[index].isLowSurrogate()) {
-                get(Character.toCodePoint(char, text[index++]))
-            } else {
-                get(char) ?: get(char.code)
-            }
-            if (region != null && region.width > 0 && region.height > 0) visit(region)
-        }
+    inline fun layoutText(text: String, place: (Region, Long, Long) -> Unit): BitmapTextMetrics {
+        return layoutBitmapText(text, lineHeight, { codepoint ->
+            val byChar = if (codepoint <= Char.MAX_VALUE.code) get(codepoint.toChar()) else null
+            byChar ?: get(codepoint)
+        }, { region -> if (region.height == 0) 0 else region.width }, place)
     }
 
     /** Writes opaque white pixels into a single, zero-initialized RGBA upload buffer; the position stays at zero. */

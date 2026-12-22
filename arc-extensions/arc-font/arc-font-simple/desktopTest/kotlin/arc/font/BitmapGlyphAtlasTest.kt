@@ -72,7 +72,7 @@ class BitmapGlyphAtlasTest {
         assertSame(first, atlas['A'.code]?.glyph)
         assertSame(emoji, atlas[earth]?.glyph)
         assertNull(atlas["unknown"])
-        atlas.forText("A🌍🌙 A\uD800A") { visited += it.glyph.name }
+        atlas.layoutText("A🌍🌙 A\uD800A") { region, _, _ -> visited += region.glyph.name }
         assertEquals(listOf("A", "earth", "A", "A"), visited)
     }
 
