@@ -92,12 +92,16 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
         if (area.isEmpty || clip.isEmpty) return
 
         MemoryStack.stackPush().use { stack ->
-            val handle = buffer.useHandle()
-            val next = program.pipeline(target.pass, buffer.layout, buffer.mode, context.state)
+            val input = program.vertexInput(buffer.layout)
+            val handle = if (input.bindings.isNotEmpty()) buffer.useHandle() else {
+                buffer.checkOpen()
+                VK10.VK_NULL_HANDLE
+            }
+            val next = program.pipeline(target.pass, input, buffer.mode, context.state)
             bindPipeline(stack, next, program)
             setDynamicState(stack, area, clip, context.state.stencil)
 
-            geometry.bindSingle(command, stack, handle)
+            if (handle != VK10.VK_NULL_HANDLE) geometry.bindSingle(command, stack, handle)
             VK10.vkCmdDraw(command, buffer.vertices, 1, 0, 0)
         }
     }
@@ -110,24 +114,9 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
         MemoryStack.stackPush().use { stack ->
             val layout = layouts.getOrPut(draw.layout) { VulkanVertexLayout(draw.layout) }
-            val next = program.pipeline(target.pass, layout, draw.mesh.mode, context.state, context.device.statistics)
-            geometry.prepare(layout.bindings.size)
-            draw.mesh.vertices.forEachIndexed { index, buffer ->
-                when (buffer) {
-                    is VertexBufferView -> {
-                        geometry.set(index, (buffer.range.buffer as VkGraphicsBuffer).useHandle(), buffer.range.offset)
-                    }
-                    is VkVertexBuffer -> {
-                        geometry.set(index, buffer.useHandle())
-                    }
-                    else -> {
-                        error("Foreign vertex buffer")
-                    }
-                }
-            }
-            draw.instances?.let {
-                geometry.set(draw.mesh.vertices.size, (it.range.buffer as VkGraphicsBuffer).useHandle(), it.range.offset)
-            }
+            val input = program.vertexInput(layout)
+            val next = program.pipeline(target.pass, input, draw.mesh.mode, context.state, context.device.statistics)
+            prepareStreams(input, draw)
             val indices = draw.mesh.indices
             val indexBuffer = (indices?.range?.buffer as? VkGraphicsBuffer)?.useHandle()
             val records = draw.indirect
@@ -136,7 +125,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
             bindPipeline(stack, next, program)
             setDynamicState(stack, area, clip, context.state.stencil)
-            geometry.bind(command, stack)
+            geometry.bind(command, stack, input)
             if (indices != null) {
                 val type = if (indices.type == IndexType.UINT16) VK10.VK_INDEX_TYPE_UINT16 else VK10.VK_INDEX_TYPE_UINT32
                 geometry.bindIndices(command, checkNotNull(indexBuffer), indices.range.offset, type)
@@ -155,6 +144,34 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
                 VK10.vkCmdDraw(command, draw.section.count, draw.count, draw.section.first, draw.firstInstance)
             }
             context.device.statistics.recordDraw(if (records == null) draw.count else 0)
+        }
+    }
+
+    private fun prepareStreams(input: VulkanVertexLayout, draw: GeometryDraw) {
+        geometry.prepare(input.bindingLimit)
+        val active = input.bindings
+        var next = 0
+        draw.mesh.vertices.forEachIndexed { index, buffer ->
+            val used = next < active.size && active[next].index == index
+            if (used) next++
+            when (buffer) {
+                is VertexBufferView -> {
+                    val storage = buffer.range.buffer as VkGraphicsBuffer
+                    // Common validation checked ownership, liveness and initialized ranges for every borrowed view.
+                    if (used) geometry.set(index, storage.useHandle(), buffer.range.offset)
+                }
+                is VkVertexBuffer -> {
+                    if (used) geometry.set(index, buffer.useHandle()) else buffer.checkOpen()
+                }
+                else -> {
+                    error("Foreign vertex buffer")
+                }
+            }
+        }
+        draw.instances?.let {
+            val index = draw.mesh.vertices.size
+            val storage = it.range.buffer as VkGraphicsBuffer
+            if (next < active.size && active[next].index == index) geometry.set(index, storage.useHandle(), it.range.offset)
         }
     }
 

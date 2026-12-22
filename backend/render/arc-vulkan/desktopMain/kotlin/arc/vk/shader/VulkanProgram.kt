@@ -139,6 +139,8 @@ internal class VulkanProgram(
         }
     }
 
+    fun vertexInput(source: VulkanVertexLayout): VulkanVertexLayout = inputs?.resolve(source) ?: source
+
     fun pipeline(
         pass: VulkanPass,
         vertices: VulkanVertexLayout,
@@ -147,14 +149,13 @@ internal class VulkanProgram(
         statistics: GraphicsStatistics? = null
     ): Long {
         val fixedState = state.pipelineState()
-        val active = inputs?.resolve(vertices) ?: vertices
         // Consecutive draws usually differ only in their buffers, textures and uniforms.
         lastKey?.let {
-            val sameInput = it.mode == mode && it.vertices == active
+            val sameInput = it.mode == mode && it.vertices == vertices
             if (sameInput && it.pass === pass && it.state == fixedState) return lastPipeline
         }
 
-        val key = VulkanPipelineKey(pass, active, mode, fixedState)
+        val key = VulkanPipelineKey(pass, vertices, mode, fixedState)
         lastPipeline = pipelines.getOrPut(key) {
             VulkanPipeline.create(device, key, vertex, fragment, layout).also { statistics?.recordGeometryCacheMiss() }
         }

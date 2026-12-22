@@ -32,16 +32,51 @@ internal class VulkanGeometryBindings {
         if (recorded.isNotEmpty() && recorded[0] == handle && recorded[1] == 0L) return
         prepare(1)
         set(0, handle)
-        bind(command, stack)
+        bindRange(command, stack, 0, limit)
     }
 
-    fun bind(command: VkCommandBuffer, stack: MemoryStack) {
-        var first = 0
-        while (first < limit && unchanged(first)) {
+    fun bind(command: VkCommandBuffer, stack: MemoryStack, layout: VulkanVertexLayout) {
+        if (layout.bindings.size == layout.bindingLimit) {
+            bindRange(command, stack, 0, limit)
+            return
+        }
+
+        var index = 0
+        while (index < layout.bindings.size) {
+            val first = layout.bindings[index++].index
+            var last = first
+            while (index < layout.bindings.size) {
+                val next = layout.bindings[index].index
+                if (next != last + 1 && !bridge(last, next)) break
+                last = next
+                index++
+            }
+            bindRange(command, stack, first * 2, (last + 1) * 2)
+        }
+    }
+
+    private fun bridge(left: Int, right: Int): Boolean {
+        if (right - left != 2 || unchanged(left * 2) || unchanged(right * 2)) return false
+        // Both neighbors changed. A single native bind can span this inactive slot without consuming its mesh stream.
+        // Preserve the slot's binding from this command buffer, or repeat the left neighbor's live buffer and offset.
+        val gap = (left + 1) * 2
+        if (recorded[gap] != VK10.VK_NULL_HANDLE) {
+            requested[gap] = recorded[gap]
+            requested[gap + 1] = recorded[gap + 1]
+        } else {
+            requested[gap] = requested[left * 2]
+            requested[gap + 1] = requested[left * 2 + 1]
+        }
+        return true
+    }
+
+    private fun bindRange(command: VkCommandBuffer, stack: MemoryStack, start: Int, exclusive: Int) {
+        var first = start
+        while (first < exclusive && unchanged(first)) {
             first += 2
         }
-        if (first == limit) return
-        var end = limit
+        if (first == exclusive) return
+        var end = exclusive
         while (end > first + 2 && unchanged(end - 2)) {
             end -= 2
         }
