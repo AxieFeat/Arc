@@ -6,6 +6,15 @@ import arc.renderer.Fullscreen
 import arc.renderer.RenderFeature
 import arc.renderer.RenderGraphBuilder
 
+/**
+ * Composes linear scene lighting, HDR effects and optional display encoding in the render graph.
+ * Adjacent color transforms can execute together; other passes may still read the named `aces` or `fxaa` output.
+ *
+ * @param screen Borrowed fullscreen renderer, owned by the caller.
+ * @param scene Attachment supplying the input color and sampleable scene depth.
+ * @param environment Borrowed environment and probe textures for the orthographic screen-space effects.
+ * @param effects Enabled effects. Bloom and ACES require an RGBA16F input.
+ */
 class PostProcessing(
     private val screen: Fullscreen,
     private val scene: Attachment,
@@ -15,7 +24,8 @@ class PostProcessing(
 
     override fun setup(graph: RenderGraphBuilder) {
         val depth = graph.color
-        var output = scene.copy(depthStencil = false)
+        // Each fullscreen shader writes one resolved color, even when the scene uses MRT or MSAA.
+        val output = scene.copy(depthStencil = false, colors = 1, samples = 1)
         val hdr = scene.format == PixelFormat.RGBA16F
 
         val environmentShader = if (Effect.SSR in effects) REFLECTION else AMBIENT
@@ -23,10 +33,31 @@ class PostProcessing(
         if (Effect.SSAO in effects) graph.stage(output, "ssao", SSAO, depth)
         if (Effect.GTAO in effects) graph.stage(output, "gtao", GTAO, depth)
         if (hdr && Effect.BLOOM in effects) graph.stage(output, "bloom", BLOOM)
-        output = output.copy(format = PixelFormat.RGBA8)
-        if (hdr && Effect.ACES in effects) graph.stage(output, "aces", ACES)
-        if (Effect.FXAA in effects) graph.stage(output, "fxaa", FXAA)
-        if (Effect.GAMMA in effects) graph.stage(output, "gamma", GAMMA)
+        graph.finishColor(output, hdr)
+    }
+
+    private fun RenderGraphBuilder.finishColor(linear: Attachment, hdr: Boolean) {
+        val display = linear.copy(format = PixelFormat.RGBA8)
+        val fxaa = Effect.FXAA in effects
+        val gamma = Effect.GAMMA in effects
+        var encodeInput = color
+        var encodeBody = GAMMA
+        if (hdr && Effect.ACES in effects) {
+            // FXAA needs neighboring tone-mapped texels. Keep them linear at half precision until encoding.
+            stage(if (fxaa && gamma) linear else display, "aces", ACES)
+            encodeBody = ACES + GAMMA
+        }
+        if (fxaa) {
+            encodeInput = color
+            stage(display, "fxaa", FXAA)
+            encodeBody = FXAA + GAMMA
+        }
+        if (gamma) {
+            // Fuse the preceding transform with sRGB encoding. Its named standalone output stays
+            // available to other graph readers, but is culled unless one of them requests it.
+            color = encodeInput
+            stage(display, "gamma", encodeBody)
+        }
     }
 
     private fun RenderGraphBuilder.stage(
