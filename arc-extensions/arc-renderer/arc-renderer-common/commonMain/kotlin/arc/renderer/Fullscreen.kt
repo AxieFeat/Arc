@@ -5,6 +5,7 @@ import arc.asset.asRuntimeAsset
 import arc.graphics.DrawerMode
 import arc.graphics.RenderContext
 import arc.graphics.TextureSampling
+import arc.graphics.buildArrayAndClose
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.shader.ShaderInstance
@@ -33,11 +34,10 @@ class Fullscreen(private val context: RenderContext, private val embedded: Boole
     private val lifetime = DriverLifetime()
     private val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
     private val triangle = lifetime.acquire {
-        context.drawer.begin(DrawerMode.TRIANGLES, format).use {
-            it.addVertex(-1f, -1f, 0f)
-            it.addVertex(3f, -1f, 0f)
-            it.addVertex(-1f, 3f, 0f)
-            it.buildArray()
+        context.drawer.begin(DrawerMode.TRIANGLES, format, TRIANGLE_WORDS).buildArrayAndClose {
+            addVertex(-1f, -1f, 0f)
+            addVertex(3f, -1f, 0f)
+            addVertex(-1f, 3f, 0f)
         }
     }
     private val nearest = lifetime.acquire { context.device.createSampler(TextureSampling.NEAREST) }
@@ -78,6 +78,7 @@ class Fullscreen(private val context: RenderContext, private val embedded: Boole
 
     companion object {
 
+        private const val TRIANGLE_WORDS = 9
         private const val VERTEX = """
             #version 410
             layout(location = 0) in vec3 position;
