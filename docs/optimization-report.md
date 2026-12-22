@@ -346,3 +346,42 @@ and analog axes/sticks in declaration order. It never globally registers a
 device or transfers control to a replacement connection. Seven combined
 analog and callback scope tests passed, including neutral analog callbacks
 after disconnect and receiver closure after configuration failure.
+
+## Eleventh integration milestone
+
+- The model animation extension now compiles group tracks and actually
+  advances, samples and applies group transforms, instead of erasing
+  animated matrices during rendering. Tests cover invalid clips, delays,
+  loop/hold behavior, overlapping clip replacement and resource cleanup.
+  A half-complete translation in the previous model handler changed
+  zero pixels. On each real software GL, GLES and Vulkan backend the
+  corrected code changed exactly 34,020 pixels in the animated half and
+  zero in the untouched half; all rest-pose screenshots matched the old
+  implementation. Sixteen CPU/ownership tests passed. See the typed
+  [animation and group DSL](model-animation.md).
+- Explicit Vulkan uniform block updates now retain in-flight allocation
+  snapshots if the bytes are unchanged. Real 96 draws reduced uniform
+  allocations/mapped writes 96→16, copied bytes 1,536→256, descriptor
+  allocations/writes/binds 96→18, with all 25 GPU color samples exact.
+  An idle one-byte edit writes only that byte, no allocation. Completed
+  Vulkan submissions are credited even when rendering stops: a timer
+  final result no longer depends on unrelated rendering/readback; poll
+  uses nonblocking fence checks. Screenshot retirement avoids needless
+  busy-buffer renames (8→0 staging allocations, 16→8 native copies, same
+  64 readback bytes). Thirty-five native driver checks passed.
+- The [camera picking helper](ray-picking.md#picking-from-screen-coordinates)
+  prepares an inverse view-projection once for multiple top-left-origin
+  pixel picks, with normalized near-plane world rays. It accepts explicit
+  clip depth and reversed depth, rejects singular/nonfinite projections
+  and invalid viewports. Three CPU tests validate translated/rotated
+  camera center/corner rays, snapshot reuse and clip-depth conventions.
+- Actual full Gradle runtime at the preceding large integration discovered
+  422 tests: 409 passed, five optional allocation probes skipped, and
+  eight graphics startup failures all arose from eager OSHI hardware
+  discovery on a Linux host without sysfs, before any GPU operation.
+  Desktop device diagnostics now query optional hardware lazily and do
+  not fabricate values when OSHI cannot read a provider. The targeted
+  actual Gradle rerun of six modules used the same unmodified host and
+  opted into all five GL allocation probes: 205/205 passed, zero skipped
+  or failed and zero Vulkan validation diagnostics. A new complete
+  integration verification is in progress.
