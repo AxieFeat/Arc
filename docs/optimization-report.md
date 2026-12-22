@@ -30,7 +30,7 @@ The integrated benchmark repeated 832 B/op in each of the last three rounds. Use
 ./gradlew :arc-samples:benchmarkVertexLayout
 ```
 
-The benchmark source lives in `arc-samples/desktopTest/kotlin/arc/samples/VertexLayoutAllocationBenchmark.kt`. It also runs directly with the compiled desktop classpath if Gradle is unavailable.
+The benchmark source lives in `arc-samples/desktopTest/kotlin/arc/samples/vertexLayoutAllocationBenchmark.kt`. It also runs directly with the compiled desktop classpath if Gradle is unavailable.
 
 ## Verification scope
 
