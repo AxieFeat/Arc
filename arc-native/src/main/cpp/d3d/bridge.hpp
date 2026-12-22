@@ -1,6 +1,7 @@
 #pragma once
 #include "deviceProfile.hpp"
 #include "rgbaRows.hpp"
+#include "mappedRead.hpp"
 #include "packetWords.hpp"
 #include <bit>
 #include <jni.h>
@@ -115,8 +116,8 @@ JNI_CALL(jbyteArray, read, jint id, jint offset, jint size) {
 } catch (const PendingArrayRead&) { return nullptr; } FAILURE(nullptr)
 
 JNI_CALL(void, readInto, jint id, jint offset, jbyteArray output, jint destinationOffset, jint size) {
-    require(output && offset >= 0 && size >= 0 && destinationOffset >= 0 &&
-        destinationOffset <= env->GetArrayLength(output) - size, "Invalid destination or source range");
+    require(output && offset >= 0 && validReadbackDestination(env->GetArrayLength(output), destinationOffset, size),
+        "Invalid destination or source range");
     if (size == 0) return;
     gpu().read(id, offset, size, [&](const BYTE* source, UINT length) {
         writeBytes(env, output, destinationOffset, length, source);
