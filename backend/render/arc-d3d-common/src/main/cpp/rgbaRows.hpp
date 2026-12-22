@@ -37,3 +37,32 @@ void writeRgbaRows(std::uint8_t* destination, std::size_t pitch, std::size_t row
         first += count;
     }
 }
+
+// Deliver tightly packed top-to-bottom RGBA8 bytes from a mapped readback. A tight source is passed
+// directly to the consumer; a padded source never needs a second full-size native image.
+template<class Write>
+void readRgbaRows(const std::uint8_t* source, std::size_t pitch, std::size_t rowBytes, std::size_t rows, Write write) {
+    if (!source || !rowBytes || !rows || pitch < rowBytes || pitch > std::numeric_limits<std::size_t>::max() / rows) {
+        throw std::invalid_argument("Invalid RGBA readback layout");
+    }
+    if (pitch == rowBytes || rows == 1) {
+        write(0, rowBytes * rows, source);
+        return;
+    }
+    constexpr std::size_t scratchBytes = 64 * 1024;
+    const auto batchRows = std::min(rows, scratchBytes / rowBytes);
+    if (batchRows <= 1) {
+        for (std::size_t row = 0; row < rows; ++row) write(row * rowBytes, rowBytes, source + row * pitch);
+        return;
+    }
+
+    std::vector<std::uint8_t> batch(rowBytes * batchRows);
+    for (std::size_t first = 0; first < rows;) {
+        const auto count = std::min(batchRows, rows - first);
+        for (std::size_t row = 0; row < count; ++row) {
+            std::memcpy(batch.data() + row * rowBytes, source + (first + row) * pitch, rowBytes);
+        }
+        write(first * rowBytes, count * rowBytes, batch.data());
+        first += count;
+    }
+}

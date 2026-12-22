@@ -164,7 +164,8 @@ struct Device : Surface {
         verify();
     }
 
-    Bytes capture() {
+    template<class Copy>
+    auto capture(Copy copy) {
         const auto& image = textures.at(0).image;
         ComPtr<ID3D11Texture2D> staging;
         D3D11_TEXTURE2D_DESC desc{};
@@ -177,8 +178,9 @@ struct Device : Surface {
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         DX(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
-        auto data = pixels(mapped.pData, mapped.RowPitch);
-        context->Unmap(staging.Get(), 0);
+        auto data = readThenUnmap([&] { context->Unmap(staging.Get(), 0); }, [&] {
+            return copy(static_cast<const BYTE*>(mapped.pData), mapped.RowPitch, width, height);
+        });
         verify();
         return data;
     }
@@ -255,7 +257,8 @@ struct Device : Surface {
         return true;
     }
 
-    Bytes read(UINT id, UINT offset, UINT size) {
+    template<class Copy>
+    auto read(UINT id, UINT offset, UINT size, Copy copy) {
         auto resource = buffers.at(id).resource.Get();
         D3D11_BUFFER_DESC desc{};
         resource->GetDesc(&desc);
@@ -263,10 +266,9 @@ struct Device : Surface {
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         DX(context->Map(resource, 0, D3D11_MAP_READ, 0, &mapped));
-        auto start = static_cast<BYTE*>(mapped.pData) + offset;
-        Bytes data(start, start + size);
-        context->Unmap(resource, 0);
-        return data;
+        return readThenUnmap([&] { context->Unmap(resource, 0); }, [&] {
+            return copy(static_cast<const BYTE*>(mapped.pData) + offset, size);
+        });
     }
 
     void texture(UINT id, UINT w, UINT h, bool depth, const PixelUpload& upload) {

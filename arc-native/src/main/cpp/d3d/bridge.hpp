@@ -26,11 +26,18 @@ namespace {
         if (env->ExceptionCheck()) throw PendingArrayRead{};
     }
 
-    jbyteArray result(JNIEnv* env, const Bytes& data) {
-        auto array = env->NewByteArray(jsize(data.size()));
-        if (array) env->SetByteArrayRegion(array, 0, jsize(data.size()), reinterpret_cast<const jbyte*>(data.data()));
-        return array;
+    jbyteArray outputBytes(JNIEnv* env, std::uint64_t size) {
+        require(size <= std::uint64_t(std::numeric_limits<jsize>::max()), "Readback exceeds JVM byte-array capacity");
+        auto result = env->NewByteArray(jsize(size));
+        if (!result) throw PendingArrayRead{};
+        return result;
     }
+
+    void writeBytes(JNIEnv* env, jbyteArray result, std::size_t offset, std::size_t bytes, const BYTE* source) {
+        if (bytes) env->SetByteArrayRegion(result, jsize(offset), jsize(bytes), reinterpret_cast<const jbyte*>(source));
+        if (env->ExceptionCheck()) throw PendingArrayRead{};
+    }
+
 }
 
 #define JNI_CALL(type, name, ...) extern "C" JNIEXPORT type JNICALL ARC_METHOD(name)(JNIEnv* env, jobject, ##__VA_ARGS__) try
@@ -60,8 +67,16 @@ JNI_CALL(void, present, jboolean vsync) {
 } FAILURE()
 
 JNI_CALL(jbyteArray, capture) {
-    return result(env, gpu().capture());
-} FAILURE(nullptr)
+    return gpu().capture([&](const BYTE* source, UINT pitch, UINT width, UINT height) {
+        const auto pixels = std::uint64_t(width) * height;
+        require(pixels <= std::uint64_t(std::numeric_limits<jsize>::max()) / 4, "Capture exceeds JVM byte-array capacity");
+        auto output = outputBytes(env, pixels * 4);
+        readRgbaRows(source, pitch, std::size_t(width) * 4, height, [&](std::size_t offset, std::size_t bytes, const BYTE* rows) {
+            writeBytes(env, output, offset, bytes, rows);
+        });
+        return output;
+    });
+} catch (const PendingArrayRead&) { return nullptr; } FAILURE(nullptr)
 
 JNI_CALL(void, clear, jint id, jint flags, jfloat r, jfloat g, jfloat b, jfloat a) {
     const float color[] = {r, g, b, a};
@@ -92,8 +107,13 @@ JNI_CALL(jboolean, ready, jint id) {
 } FAILURE(false)
 
 JNI_CALL(jbyteArray, read, jint id, jint offset, jint size) {
-    return result(env, gpu().read(id, offset, size));
-} FAILURE(nullptr)
+    require(offset >= 0 && size >= 0, "Invalid readback range");
+    return gpu().read(id, offset, size, [&](const BYTE* source, UINT length) {
+        auto output = outputBytes(env, length);
+        writeBytes(env, output, 0, length, source);
+        return output;
+    });
+} catch (const PendingArrayRead&) { return nullptr; } FAILURE(nullptr)
 
 JNI_CALL(void, texture, jint id, jint width, jint height, jboolean depth, jbyteArray pixels) {
     require(width > 0 && height > 0, "Invalid texture dimensions");
