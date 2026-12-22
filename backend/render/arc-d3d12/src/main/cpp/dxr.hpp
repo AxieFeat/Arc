@@ -30,9 +30,9 @@ JNI_CALL(void, rayProgram, jint id, jbyteArray code, jobjectArray names, jint re
 } FAILURE()
 
 JNI_CALL(void, trace, jint program, jint scene, jint output, jint storage, jintArray parameters) {
-    Constants data{};
-    auto count = env->GetArrayLength(parameters);
-    require(size_t(count) <= data.size(), "DXR parameter limit exceeded");
-    env->GetIntArrayRegion(parameters, 0, count, reinterpret_cast<jint*>(data.data()));
-    gpu().trace(program, scene, output, storage, data);
+    require(parameters != nullptr, "Missing DXR parameters");
+    const auto data = readRayParameters<jint>(env->GetArrayLength(parameters), [&](jint* words, std::size_t count) {
+        env->GetIntArrayRegion(parameters, 0, jsize(count), words);
+    });
+    if (!env->ExceptionCheck()) gpu().trace(program, scene, output, storage, data);
 } FAILURE()

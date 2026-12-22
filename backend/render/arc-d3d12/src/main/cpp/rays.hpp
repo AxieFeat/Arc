@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rayBuildKey.hpp"
+#include "rayParameters.hpp"
 
 struct Structure {
     Resource resource;
@@ -187,7 +188,7 @@ struct Rays : Commands {
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         parameters[0].Descriptor.ShaderRegister = 0;
         parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        parameters[1].Constants = {0, 0, sizeof(Constants) / 4};
+        parameters[1].Constants = {0, 0, UINT(rayParameterWords)};
         parameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameters[2].DescriptorTable = {1, &range};
         D3D12_ROOT_SIGNATURE_DESC root{3, parameters, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
@@ -249,7 +250,9 @@ struct Rays : Commands {
         rayPrograms.emplace(id, std::move(result));
     }
 
-    void trace(UINT program, UINT scene, UINT output, UINT storageId, const Constants& data) {
+    template<class Word>
+    void trace(UINT program, UINT scene, UINT output, UINT storageId, const std::array<Word, rayParameterWords>& data) {
+        static_assert(sizeof(Word) == 4);
         require(frame && frame->cursor <= capacity - 2, "DXR needs two frame descriptors");
         auto& shader = rayPrograms.at(program);
         auto& target = textures.at(output);
@@ -278,7 +281,7 @@ struct Rays : Commands {
         list->SetComputeRootDescriptorTable(2, gpu);
         if (shader.query) {
             list->SetPipelineState(shader.query.Get());
-            list->Dispatch(UINT((image.Width + 7) / 8), (image.Height + 7) / 8, 1);
+            list->Dispatch(queryGroups(UINT(image.Width)), queryGroups(image.Height), 1);
         } else {
             const auto start = shader.table->GetGPUVirtualAddress();
             D3D12_DISPATCH_RAYS_DESC desc{};

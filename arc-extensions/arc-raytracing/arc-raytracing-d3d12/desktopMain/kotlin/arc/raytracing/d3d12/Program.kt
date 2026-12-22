@@ -5,6 +5,8 @@ import arc.graphics.StorageImage
 import arc.raytracing.RayTracingPipeline
 import arc.raytracing.RayTracingScene
 
+private const val MAX_PARAMETER_WORDS = 32
+
 internal class Program(
     private val owner: DxrDevice,
     path: String,
@@ -25,6 +27,7 @@ internal class Program(
     override fun traceRays(scene: RayTracingScene, target: StorageImage, storage: GraphicsBuffer, parameters: IntArray) {
         check(!closed)
         driver.checkFrame()
+        require(parameters.size <= MAX_PARAMETER_WORDS) { "DXR accepts at most $MAX_PARAMETER_WORDS parameter words" }
         require(scene is Scene && scene.owner === owner)
         scene.checkBuilt()
         driver.bridge.trace(id, scene.structure.id, driver.storage(target), driver.storage(storage), parameters)
