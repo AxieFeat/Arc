@@ -14,7 +14,9 @@ import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.forEachPosedMesh
 import arc.model.animation.AnimationChannel
 import arc.model.animation.AnimationLoopMode
+import arc.model.cube.CubeFace
 import arc.model.cube.SimpleCube
+import arc.model.cube.SimpleCubeFace
 import arc.model.texture.ModelTexture
 import arc.renderer.Material
 import arc.renderer.RenderStats
@@ -24,6 +26,7 @@ import arc.util.Color
 import arc.util.provider.register
 import com.ditchoom.buffer.PlatformBuffer
 import korlibs.math.geom.Matrix4
+import korlibs.math.geom.Vector2I
 import korlibs.math.geom.Vector3F
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -159,6 +162,37 @@ class ModelHandlerTest {
     }
 
     @Test
+    fun releasesGpuOnWriterFailure() {
+        val built = model(texture) {
+            for (name in listOf("first", "second")) {
+                group(name) { cube { setTo(1f, 1f, 1f); faces(Face.NORTH) {} } }
+            }
+        }
+        uploads.failWriterCloseAt = 2
+        uploads.failGpuCloseAt = 2
+        val error = assertFailsWith<IllegalStateException> { ModelHandler.of(uploads, built) }
+        assertSame(uploads.writerFailure, error)
+        assertEquals(listOf(uploads.gpuFailure), error.suppressedExceptions)
+        assertEquals(2, uploads.closed)
+        assertEquals(1, atlas.closed)
+    }
+
+    @Test
+    fun preservesGeometryWriteFailure() {
+        val badUv = IllegalArgumentException("Invalid fixture UV")
+        val face = object : CubeFace by SimpleCubeFace() {
+            override val uvMin: Vector2I get() = throw badUv
+        }
+        val cube = SimpleCube(to = Vector3F.ONE, faces = mutableMapOf(Face.NORTH to face))
+        uploads.failWriterCloseAt = 1
+        val error = assertFailsWith<IllegalArgumentException> { ModelHandler.of(uploads, model(texture) { addCube(cube) }) }
+        assertSame(badUv, error)
+        assertEquals(listOf(uploads.writerFailure), error.suppressedExceptions)
+        assertEquals(0, uploads.closed)
+        assertEquals(1, atlas.closed)
+    }
+
+    @Test
     fun keepsRotatedCubeBounds() {
         val cube = SimpleCube(to = Vector3F(2f, 1f, 1f), rotation = Vector3F(0f, 0f, 90f))
         assertEquals(-1f, cube.aabb.min.x, 0.00001f)
@@ -214,12 +248,23 @@ class ModelHandlerTest {
 
         val words = mutableListOf<Int>()
         var failAt = 0
+        var failWriterCloseAt = 0
+        var failGpuCloseAt = 0
+        val writerFailure = IllegalStateException("Test writer did not close")
+        val gpuFailure = IllegalStateException("Test GPU close failed")
         var closed = 0
         private var uploads = 0
 
         override fun begin(mode: DrawerMode, format: VertexFormat, bufferSize: Int): DrawBuffer {
             words.add(bufferSize)
-            return DrawBuffer.of(mode, format, bufferSize)
+            val writer = DrawBuffer.of(mode, format, bufferSize)
+            if (words.size != failWriterCloseAt) return writer
+            return object : DrawBuffer by writer {
+                override fun close() {
+                    writer.close()
+                    throw writerFailure
+                }
+            }
         }
 
         override fun draw(buffer: VertexBuffer) = error("Unexpected draw")
@@ -227,7 +272,8 @@ class ModelHandlerTest {
 
         override fun create(mode: DrawerMode, format: VertexFormat, buffer: PlatformBuffer, vertices: Int): VertexBuffer {
             uploads++
-            check(uploads != failAt) { "Expected upload failure" }
+            val ordinal = uploads
+            check(ordinal != failAt) { "Expected upload failure" }
             assertTrue(vertices == 0 || buffer.remaining() >= vertices * format.nextOffset)
             return object : VertexBuffer {
                 override val mode = mode
@@ -236,7 +282,10 @@ class ModelHandlerTest {
                 override val size = vertices * format.nextOffset
                 override fun bind() = Unit
                 override fun unbind() = Unit
-                override fun cleanup() { closed++ }
+                override fun cleanup() {
+                    closed++
+                    if (ordinal == failGpuCloseAt) throw gpuFailure
+                }
                 override fun write(buffer: PlatformBuffer, vertices: Int) = error("Unexpected rewrite")
             }
         }

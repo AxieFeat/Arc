@@ -1,5 +1,7 @@
 package arc.graphics
 
+import arc.graphics.vertex.VertexBuffer
+import arc.graphics.vertex.VertexConsumer
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.model.Face
@@ -14,7 +16,7 @@ import korlibs.math.geom.Vector3F
 internal class SimpleModelSection(
     private val drawer: Drawer,
     private val groupName: String?,
-    private val atlas: TextureAtlas,
+    atlas: TextureAtlas,
     private val pivot: Vector3F,
     private val section: List<Cube>
 ) {
@@ -33,7 +35,7 @@ internal class SimpleModelSection(
 
     private var currentAnimation: SimpleAnimationProcessor? = null
 
-    val buffer = if (section.any { it.faces.isNotEmpty() }) generateBuffer(atlas).use { it.build() } else null
+    val buffer = if (section.any { it.faces.isNotEmpty() }) upload(atlas) else null
 
     fun tick(delta: Float): Boolean {
         val player = currentAnimation ?: return false
@@ -82,21 +84,16 @@ internal class SimpleModelSection(
         return world
     }
 
-    private fun generateBuffer(atlas: TextureAtlas): DrawBuffer {
+    private fun upload(atlas: TextureAtlas): VertexBuffer {
         val faces = section.sumOf { it.faces.size.toLong() }
         val wordsPerFace = TRIANGLE.size.toLong() * vertexFormat.nextOffset / Float.SIZE_BYTES
         require(faces <= Int.MAX_VALUE / Float.SIZE_BYTES / wordsPerFace) { "Model section is too large" }
-        val buffer = drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, (faces * wordsPerFace).toInt()))
-        try {
-            writeGeometry(buffer, atlas)
-            return buffer
-        } catch (failure: Throwable) {
-            buffer.close()
-            throw failure
+        return drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, (faces * wordsPerFace).toInt())).buildAndClose {
+            writeGeometry(this, atlas)
         }
     }
 
-    private fun writeGeometry(buffer: DrawBuffer, atlas: TextureAtlas) {
+    private fun writeGeometry(buffer: VertexConsumer, atlas: TextureAtlas) {
         section.forEachIndexed { cubeIndex, cube ->
             val transform = boxes[cubeIndex].transform
             for ((face, settings) in cube.faces) {
