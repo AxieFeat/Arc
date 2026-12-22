@@ -2,6 +2,7 @@
 package arc.webgl
 
 import arc.graphics.CanvasProgram
+import arc.graphics.canvasRgba8Pixels
 import arc.graphics.toJsFloats
 
 /** GPU objects owned by one linked renderer; frame state is borrowed separately. */
@@ -18,15 +19,19 @@ internal external interface WebGlResources : JsAny {
     fun close()
 }
 
-internal fun allocateResources(gl: JsAny, program: CanvasProgram): WebGlResources = uploadResources(
-    gl,
-    ownedResources(gl),
-    program.vertex,
-    program.fragment,
-    program.vertices.toJsFloats(),
-    program.packedColors(),
-    program.image,
-)
+internal fun allocateResources(gl: JsAny, program: CanvasProgram): WebGlResources {
+    val pixels = canvasRgba8Pixels(program.image)
+    return uploadResources(
+        gl,
+        ownedResources(gl),
+        program.vertex,
+        program.fragment,
+        program.vertices.toJsFloats(),
+        program.packedColors(),
+        program.image,
+        pixels,
+    )
+}
 
 // Keep the escaping cleanup method outside the upload scope: it must own native handles,
 // not the source image, shader strings or staging arrays shared by the setup helpers.
@@ -57,16 +62,21 @@ private fun uploadResources(
     vertices: JsAny,
     colors: JsAny,
     image: JsAny,
+    pixels: JsAny?,
 ): WebGlResources = js("""{
     // DOM layout and video display sizes need not equal the pixels uploaded by texImage2D.
     // ImageBitmap, ImageData and canvas expose exact backing dimensions; DOM media may not.
     const browserSized = 'naturalWidth' in image || 'videoWidth' in image || 'codedWidth' in image;
     const width = image.width, height = image.height;
+    // Typed uploads also have to query and restore two host pixel-store settings. Keep small images on the native source path.
+    const minTypedBytes = 512 * 1024;
+    const typed = pixels && pixels.byteLength >= minTypedBytes && (gl.unpackColorSpace ?? 'srgb') === 'srgb' ? pixels : null;
     if (!browserSized) {
         const maximum = gl.getParameter(gl.MAX_TEXTURE_SIZE);
         if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > maximum || height > maximum) {
             throw Error('Image dimensions are outside the WebGL2 texture limits');
         }
+        if (pixels && pixels.byteLength !== width * height * 4) throw Error('ImageData storage does not match its RGBA8 dimensions');
     }
 
     const required = (object, kind) => {
@@ -126,7 +136,8 @@ private fun uploadResources(
         if (!browserSized) {
             gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
             if (!gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_IMMUTABLE_FORMAT)) throw Error('WebGL2 texture allocation failed');
-            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            if (typed) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, typed);
+            else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
             return;
         }
         // Let the browser determine srcset/SVG/video backing pixels, then validate the resulting
@@ -144,10 +155,14 @@ private fun uploadResources(
         }
     };
     const uploadImage = () => {
-        // TexImageSource already describes its stride. Only the 2D subrect, DOM conversion and PBO states matter here.
+        // DOM images supply their own stride. A typed RGBA8 view also obeys the host row length and byte alignment.
         const parameters = [gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_FLIP_Y_WEBGL,
             gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_COLORSPACE_CONVERSION_WEBGL];
         const defaults = [0, 0, false, false, gl.BROWSER_DEFAULT_WEBGL];
+        if (typed) {
+            parameters.push(gl.UNPACK_ROW_LENGTH, gl.UNPACK_ALIGNMENT);
+            defaults.push(0, 4);
+        }
         const saved = parameters.map(parameter => gl.getParameter(parameter));
         const bound = gl.getParameter(gl.TEXTURE_BINDING_2D);
         const unpack = gl.getParameter(gl.PIXEL_UNPACK_BUFFER_BINDING);

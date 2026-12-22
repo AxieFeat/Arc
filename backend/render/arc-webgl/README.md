@@ -20,4 +20,6 @@ Uploads borrow the input image and temporary typed arrays only for setup; the re
 
 The browser owns context restoration. On `webglcontextlost`, the application decides whether to prevent the default and wait for restoration. On `webglcontextrestored`, construct a fresh renderer from the original CPU-side program and image. A renderer from the previous context generation cannot draw after restoration. WebGL2 cannot run the optional compute stage of a canvas program.
 
+sRGB RGBA8 `ImageData` of at least 512 KiB uploads its original typed view when the context also unpacks to sRGB. Smaller images keep the native image path, avoiding two additional pixel-store queries. Arc temporarily uses tightly packed rows and restores the host's unpack row length and alignment afterwards, including for subviews with a nonzero byte offset. Browser color conversion remains active for Display-P3 sources or unpack destinations, floating-point pixels and other external images.
+
 Run the browser contracts with `./gradlew :arc-webgl:wasmJsBrowserTest` and a Chromium installation (`CHROME_BIN` if needed). The module's trusted local headless launcher uses ANGLE/SwiftShader, so the tests can read back actual WebGL pixels and exercise context loss without a physical GPU. An explicit-GC test also checks that the renderer can still draw after all three upload inputs become unreachable.
