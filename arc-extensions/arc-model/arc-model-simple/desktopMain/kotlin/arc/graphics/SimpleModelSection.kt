@@ -17,9 +17,10 @@ import korlibs.math.geom.Vector3F
 internal class SimpleModelSection(
     private val drawer: Drawer,
     private val groupName: String?,
-    atlas: TextureAtlas,
+    atlas: TextureAtlas?,
     private val pivot: Vector3F,
-    private val section: List<Cube>
+    private val section: List<Cube>,
+    faceCount: Long
 ) {
 
     private val boxes = section.map(ModelBounds::Box)
@@ -28,15 +29,9 @@ internal class SimpleModelSection(
     private var cachedRoot: Matrix4? = null
     private var world = Matrix4.IDENTITY
 
-    private val vertexFormat = VertexFormat.builder()
-        .add(VertexFormatElement.POSITION)
-        .add(VertexFormatElement.UV)
-        .add(VertexFormatElement.COLOR)
-        .build()
-
     private var currentAnimation: SimpleAnimationProcessor? = null
 
-    val buffer = if (section.any { it.faces.isNotEmpty() }) upload(atlas) else null
+    val buffer = if (faceCount > 0L) upload(checkNotNull(atlas), faceCount) else null
 
     fun tick(delta: Float): Boolean {
         val player = currentAnimation ?: return false
@@ -85,8 +80,12 @@ internal class SimpleModelSection(
         return world
     }
 
-    private fun upload(atlas: TextureAtlas): VertexBuffer {
-        val faces = section.sumOf { it.faces.size.toLong() }
+    private fun upload(atlas: TextureAtlas, faces: Long): VertexBuffer {
+        val vertexFormat = VertexFormat.builder()
+            .add(VertexFormatElement.POSITION)
+            .add(VertexFormatElement.UV)
+            .add(VertexFormatElement.COLOR)
+            .build()
         val wordsPerFace = TRIANGLE.size.toLong() * vertexFormat.nextOffset / Float.SIZE_BYTES
         require(faces <= Int.MAX_VALUE / Float.SIZE_BYTES / wordsPerFace) { "Model section is too large" }
         return drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, (faces * wordsPerFace).toInt())).buildAndClose {

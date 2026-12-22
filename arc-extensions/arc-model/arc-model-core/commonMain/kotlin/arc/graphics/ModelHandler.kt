@@ -45,7 +45,7 @@ interface ModelHandler : Cleanable, MeshProvider {
     fun tick(delta: Float)
 
     /**
-     * Render this model via specific shader.
+     * Render this model with the supplied shader. A simple handler with no drawable faces does not bind the shader or allocate an atlas.
      *
      * @param shader Shader for rendering.
      */

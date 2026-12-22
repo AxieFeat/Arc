@@ -15,23 +15,26 @@ import kotlin.uuid.Uuid
 
 internal class SimpleModelHandler(override val drawer: Drawer, override val model: Model) : ModelHandler, PosedMeshProvider {
 
-    private data class Part(val name: String?, val pivot: Vector3F, val cubes: List<Cube>)
+    private class Part(val name: String?, val pivot: Vector3F, val cubes: List<Cube>) {
+
+        val faceCount = cubes.sumOf { it.faces.size.toLong() }
+    }
 
     private var matrix = Matrix4.IDENTITY
     private var cachedBounds: AABB? = null
     private var closed = false
     private val definitions = model.animations.toList()
     private val clips = mutableMapOf<String, AnimationClip>()
-    private val texture: TextureAtlas
+    private val texture: TextureAtlas?
     private val sections: ArrayList<SimpleModelSection>
 
     init {
         val parts = groupParts()
         sections = ArrayList(parts.size)
-        texture = model.texture.toAtlasTexture()
+        texture = if (parts.any { it.faceCount > 0L }) model.texture.toAtlasTexture() else null
         try {
             for (part in parts) {
-                sections.add(SimpleModelSection(drawer, part.name, texture, part.pivot, part.cubes))
+                sections.add(SimpleModelSection(drawer, part.name, texture, part.pivot, part.cubes, part.faceCount))
             }
         } catch (failure: Throwable) {
             release()?.let(failure::addSuppressed)
@@ -51,7 +54,7 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
         }
 
     private val drawableSections by lazy(LazyThreadSafetyMode.NONE) {
-        sections.filter { it.buffer != null }
+        if (sections.all { it.buffer != null }) sections else sections.filter { it.buffer != null }
     }
 
     private val restMeshes by lazy(LazyThreadSafetyMode.NONE) {
@@ -61,7 +64,7 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
     override val meshes: List<Mesh>
         get() {
             checkOpen()
-            return restMeshes
+            return if (texture == null) emptyList() else restMeshes
         }
 
     override fun meshTransform(index: Int): Matrix4 {
@@ -79,15 +82,16 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
 
     override fun render(shader: ShaderInstance) {
         checkOpen()
+        val atlas = texture ?: return
         shader.bind()
         try {
-            texture.bind()
+            atlas.bind()
             try {
-                for (section in sections) {
+                for (section in drawableSections) {
                     section.render(matrix)
                 }
             } finally {
-                texture.unbind()
+                atlas.unbind()
             }
         } finally {
             shader.unbind()
@@ -173,7 +177,7 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
         for (index in sections.indices.reversed()) {
             sections[index].buffer?.let(::close)
         }
-        close(texture)
+        texture?.let(::close)
         return first
     }
 
