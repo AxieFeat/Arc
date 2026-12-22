@@ -157,7 +157,8 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
             instancing = true,
             baseVertex = baseVertex,
             firstInstance = true,
-            readback = true
+            readback = true,
+            triangleFans = true
         )
     }
 }

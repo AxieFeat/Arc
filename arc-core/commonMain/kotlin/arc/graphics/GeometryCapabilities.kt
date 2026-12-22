@@ -68,5 +68,16 @@ data class GeometryCapabilities(
     /**
      * Indirect records may select a nonzero first instance.
      */
-    val indirectFirstInstance: Boolean = false
+    val indirectFirstInstance: Boolean = false,
+
+    /**
+     * Required byte alignment of a vertex binding stride. A value of one imposes no extra alignment.
+     * Attribute format alignment and stride limits still apply.
+     */
+    val minVertexStrideAlignment: Int = 1,
+
+    /**
+     * Triangle fan primitives are available without application-side conversion to triangle lists.
+     */
+    val triangleFans: Boolean = false
 )
