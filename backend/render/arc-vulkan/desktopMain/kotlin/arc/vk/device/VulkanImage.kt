@@ -140,23 +140,55 @@ internal class VulkanImage(
 
     companion object {
 
+        fun transitionAttachments(stack: MemoryStack, command: VkCommandBuffer, images: List<VulkanImage>) {
+            var start = 0
+            while (start < images.size) {
+                val first = images[start]
+                val from = first.layout
+                val to = if (first.depth) VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL else VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+                var end = start + 1
+                // Only combine barriers with identical stage/access scopes. Sampling just one MRT output must not stall unrelated colors.
+                while (end < images.size && images[end].layout == from && images[end].depth == first.depth) {
+                    end++
+                }
+                val barriers = VkImageMemoryBarrier.calloc(end - start, stack)
+                for (index in start until end) {
+                    val image = images[index]
+                    barriers[index - start].transition(image.handle, image.aspect, from, to)
+                }
+                recordBarriers(command, barriers, from, to, first.device.physical.profile.compute)
+                for (index in start until end) {
+                    images[index].layout = to
+                }
+                start = end
+            }
+        }
+
         @Suppress("LongParameterList") // The argument list follows the native call signature.
         fun barrier(command: VkCommandBuffer, image: Long, aspect: Int, from: Int, to: Int, compute: Boolean = false) {
             MemoryStack.stackPush().use { stack ->
-                val barrier = VkImageMemoryBarrier.calloc(1, stack).`sType$Default`()
-                    .oldLayout(from)
-                    .newLayout(to)
-                    .srcAccessMask(access(from))
-                    .dstAccessMask(access(to))
-                    .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                    .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                    .image(image)
-                barrier.subresourceRange().set(aspect, 0, 1, 0, 1)
-
-                val destination = stages(to, compute)
-                val source = if (from == VK_IMAGE_LAYOUT_UNDEFINED) destination else stages(from, compute)
-                vkCmdPipelineBarrier(command, source, destination, 0, null, null, barrier)
+                val barriers = VkImageMemoryBarrier.calloc(1, stack)
+                barriers[0].transition(image, aspect, from, to)
+                recordBarriers(command, barriers, from, to, compute)
             }
+        }
+
+        private fun VkImageMemoryBarrier.transition(image: Long, aspect: Int, from: Int, to: Int) {
+            `sType$Default`()
+                .oldLayout(from)
+                .newLayout(to)
+                .srcAccessMask(access(from))
+                .dstAccessMask(access(to))
+                .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                .image(image)
+            subresourceRange().set(aspect, 0, 1, 0, 1)
+        }
+
+        private fun recordBarriers(command: VkCommandBuffer, barriers: VkImageMemoryBarrier.Buffer, from: Int, to: Int, compute: Boolean) {
+            val destination = stages(to, compute)
+            val source = if (from == VK_IMAGE_LAYOUT_UNDEFINED) destination else stages(from, compute)
+            vkCmdPipelineBarrier(command, source, destination, 0, null, null, barriers)
         }
 
         private fun stages(layout: Int, compute: Boolean): Int = when (layout) {
