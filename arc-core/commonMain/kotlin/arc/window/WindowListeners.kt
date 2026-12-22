@@ -21,13 +21,17 @@ internal class WindowListeners {
         entries = (entries + entry).sortedByDescending { it.boundary.priority }
 
         return AutoCloseable {
-            entry.active = false
-            entries = entries - entry
+            if (entry.active) {
+                entry.active = false
+                entries = entries - entry
+            }
         }
     }
 
     fun deliver(event: WindowEvent, boundary: Boundary?): Boundary? {
-        for (entry in entries) {
+        val snapshot = entries
+        for (index in snapshot.indices) {
+            val entry = snapshot[index]
             val layer = entry.boundary
             if (!entry.active || boundary?.allows(layer.priority, layer.order) == false) continue
             if (entry.callback(event) && event !is FocusEvent) return layer
