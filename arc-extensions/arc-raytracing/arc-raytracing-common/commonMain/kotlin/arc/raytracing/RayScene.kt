@@ -22,7 +22,10 @@ abstract class RayScene(private val limit: Int) : RayTracingScene {
             val source = entries.values.iterator()
             return object : Iterator<RayTracingInstance> {
                 override fun hasNext() = source.hasNext()
-                override fun next() = source.next()
+                override fun next(): RayTracingInstance {
+                    if (!hasNext()) throw NoSuchElementException()
+                    return source.next()
+                }
             }
         }
     }
