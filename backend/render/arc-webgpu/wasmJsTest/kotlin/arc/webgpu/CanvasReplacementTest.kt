@@ -10,7 +10,7 @@ import kotlin.test.assertFails
 internal class CanvasReplacementTest {
 
     @Test
-    fun closingPreviousRendererLeavesNewRendererDrawable() = runTest {
+    fun closesWithoutLosingNewRenderer() = runTest {
         val host = recordingHost()
         val program = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment")
         val errors = mutableListOf<String>()
@@ -41,7 +41,7 @@ internal class CanvasReplacementTest {
     }
 
     @Test
-    fun directHostReconfigurationInvalidatesOpenAndFutureFrames() = runTest {
+    fun invalidatesOldDeviceFrames() = runTest {
         val host = recordingHost()
         val program = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment")
         val renderer = createRenderer(host.canvas, program, ::error, host.platform)

@@ -6,18 +6,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private const val FRAME_FORMAT = "rgba8unorm"
+
 internal class CanvasBindingsTest {
 
     @Test
-    fun replacingRendererTransfersOwnershipBeforeOldRendererCloses() {
+    fun replacementTakesOwnership() {
         val bindings = canvasBindings()
         val canvas = context()
         val otherCanvas = context()
         val first = device()
         val second = device()
-        bindings.configure(canvas, first, "rgba8unorm")
-        bindings.configure(otherCanvas, first, "rgba8unorm")
-        bindings.configure(canvas, second, "rgba8unorm")
+        bindings.configure(canvas, first, FRAME_FORMAT)
+        bindings.configure(otherCanvas, first, FRAME_FORMAT)
+        bindings.configure(canvas, second, FRAME_FORMAT)
         assertFalse(bindings.owns(canvas, first))
         assertTrue(bindings.owns(canvas, second))
 
@@ -31,11 +33,11 @@ internal class CanvasBindingsTest {
     }
 
     @Test
-    fun releasingRendererDoesNotUnconfigureAnExternalDevice() {
+    fun preservesExternalDevice() {
         val bindings = canvasBindings()
         val canvas = context()
         val first = device()
-        bindings.configure(canvas, first, "rgba8unorm")
+        bindings.configure(canvas, first, FRAME_FORMAT)
         canvas.replaceExternally(device())
         assertFalse(bindings.owns(canvas, first))
         bindings.release(canvas, first)
@@ -44,14 +46,14 @@ internal class CanvasBindingsTest {
     }
 
     @Test
-    fun olderContextsStillTrackEngineManagedReplacements() {
+    fun tracksManagedReplacements() {
         val bindings = canvasBindings()
         val canvas = context()
         canvas.hideConfigurationQuery()
         val first = device()
         val second = device()
-        bindings.configure(canvas, first, "rgba8unorm")
-        bindings.configure(canvas, second, "rgba8unorm")
+        bindings.configure(canvas, first, FRAME_FORMAT)
+        bindings.configure(canvas, second, FRAME_FORMAT)
         assertFalse(bindings.owns(canvas, first))
         assertTrue(bindings.owns(canvas, second))
         bindings.release(canvas, first)
