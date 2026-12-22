@@ -9,11 +9,11 @@ import arc.graphics.toJsFloats
 import kotlinx.coroutines.await
 import kotlin.js.Promise
 
-private val runtime = nativeRuntime(canvasBindings(), webGpuDeviceOwner(), webGpuFrames(), webGpuScenePages(), webGpuSceneLookup())
+private val runtime = nativeRuntime(canvasBindings(), webGpuDeviceOwner(), webGpuFrames(), webGpuScenePages(), webGpuImageUpload())
 
 @Suppress("UnusedParameter") // Keep private native helpers together at the asynchronous setup boundary.
-private fun nativeRuntime(bindings: CanvasBindings, own: JsAny, frames: JsAny, pages: JsAny, lookup: JsAny): JsAny =
-    js("({bindings,own,frames,pages,lookup})")
+private fun nativeRuntime(bindings: CanvasBindings, own: JsAny, frames: JsAny, pages: JsAny, uploadImage: JsAny): JsAny =
+    js("({bindings,own,frames,pages,uploadImage})")
 
 /**
  * Device selection is asynchronous. Cancellation also retires a late device.
@@ -66,7 +66,7 @@ private fun create(
 ): Promise<CanvasCommands> = js("""{
     return (async () => {
         const {gpu, buffers:GPUBufferUsage, textures:GPUTextureUsage, stages} = platform;
-        const {bindings, own, frames, pages, lookup} = runtime;
+        const {bindings, own, frames, pages, uploadImage} = runtime;
         if (!gpu) throw Error('WebGPU unavailable');
         const adapter = await gpu.requestAdapter();
         if (!adapter) throw Error('WebGPU adapter unavailable');
@@ -116,11 +116,7 @@ private fun create(
                 queue.submit([commands.finish()]);
             }
 
-            const texture = device.createTexture({
-                size:extent, format:'rgba8unorm',
-                usage:GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT
-            });
-            queue.copyExternalImageToTexture({source:image}, {texture}, extent);
+            const texture = uploadImage(device, image, extent, GPUTextureUsage);
             const view = texture.createView(), sampler = device.createSampler();
             const sceneLayout = pages.layout(device, stages);
             const pipeline = await device.createRenderPipelineAsync({
@@ -139,7 +135,7 @@ private fun create(
             request.signal.throwIfAborted();
             const context = owner.configure(canvas, format);
             const storage = pages.storage(device, sceneLayout, view, sampler, GPUBufferUsage);
-            return frames(device, context, pipeline, points, instances, owner, storage, lookup());
+            return frames(device, context, pipeline, points, instances, owner, storage);
         } catch (failure) {
             owner.close();
             throw failure;
