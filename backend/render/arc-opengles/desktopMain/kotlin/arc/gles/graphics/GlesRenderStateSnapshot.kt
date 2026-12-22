@@ -40,19 +40,13 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
     private val drawFramebuffer = GLES20.glGetInteger(GLES30.GL_DRAW_FRAMEBUFFER_BINDING)
     private val readFramebuffer = GLES20.glGetInteger(GLES30.GL_READ_FRAMEBUFFER_BINDING)
     private val renderbuffer = GLES20.glGetInteger(GLES30.GL_RENDERBUFFER_BINDING)
-    private val blendSource = GLES20.glGetInteger(GLES30.GL_BLEND_SRC_RGB)
-    private val blendDestination = GLES20.glGetInteger(GLES30.GL_BLEND_DST_RGB)
-    private val blendSourceAlpha = GLES20.glGetInteger(GLES30.GL_BLEND_SRC_ALPHA)
-    private val blendDestinationAlpha = GLES20.glGetInteger(GLES30.GL_BLEND_DST_ALPHA)
-    private val blendEquation = GLES20.glGetInteger(GLES30.GL_BLEND_EQUATION_RGB)
-    private val blendAlphaEquation = GLES20.glGetInteger(GLES30.GL_BLEND_EQUATION_ALPHA)
+    private val drawOutputs = GlesDrawOutputState()
     private val blendColor = floats(GLES30.GL_BLEND_COLOR, 4)
     private val depthMask = GLES20.glGetInteger(GLES20.GL_DEPTH_WRITEMASK) != 0
     private val depthFunction = GLES20.glGetInteger(GLES20.GL_DEPTH_FUNC)
     private val depthRange = floats(GLES20.GL_DEPTH_RANGE, 2)
     private val cullFace = GLES20.glGetInteger(GLES20.GL_CULL_FACE_MODE)
     private val frontFace = GLES20.glGetInteger(GLES20.GL_FRONT_FACE)
-    private val colorMask = integers(GLES20.GL_COLOR_WRITEMASK, 4)
     private val clearColor = floats(GLES20.GL_COLOR_CLEAR_VALUE, 4)
     private val clearDepth = GLES20.glGetFloat(GLES20.GL_DEPTH_CLEAR_VALUE)
     private val clearStencil = GLES20.glGetInteger(GLES20.GL_STENCIL_CLEAR_VALUE)
@@ -103,8 +97,7 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         GLES20.glPolygonOffset(offsetFactor, offsetUnits)
         sampleMasks?.forEachIndexed { index, value -> GLES31.glSampleMaski(index, value) }
 
-        GLES30.glBlendFuncSeparate(blendSource, blendDestination, blendSourceAlpha, blendDestinationAlpha)
-        GLES30.glBlendEquationSeparate(blendEquation, blendAlphaEquation)
+        drawOutputs.restore()
         GLES30.glBlendColor(blendColor[0], blendColor[1], blendColor[2], blendColor[3])
 
         GLES20.glDepthMask(depthMask)
@@ -112,7 +105,6 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         GLES20.glDepthRangef(depthRange[0], depthRange[1])
         GLES20.glCullFace(cullFace)
         GLES20.glFrontFace(frontFace)
-        GLES20.glColorMask(colorMask[0] != 0, colorMask[1] != 0, colorMask[2] != 0, colorMask[3] != 0)
 
         GLES20.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3])
         GLES20.glClearDepthf(clearDepth)
@@ -129,7 +121,7 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         private const val STENCIL_PASS_INDEX = 6
 
         private val CAPABILITIES = intArrayOf(
-            GLES20.GL_BLEND, GLES20.GL_DEPTH_TEST, GLES20.GL_CULL_FACE, GLES20.GL_SCISSOR_TEST,
+            GLES20.GL_DEPTH_TEST, GLES20.GL_CULL_FACE, GLES20.GL_SCISSOR_TEST,
             GLES20.GL_STENCIL_TEST, GLES20.GL_POLYGON_OFFSET_FILL, GLES20.GL_DITHER, GLES30.GL_RASTERIZER_DISCARD,
             GLES20.GL_SAMPLE_ALPHA_TO_COVERAGE, GLES20.GL_SAMPLE_COVERAGE,
         )
