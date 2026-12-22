@@ -303,9 +303,10 @@ struct Device : Surface {
                 p.code->GetBufferSize(), &format));
         }
         context->IASetInputLayout(format.Get());
-        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        context->IASetVertexBuffers(0, 1, buffers.at(d.vertex).GetAddressOf(), &d.stride, &d.offset);
-        if (d.instances) context->IASetVertexBuffers(1, 1, buffers.at(d.instances).GetAddressOf(), &d.instanceStride, &d.instanceOffset);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY(d.topology));
+        ID3D11Buffer* vertices[] = {buffers.at(d.vertex).Get(), d.secondVertex ? buffers.at(d.secondVertex).Get() : nullptr};
+        const UINT strides[] = {d.stride, d.secondStride}, offsets[] = {d.offset, d.secondOffset};
+        context->IASetVertexBuffers(0, 2, vertices, strides, offsets);
         if (d.index) context->IASetIndexBuffer(buffers.at(d.index).Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
 
         D3D11_MAPPED_SUBRESOURCE mapped{};

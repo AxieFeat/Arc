@@ -29,6 +29,10 @@ internal class D3dContext(
     private var next = 0
     private val passes = ArrayDeque<D3dState>()
     override var state = D3dState()
+        get() {
+            checkActive()
+            return field
+        }
         private set
     var width = 0
         private set
@@ -85,6 +89,8 @@ internal class D3dContext(
 
     fun invalidate() {
         checkActive()
+        passes.clear()
+        state = D3dState()
         active = false
     }
 
@@ -148,10 +154,18 @@ internal class D3dContext(
         require(textureUnits == null || textureUnits.all { it == 0 })
         val snapshot = state.copy()
         passes.addLast(snapshot)
+        var pending: D3dState? = snapshot
         return AutoCloseable {
+            check(thread === Thread.currentThread()) { "Close the pass on its render thread" }
+            val saved = pending ?: return@AutoCloseable
+            if (!active) {
+                pending = null
+                error("Scoped pass belongs to an inactive Direct3D context")
+            }
             checkFrame()
-            check(passes.lastOrNull() === snapshot) { "Close child passes first" }
+            check(passes.lastOrNull() === saved) { "Close child passes first" }
             state = passes.removeLast()
+            pending = null
         }
     }
 

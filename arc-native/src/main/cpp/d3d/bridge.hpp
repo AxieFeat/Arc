@@ -94,12 +94,13 @@ JNI_CALL(void, texture, jint id, jint width, jint height, jboolean depth, jbyteA
 JNI_CALL(void, draw, jintArray command, jintArray layout, jfloatArray constants) {
     Draw draw{};
     Constants data{};
+    constexpr auto attributeWords = sizeof(Attribute) / sizeof(jint);
     auto length = env->GetArrayLength(layout);
     require(size_t(env->GetArrayLength(command)) * 4 == sizeof(draw) &&
-        size_t(env->GetArrayLength(constants)) == data.size() && length % 4 == 0, "Invalid draw packet");
+        size_t(env->GetArrayLength(constants)) == data.size() && length % attributeWords == 0, "Invalid draw packet");
     env->GetIntArrayRegion(command, 0, sizeof(draw) / 4, reinterpret_cast<jint*>(&draw));
     env->GetFloatArrayRegion(constants, 0, data.size(), data.data());
-    std::vector<Attribute> attributes(length / 4);
+    std::vector<Attribute> attributes(length / attributeWords);
     env->GetIntArrayRegion(layout, 0, length, reinterpret_cast<jint*>(attributes.data()));
     gpu().draw(draw, attributes, data);
 } FAILURE()

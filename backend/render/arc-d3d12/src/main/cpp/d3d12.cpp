@@ -1,8 +1,10 @@
 #include "commands.hpp"
+#include "sampledDescriptor.hpp"
 
 struct Texture {
     Resource image, depth;
     Heap rtv, dsv;
+    SampledDescriptor sampled;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
 };
 
@@ -16,6 +18,7 @@ struct Program {
 struct Device : Rays {
     ComPtr<ID3D12RootSignature> roots[2];
     ComPtr<ID3D12CommandSignature> indirect;
+    SampledDescriptor nullSampled;
     std::unordered_map<UINT, Program> programs;
     ComPtr<ID3D12RootSignature> computeRoot;
     std::unordered_map<UINT, ComPtr<ID3D12PipelineState>> kernels;
@@ -240,7 +243,9 @@ struct Device : Rays {
         auto& program = programs.at(d.program);
         auto first = reinterpret_cast<const BYTE*>(layout.data());
         Bytes key(first, first + layout.size() * sizeof(Attribute));
-        key.insert(key.end(), {BYTE(d.state), BYTE(d.state >> 8), BYTE(d.linear), BYTE(depth)});
+        const auto topology = d.topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || d.topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP
+            ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        key.insert(key.end(), {BYTE(d.state), BYTE(d.state >> 8), BYTE(d.linear), BYTE(depth), BYTE(topology)});
         auto& value = program.pipelines[key];
         if (value) return value.Get();
 
@@ -250,7 +255,7 @@ struct Device : Rays {
         desc.VS = {program.vertex.data(), program.vertex.size()};
         desc.PS = {program.pixel.data(), program.pixel.size()};
         desc.InputLayout = {inputs.data(), UINT(inputs.size())};
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        desc.PrimitiveTopologyType = topology;
         desc.SampleMask = UINT_MAX;
         desc.SampleDesc.Count = 1;
         desc.NumRenderTargets = 1;
@@ -269,23 +274,27 @@ struct Device : Rays {
     }
 
     void bind(UINT texture) {
-        require(frame->cursor < capacity, "Frame descriptor capacity exceeded");
-        auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+        auto* source = texture ? &textures.at(texture) : nullptr;
+        // A cached descriptor is still valid after rendering to the texture; the resource state is not.
+        if (source) transition(*source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+        auto& sampled = source ? source->sampled : nullSampled;
+        auto slot = sampled.resolve(submitted + 1, frame->cursor, capacity, [&](UINT index) {
+            auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+            cpu.ptr += index * increment;
+            if (source) {
+                device->CreateShaderResourceView(source->image.Get(), nullptr, cpu);
+            } else {
+                D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
+                nullView.Format = colorFormat;
+                nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                nullView.Texture2D.MipLevels = 1;
+                device->CreateShaderResourceView(nullptr, &nullView, cpu);
+            }
+        });
         auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
-        cpu.ptr += frame->cursor * increment;
-        gpu.ptr += frame->cursor++ * increment;
-        if (texture) {
-            auto& source = textures.at(texture);
-            transition(source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            device->CreateShaderResourceView(source.image.Get(), nullptr, cpu);
-        } else {
-            D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
-            nullView.Format = colorFormat;
-            nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            nullView.Texture2D.MipLevels = 1;
-            device->CreateShaderResourceView(nullptr, &nullView, cpu);
-        }
+        gpu.ptr += slot * increment;
         list->SetGraphicsRootDescriptorTable(1, gpu);
     }
 
@@ -303,9 +312,9 @@ struct Device : Rays {
         D3D12_RECT scissor{d.left, d.top, d.right, d.bottom};
         list->RSSetViewports(1, &viewport);
         list->RSSetScissorRects(1, &scissor);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(d.topology));
         vertex(0, d.vertex, d.offset, d.stride);
-        if (d.instances) vertex(1, d.instances, d.instanceOffset, d.instanceStride);
+        if (d.secondVertex) vertex(1, d.secondVertex, d.secondOffset, d.secondStride);
         if (d.index) {
             auto& index = buffers.at(d.index);
             const auto address = use(index, D3D12_RESOURCE_STATE_GENERIC_READ)->GetGPUVirtualAddress();

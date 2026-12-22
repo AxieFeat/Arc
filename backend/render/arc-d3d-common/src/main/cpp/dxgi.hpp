@@ -117,16 +117,16 @@ struct Surface {
 // Fixed-width packet shared with D3dDrawer. Resource names are local to the current device.
 struct Draw {
     UINT program, target, texture, linear, state;
-    UINT vertex, offset, stride, instances, instanceOffset, instanceStride;
+    UINT vertex, offset, stride, secondVertex, secondOffset, secondStride;
     UINT index, indexOffset, indexSize, first, count;
     INT baseVertex;
     UINT instanceCount, firstInstance;
     INT x, y, width, height, left, top, right, bottom;
-    UINT indirect, indirectOffset;
+    UINT indirect, indirectOffset, topology;
 };
 
 struct Attribute {
-    UINT location, stream, offset, format;
+    UINT location, stream, offset, format, stepRate;
 };
 
 struct Storage {
@@ -138,6 +138,7 @@ using Constants = std::array<float, 48>;
 template<class Element>
 std::vector<Element> elements(const std::vector<Attribute>& attributes) {
     std::vector<Element> result;
+    result.reserve(attributes.size());
     for (const auto& a : attributes) {
         Element element{};
         element.SemanticName = "TEXCOORD";
@@ -145,8 +146,8 @@ std::vector<Element> elements(const std::vector<Attribute>& attributes) {
         element.Format = DXGI_FORMAT(a.format);
         element.InputSlot = a.stream;
         element.AlignedByteOffset = a.offset;
-        element.InputSlotClass = decltype(element.InputSlotClass)(a.stream);
-        element.InstanceDataStepRate = a.stream;
+        element.InputSlotClass = decltype(element.InputSlotClass)(a.stepRate);
+        element.InstanceDataStepRate = a.stepRate;
         result.push_back(element);
     }
     return result;
@@ -181,7 +182,8 @@ void pipeline(UINT state, Raster& raster, Depth& depth, Blend& blend) {
     raster.DepthClipEnable = TRUE;
     depth.DepthEnable = (state & 4) != 0;
     depth.DepthWriteMask = decltype(depth.DepthWriteMask)((state >> 3) & 1);
-    depth.DepthFunc = decltype(depth.DepthFunc)(2);
+    // Bits 10..12 encode Arc's NEVER..ALWAYS; both Direct3D comparison enums start at 1.
+    depth.DepthFunc = decltype(depth.DepthFunc)(((state >> 10) & 7) + 1);
 
     auto& target = blend.RenderTarget[0];
     target.BlendEnable = (state & 16) != 0;
