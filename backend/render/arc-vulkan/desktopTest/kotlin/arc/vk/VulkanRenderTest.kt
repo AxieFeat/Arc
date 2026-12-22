@@ -68,6 +68,7 @@ class VulkanRenderTest {
         }
         assertNull(next.validationError)
     }
+
     private fun verifyRendering(application: Application, directory: File) {
         val context = application.renderContext
         val format = VertexFormat.builder().add(VertexFormatElement.POSITION).add(VertexFormatElement.COLOR).build()
@@ -96,6 +97,5 @@ class VulkanRenderTest {
         VulkanSurfaceChecks.verifyWindowInput(application)
         VulkanSurfaceChecks.verifySurfaceRecovery(application)
     }
-
 
 }
