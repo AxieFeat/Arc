@@ -1,6 +1,7 @@
 package arc.input
 
 import arc.Arc.single
+import arc.input.gamepad.Gamepads
 import arc.input.keyboard.KeyboardInput
 import arc.input.mouse.MouseInput
 import arc.annotations.InternalApi
@@ -10,6 +11,9 @@ import kotlin.jvm.JvmStatic
  * This interface represents input engine.
  */
 interface InputEngine {
+
+    /** Physical gamepads, sampled explicitly once per frame; empty when unsupported. */
+    val gamepads: Gamepads get() = Gamepads.NONE
 
     /**
      * Unmasked physical polling is an explicit opt-in, unsuitable for gameplay behind UI.

@@ -1,5 +1,6 @@
 package arc.window.sdl
 
+import arc.input.gamepad.Gamepads
 import arc.window.WindowBackend
 import arc.window.WindowException
 import org.lwjgl.sdl.SDLError.SDL_GetError
@@ -21,11 +22,13 @@ internal fun checkSdl(success: Boolean, operation: String) {
 /**
  * SDL has a single event queue for all windows on the video thread.
  */
-internal object SdlRuntime : WindowBackend {
+internal object SdlRuntime : WindowBackend, Gamepads.Source {
 
     private val windows = mutableMapOf<Int, SdlWindow>()
     private var owner: Thread? = null
     private var users = 0
+    var gamepadRevision = 0L
+        private set
 
     override val name get() = SDL.id
 
@@ -33,6 +36,8 @@ internal object SdlRuntime : WindowBackend {
         val value = SDL_GetVersion()
         "${SDL_VERSIONNUM_MAJOR(value)}.${SDL_VERSIONNUM_MINOR(value)}.${SDL_VERSIONNUM_MICRO(value)}"
     }
+
+    override fun openGamepads(): Gamepads.Session = SdlGamepads.open()
 
     fun acquire() {
         if (users == 0) {
@@ -78,6 +83,14 @@ internal object SdlRuntime : WindowBackend {
     private fun dispatch(event: SDL_Event) {
         if (event.type() == SDLEvents.SDL_EVENT_QUIT) {
             windows.values.forEach { it.requestClose() }
+            return
+        }
+
+        val type = event.type()
+        if (type == SDLEvents.SDL_EVENT_GAMEPAD_ADDED || type == SDLEvents.SDL_EVENT_GAMEPAD_REMOVED ||
+            type == SDLEvents.SDL_EVENT_GAMEPAD_REMAPPED
+        ) {
+            gamepadRevision++
             return
         }
 
