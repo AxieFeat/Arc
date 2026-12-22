@@ -15,7 +15,6 @@ import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.window.Win32Window
 import arc.window.WindowMetrics
-import java.lang.reflect.Proxy
 import java.util.concurrent.FutureTask
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -30,14 +29,14 @@ internal class D3dInputTest {
 
     private val draws = mutableListOf<IntArray>()
     private val layouts = mutableListOf<IntArray>()
-    private val window = proxy<Win32Window> { method, _ ->
+    private val window = d3dTestProxy<Win32Window> { method, _ ->
         when (method) {
             "getMetrics" -> WindowMetrics(64, 64, 64, 64)
             "isVsync" -> false
             else -> error("Unexpected window access: $method")
         }
     }
-    private val bridge = proxy<D3dBridge> { method, args ->
+    private val bridge = d3dTestProxy<D3dBridge> { method, args ->
         when (method) {
             "downlevel" -> {
                 false
@@ -162,12 +161,5 @@ internal class D3dInputTest {
         val buffer = D3dBuffer(context, BufferDescription(offset + size, setOf(BufferUsage.VERTEX)))
         buffer.publish(offset.toLong(), size)
         return VertexBufferView(BufferRange(buffer, offset.toLong()), format, mode, 3)
-    }
-
-    private inline fun <reified T : Any> proxy(crossinline call: (String, Array<out Any?>) -> Any?): T {
-        val type = T::class.java
-        return type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
-            call(method.name, args ?: emptyArray())
-        })
     }
 }

@@ -2,7 +2,6 @@ package arc.d3d
 
 import arc.graphics.Attachment
 import arc.window.Win32Window
-import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -15,7 +14,7 @@ internal class D3dTargetRecoveryTest {
     private val rollbackFailure = "Retirement failed for 2"
     private val live = mutableSetOf<Int>()
     private val remaining = mutableMapOf<Int, Int>()
-    private val bridge = proxy<D3dBridge> { method, args ->
+    private val bridge = d3dTestProxy<D3dBridge> { method, args ->
         when (method) {
             "downlevel" -> {
                 false
@@ -39,7 +38,7 @@ internal class D3dTargetRecoveryTest {
             }
         }
     }
-    private val context = D3dContext(proxy<Win32Window> { method, _ -> error(method) }, "d3d12", bridge, 1) {}
+    private val context = D3dContext(d3dTestProxy<Win32Window> { method, _ -> error(method) }, "d3d12", bridge, 1) {}
 
     @Test
     fun failedRetireRollsBackResize() {
@@ -96,12 +95,5 @@ internal class D3dTargetRecoveryTest {
         assertEquals(setOf(1, 2), live)
         target.cleanup()
         assertEquals(emptySet(), live)
-    }
-
-    private inline fun <reified T : Any> proxy(crossinline call: (String, Array<out Any?>) -> Any?): T {
-        val type = T::class.java
-        return type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
-            call(method.name, args ?: emptyArray())
-        })
     }
 }
