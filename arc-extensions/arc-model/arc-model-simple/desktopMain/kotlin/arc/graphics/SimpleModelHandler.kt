@@ -1,6 +1,7 @@
 package arc.graphics
 
 import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.MeshProvider
 import arc.graphics.vertex.PosedMeshProvider
 import arc.math.AABB
 import arc.model.Model
@@ -58,8 +59,39 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
     }
 
     private val restMeshes by lazy(LazyThreadSafetyMode.NONE) {
-        drawableSections.map { Mesh(checkNotNull(it.buffer)) }
+        buildList {
+            for (section in drawableSections) {
+                add(Mesh(checkNotNull(section.buffer)))
+            }
+        }
     }
+
+    private val boundedView by lazy(LazyThreadSafetyMode.NONE) {
+        val authored = buildList {
+            for ((index, mesh) in meshes.withIndex()) {
+                val bounds = drawableSections[index].authoredBounds
+                val bounded = if (bounds == null) mesh else Mesh(
+                    mesh.vertices, mesh.indices, mesh.sections, bounds, mesh.rayTracingInput, mesh.layout
+                )
+                add(bounded)
+            }
+        }
+        object : PosedMeshProvider {
+            override val meshes: List<Mesh>
+                get() {
+                    checkOpen()
+                    return authored
+                }
+
+            override fun meshTransform(index: Int): Matrix4 = this@SimpleModelHandler.meshTransform(index)
+        }
+    }
+
+    override val cullableGeometry: MeshProvider
+        get() {
+            checkOpen()
+            return boundedView
+        }
 
     override val meshes: List<Mesh>
         get() {

@@ -6,6 +6,7 @@ import arc.graphics.ModelHandler
 import arc.graphics.vertex.VertexFormat
 import arc.model.animation.AnimationChannel
 import arc.model.animation.AnimationLoopMode
+import arc.model.cube.SimpleCube
 import arc.model.texture.ModelTexture
 import arc.shader.ShaderInstance
 import arc.util.provider.register
@@ -64,6 +65,24 @@ class ModelBoundsOnlyTest {
             handler.position(1f, 2f, 3f)
             assertEquals(Vector3F(1f, 2f, 3f), handler.aabb.min)
             assertEquals(handler.aabb.min, handler.aabb.max)
+        }
+    }
+
+    @Test
+    fun keepsRotatedCubeBounds() {
+        val precision = 0.00001f
+        val cube = SimpleCube(to = Vector3F(2f, 1f, 1f), rotation = Vector3F(0f, 0f, 90f))
+        assertEquals(-1f, cube.aabb.min.x, precision)
+        assertEquals(2f, cube.aabb.max.y, precision)
+        cube.translate(3f, 0f, 0f)
+        assertEquals(Vector3F(3f, 0f, 0f), cube.pivot)
+        assertEquals(2f, cube.aabb.min.x, precision)
+        assertEquals(3f, cube.aabb.max.x, precision)
+        assertEquals(2f, cube.aabb.max.y, precision)
+        val rotated = model(ModelTexture.builder().setImage("unused").build()) { addCube(cube) }
+        ModelHandler.of(unused<Drawer>(), rotated).use { handler ->
+            assertEquals(cube.aabb.min.x, handler.aabb.min.x, precision)
+            assertEquals(cube.aabb.max.y, handler.aabb.max.y, precision)
         }
     }
 
