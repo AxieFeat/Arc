@@ -6,8 +6,6 @@ import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexType
 import arc.graphics.vertex.forEachAttribute
-import java.util.WeakHashMap
-import org.lwjgl.opengles.GLES
 import org.lwjgl.opengles.GLES20.GL_BYTE
 import org.lwjgl.opengles.GLES20.GL_FLOAT
 import org.lwjgl.opengles.GLES20.GL_INT
@@ -27,22 +25,12 @@ import org.lwjgl.opengles.GLES20.glVertexAttribPointer
 import org.lwjgl.opengles.GLES30.glBindVertexArray
 import org.lwjgl.opengles.GLES30.glGenVertexArrays
 import org.lwjgl.opengles.GLES30.glVertexAttribIPointer
-import org.lwjgl.opengles.GLESCapabilities
 
 internal object GlesVertexUploader {
 
-    private val arrays = WeakHashMap<GLESCapabilities, Int>()
-    private var vao = 0
-    private var generation = 0L
-
     private fun currentVertexArray(): Int {
-        val current = GlesContextIdentity.current()
-        check(current != 0L) { "A GLES context must be current" }
-        if (current != generation) {
-            generation = current
-            vao = arrays.getOrPut(GLES.getCapabilities()) { glGenVertexArrays() }
-        }
-        return vao
+        val state = checkNotNull(GlesContextIdentity.state()) { "A graphics context must be current" }
+        return state.vertexArray(::glGenVertexArrays)
     }
 
     @JvmStatic

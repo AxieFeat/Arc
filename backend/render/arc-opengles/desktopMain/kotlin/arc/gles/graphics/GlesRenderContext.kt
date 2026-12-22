@@ -4,6 +4,7 @@ import arc.gles.GlesApplication
 import arc.gles.texture.GlesTextureBinding
 import arc.graphics.AbstractDrawer
 import arc.graphics.AbstractImmediateRenderContext
+import arc.graphics.ImmediateContextState
 import arc.graphics.BlendState
 import arc.graphics.CullMode
 import arc.graphics.DepthState
@@ -23,7 +24,7 @@ import org.lwjgl.opengles.GLES20
 import org.lwjgl.opengles.GLES30
 import org.lwjgl.opengles.GLES31
 
-internal object GlesRenderContext : AbstractImmediateRenderContext() {
+internal object GlesRenderContext : AbstractImmediateRenderContext(GlesContextIdentity::state) {
 
     override val resourceGeneration get() = GlesContextIdentity.current()
 
@@ -34,6 +35,12 @@ internal object GlesRenderContext : AbstractImmediateRenderContext() {
         override fun drawVertices(buffer: VertexBuffer) {
             GlesVertexUploader.draw(buffer)
             device.statistics.recordDraw(1)
+        }
+    }
+
+    fun releaseCurrent(expected: ImmediateContextState? = null) {
+        GlesContextIdentity.release(expected) { state ->
+            AutoCloseable { state.releaseVertexArray(GLES30::glDeleteVertexArrays) }.use { releaseDevice() }
         }
     }
 

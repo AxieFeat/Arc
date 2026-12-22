@@ -5,10 +5,8 @@ import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.forEachAttribute
-import java.util.WeakHashMap
 import org.lwjgl.opengl.ARBVertexArrayObject.glBindVertexArray
 import org.lwjgl.opengl.ARBVertexArrayObject.glGenVertexArrays
-import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL11.GL_LINES
 import org.lwjgl.opengl.GL11.GL_LINE_STRIP
 import org.lwjgl.opengl.GL11.GL_TRIANGLES
@@ -19,22 +17,12 @@ import org.lwjgl.opengl.GL20.glDisableVertexAttribArray
 import org.lwjgl.opengl.GL20.glEnableVertexAttribArray
 import org.lwjgl.opengl.GL20.glVertexAttribPointer
 import org.lwjgl.opengl.GL30.glVertexAttribIPointer
-import org.lwjgl.opengl.GLCapabilities
 
 internal object GlVertexUploader {
 
-    private val arrays = WeakHashMap<GLCapabilities, Int>()
-    private var vao = 0
-    private var generation = 0L
-
     private fun currentVertexArray(): Int {
-        val current = GlContextIdentity.current()
-        check(current != 0L) { "An OpenGL context must be current" }
-        if (current != generation) {
-            generation = current
-            vao = arrays.getOrPut(GL.getCapabilities()) { glGenVertexArrays() }
-        }
-        return vao
+        val state = checkNotNull(GlContextIdentity.state()) { "A graphics context must be current" }
+        return state.vertexArray(::glGenVertexArrays)
     }
 
     @JvmStatic
