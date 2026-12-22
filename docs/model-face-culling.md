@@ -1,0 +1,9 @@
+# Removing hidden model faces
+
+Use `model.cullFaces()` before uploading a model. It permanently removes source faces, not just draw commands for the current frame. The simple model provider tests each axis-aligned face against a single cube which covers its entire rectangle on the opposite plane. Coverage and plane distances use a tolerance of 0.001 model units; multiple partial neighbors do not combine into a cover. Rotated cubes do not occlude or lose faces. A face with `isCullable = false` is never removed.
+
+Each named group is a separate transform space, even before a clip is declared. Touching shapes in different groups must keep their seams because those groups can move apart. Ungrouped cubes share their own space. Cubes instanced by several groups are kept conservatively. `model.hasNearFace(cube, face)` remains a geometric question about the rest model, not permission to remove a face across a group boundary.
+
+For a section with at least 32 finite, ordered, axis-aligned cubes, the simple provider builds a one-call index of opposite face planes. Each query finds its plane window by binary search and applies the same two-dimensional containment test to candidates. Fractional, negative, zero-thickness and non-grid bounds do not require quantization. Smaller sections and malformed bounds use the scalar comparison. The index is not retained across edits or cull calls. Building it takes O(n log n) time and O(n) storage; a case with many coplanar candidates can still take O(n²) total time.
+
+Run `./gradlew :arc-extensions:arc-model:arc-model-simple:benchmarkModelCulling` to compare per-thread JVM CPU time for a dense block, scattered fractional cubes and one large face next to a grid of smaller faces. Model creation is outside the measurement. The task compares every surviving face mask and fails if the scalar and indexed paths disagree. These are startup timings, not frame-rate results.

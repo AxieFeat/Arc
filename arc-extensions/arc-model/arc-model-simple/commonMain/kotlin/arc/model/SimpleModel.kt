@@ -16,8 +16,11 @@ internal data class SimpleModel(
 
     override fun cullFaces() {
         for (section in cullingSections(cubes, groups)) {
+            val index = FaceCoverageIndex.create(section)
             for (cube in section) {
-                cube.removeFaceIf { (face, settings) -> settings.isCullable && hasNearFace(cube, face, section) }
+                cube.removeFaceIf { (face, settings) ->
+                    settings.isCullable && (index?.covers(cube, face) ?: hasNearFace(cube, face, section))
+                }
             }
         }
     }
