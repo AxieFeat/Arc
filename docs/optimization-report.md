@@ -428,3 +428,28 @@ The fixed full real Gradle source gate at b281f10 succeeded: all Detekt
 modules, strict audit over 1,073 Kotlin files with zero findings, and the
 portable native fixture task. Its immutable 22-suite desktop runtime
 matrix is still in progress at the time of this record.
+
+## Thirteenth integration milestone
+
+Complete, actual Gradle 9.6.1 / JDK 21 verification of immutable
+integration snapshot `b281f102f0caebfb160b8da60bbb03526fcb7e29`:
+**453/453 JVM tests passed**, no skips, failures or errors, and no Vulkan
+validation diagnostics. The 22 test-bearing modules included 55 GL,
+44 GLES, 35 Vulkan, 112 sample tests and 16 model tests. All optional
+GPU allocation probes were enabled. The complete Detekt and strict
+1,073-file style audit passed, together with all 21 portable C++ fixtures.
+The runtime execution took 2m13s and included 206 Gradle tasks. This
+snapshot incorporates lazy desktop hardware diagnostics, and used the
+unaltered OSHI environment. Later features have independent native and
+CPU tests and are being verified against a separate integrated snapshot.
+
+OpenAL's new optional `Sound.createVoice()` API provides independent
+playback from one immutable sample buffer. A real OpenAL Soft recording
+of 64 simultaneously active voices retained 64 independent native
+source IDs, but required one upload (65,536 bytes reported) rather than
+64 uploads (4,194,304 bytes). Per-source gain, pitch, position, loop
+state and buffer attachment were checked; release order and failed upload
+rollback are covered. Fifteen real OpenAL tests passed. A Java provider
+compiled against the previous interface links unchanged through the
+default-false capability and default fallback. This measures native
+resource use, not audible quality or hardware throughput.
