@@ -5,6 +5,8 @@ import arc.ArcObjectProvider
 import arc.ArcRuntime
 import arc.gl.OpenGL
 import arc.graphics.Attachment
+import arc.graphics.CompareFunction
+import arc.graphics.DepthState
 import arc.graphics.PixelFormat
 import arc.graphics.RenderContext
 import arc.renderer.Fullscreen
@@ -101,7 +103,33 @@ class PostProcessingPixelsTest {
         }
     }
 
-    private fun withRenderer(block: Fixture.() -> Unit) {
+    @Test
+    fun shadesOnlyCoveredDepth() {
+        withRenderer(irradiance = 0.5f) {
+            val scene = Attachment(17, 13, format = PixelFormat.RGBA16F)
+            val targets = Targets(scene, scene.format, DEPTH_STEPS)
+            val color = "vec3(0.25, 0.5, 0.75)"
+            val ambient = capture(emptySet(), color, targets = targets)
+            val effects = setOf(Effect.SSR, Effect.SSAO, Effect.GTAO)
+            val shaded = capture(effects, color, targets = targets)
+            assertEquals(listOf(SCENE, ENVIRONMENT, "ssao", "gtao", PRESENT), shaded.passes)
+            var occluded = false
+            for (pixel in 0 until scene.width * scene.height) {
+                val red = pixel * 4
+                if (pixel % scene.width >= 9) {
+                    assertEquals(0.25f, shaded.rgba[red])
+                    assertEquals(0.5f, shaded.rgba[red + 1])
+                    assertEquals(0.75f, shaded.rgba[red + 2])
+                } else {
+                    assertTrue(ambient.rgba[red] > 0.25f, "Depth below the clear value still receives light")
+                    if (shaded.rgba[red] < ambient.rgba[red] - 0.001f) occluded = true
+                }
+            }
+            assertTrue(occluded, "The covered depth steps should change at least one shaded pixel")
+        }
+    }
+
+    private fun withRenderer(irradiance: Float = 0f, block: Fixture.() -> Unit) {
         ArcObjectProvider.install()
         ArcObjectProvider.bootstrap()
         ArcRuntime.configure {
@@ -115,7 +143,8 @@ class PostProcessingPixelsTest {
             Fullscreen(context).use { screen ->
                 context.device.createRgbaTexture(1, 1, byteArrayOf(0, 0, 0, -1)).use { black ->
                     val origin = Vector3F(0f, 0f, 0f)
-                    val environment = Environment(black, ReflectionProbe(black, origin, 1f), LightProbe(origin, origin, 1f), black)
+                    val light = LightProbe(Vector3F(irradiance, irradiance, irradiance), origin, 4f)
+                    val environment = Environment(black, ReflectionProbe(black, origin, 1f), light, black)
                     Fixture(context, screen, environment).block()
                 }
             }
@@ -127,6 +156,7 @@ class PostProcessingPixelsTest {
     private data class Targets(
         val scene: Attachment = Attachment(SIZE, SIZE, format = PixelFormat.RGBA16F, colors = 3),
         val format: PixelFormat = PixelFormat.RGBA8,
+        val depth: String = "1.0",
     )
 
     private class Fixture(private val context: RenderContext, private val screen: Fullscreen, private val environment: Environment) {
@@ -138,8 +168,8 @@ class PostProcessingPixelsTest {
             bloom: BloomFilter? = null,
             targets: Targets = Targets(),
         ): Capture {
-            val source = "#version 410\nout vec4 result;\nvoid main() { result = vec4($input, 1.0); }"
-            val (scene, format) = targets
+            val (scene, format, depth) = targets
+            val source = "#version 410\nout vec4 result;\nvoid main() { result = vec4($input, 1.0); gl_FragDepth = $depth; }"
             val output = Attachment(scene.width, scene.height, depthStencil = false, format = format)
             val feature = if (bloom == null) {
                 PostProcessing(screen, scene, environment, effects)
@@ -152,7 +182,7 @@ class PostProcessingPixelsTest {
                     transient("color", scene)
                     pass(SCENE, emptySet(), "color", textureUnits = emptySet()) {
                         context.clearTarget(0f, 0f, 0f, 1f, depth = true)
-                        screen.draw(source)
+                        screen.draw(source) { context.setDepth(DepthState(true, true, CompareFunction.ALWAYS)) }
                     }
                 }.use { graph ->
                     graph.install(feature)
@@ -210,6 +240,9 @@ class PostProcessingPixelsTest {
         private const val SCENE = "scene"
         private const val ENVIRONMENT = "environment"
         private const val PRESENT = "present"
+        private const val DEPTH_STEPS = """
+            gl_FragCoord.x >= 9.0 ? 1.0 : (gl_FragCoord.x >= 8.0 ? 0.996 : (gl_FragCoord.x >= 4.0 ? 0.48 : 0.18 + gl_FragCoord.y * 0.001))
+        """
         private const val PATTERN = """
             vec3(gl_FragCoord.x < 1.0 ? 31.0 : (gl_FragCoord.y < 1.0 ? -0.5 : 0.99),
                  ivec2(gl_FragCoord.xy) == ivec2(9, 6) ? 16.0 : 1.0,
