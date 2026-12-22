@@ -14,8 +14,12 @@ import arc.graphics.vertex.VertexFormatElement
 import arc.graphics.vertex.VertexInputRate
 import arc.graphics.vertex.VertexLayout
 import arc.texture.EmptyTexture
+import arc.texture.Texture
+import arc.texture.TextureFormat
+import arc.texture.TextureLoader
 import com.ditchoom.buffer.PlatformBuffer
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -70,6 +74,33 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
+    fun suppliesBorrowedTextureBytesToTheCorrectOverload() {
+        val image = byteArrayOf(1, 2, 3, 4)
+        val rejected = IllegalArgumentException("Upload failed")
+        val loader = object : TextureLoader {
+            override val format = TextureFormat.RAW
+
+            override fun load(buffer: PlatformBuffer): Texture {
+                assertEquals(0, buffer.position())
+                assertContentEquals(image, buffer.readByteArray(buffer.remaining()))
+                return EmptyTexture
+            }
+
+            override fun load(buffer: PlatformBuffer, width: Int, height: Int): Texture {
+                assertEquals(1, width)
+                assertEquals(1, height)
+                assertContentEquals(image, buffer.readByteArray(buffer.remaining()))
+                throw rejected
+            }
+        }
+        val texture = loader.load(image)
+        assertSame(EmptyTexture, texture)
+        val failure = assertFailsWith<IllegalArgumentException> { loader.load(image, 1, 1) }
+        assertSame(rejected, failure)
+        assertSame(texture, loader.load(image))
+    }
+
+    @Test
     fun restoresNestedTargetAndViewport() {
         val context = PassContext()
         val previous = context.viewport
@@ -88,7 +119,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
         }
         assertEquals("drawn", result)
         assertEquals(previous, context.viewport)
-        assertEquals(listOf(emptySet(), setOf(1)), context.openedUnits)
+        assertEquals(listOf<Set<Int>?>(emptySet(), setOf(1)), context.openedUnits)
         assertEquals(2, context.closed)
     }
 
@@ -108,7 +139,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
         assertFailsWith<IllegalArgumentException> {
             context.renderTo(Target) { error("Body must not run when binding fails") }
         }
-        assertEquals(listOf(null, null), context.openedUnits)
+        assertEquals(listOf<Set<Int>?>(null, null), context.openedUnits)
         assertEquals(2, context.closed)
     }
 
