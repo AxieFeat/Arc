@@ -25,14 +25,18 @@ internal class GlesVertexBuffer(
     override var size: Int = buffer.remaining(),
 ) : GlesContextResource(), VertexBuffer {
 
-    var id: Int = glGenBuffers()
+    var id: Int = glGenBuffers().also { check(it != 0) { "Could not create vertex buffer" } }
         private set
 
     init {
         try {
             write(buffer, vertices)
         } catch (failure: Throwable) {
-            cleanup()
+            try {
+                cleanup()
+            } catch (cleanupFailure: Throwable) {
+                failure.addSuppressed(cleanupFailure)
+            }
             throw failure
         }
     }
