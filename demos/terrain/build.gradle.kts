@@ -2,11 +2,9 @@ plugins {
     id("arc.base")
 }
 
-val graphics = providers.gradleProperty("arc.application").getOrElse("opengl")
-val defaultWindow = if (graphics == "opengles") "sdl" else "glfw"
-val window = providers.gradleProperty("arc.window").getOrElse(defaultWindow)
+val window = providers.gradleProperty("arc.window").getOrElse("sdl")
 
-if (window == "sdl" || window == "auto" && defaultWindow == "sdl") {
+if (window == "sdl" || window == "auto") {
     configurations.named("runtimeClasspath") {
         exclude(module = "arc-glfw")
         exclude(module = "lwjgl-glfw")
@@ -15,6 +13,7 @@ if (window == "sdl" || window == "auto" && defaultWindow == "sdl") {
 }
 
 dependencies {
+    implementation(project(":demos:controls"))
     implementation(libs.gson)
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
@@ -30,22 +29,3 @@ dependencies {
 }
 
 tasks.test { useJUnitPlatform() }
-
-tasks.register<JavaExec>("runDemo") {
-    group = "application"
-    description = "Run Arc with the selected rendering backend"
-
-    classpath = sourceSets.main.get().runtimeClasspath
-    mainClass.set("arc.demo.LaunchTerrainKt")
-    if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
-
-    systemProperty("arc.window", window)
-    systemProperty("arc.application", graphics)
-    if (graphics == "opengles") {
-        systemProperty("org.lwjgl.librarypath", rootProject.file("natives").absolutePath)
-        systemProperty("java.library.path", rootProject.file("natives").absolutePath)
-    }
-    systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
-    systemProperty("arc.demo.boundary", providers.gradleProperty("arc.demo.boundary").getOrElse("false"))
-    providers.gradleProperty("arc.demo.frames").orNull?.let { systemProperty("arc.demo.frames", it) }
-}

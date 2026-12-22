@@ -9,7 +9,7 @@ import kotlinx.io.files.SystemFileSystem
 object ScreenshotBind : Binding {
 
     override val id: String = "arc.demo.screenshot"
-    override val key: KeyCode = KeyCode.KEY_F
+    override val key: KeyCode = KeyCode.KEY_F2
 
     override fun onPress(key: KeyCode) {
         val folder = Path("screenshots")

@@ -88,6 +88,7 @@ project("demo")
 
 // A scene owns its assets and runs with a single renderer and window selection.
 include(":demos")
+include(":demos:controls")
 include(":demos:runtime")
 include(":demos:voxel-runtime")
 include(":demos:ray-runtime")

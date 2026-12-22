@@ -1,18 +1,16 @@
 package arc.demo.screen
 
-import arc.asset.asFileAsset
+import arc.demo.ScenePanel
+import arc.demo.TerrainCamera
 import arc.demo.entity.Player
-import arc.demo.font.FontLoader
 import arc.demo.input.ScreenshotBind
 import arc.demo.shader.ShaderContainer
-import arc.demo.shader.VertexFormatContainer
 import arc.demo.world.World
 import arc.demo.world.verifyBoundary
-import arc.files.classpath
-import arc.graphics.DrawerMode
 import arc.input.bind
 import arc.input.keyboard
 import arc.math.AABB
+import arc.renderer.Fullscreen
 import arc.lighting.ForwardLights
 import arc.lighting.Point
 import arc.lighting.lighting
@@ -24,13 +22,11 @@ object TerrainScreen : Screen("terrain") {
 
     private val world = World()
     private val player = Player(world, camera)
+    private val navigation = TerrainCamera(player, camera)
 
     private val drawer = application.renderContext.drawer
 
-    private val font = FontLoader.load(classpath("arc/font/Monocraft.json").asFileAsset())
-    private val matrix = Matrix4.ortho(0f, application.window.width.toFloat(), 0f, application.window.height.toFloat(), -1f, 1f)
-    private val hello = font.prepare(matrix.translated(10f, 10f, 0f).scaled(5f, 5f, 5f), "Arc Engine")
-
+    private var panel: ScenePanel? = null
     private val torch = Point(camera.ray.origin, 6f, Color.of(255, 190, 110))
     private val lighting = lighting {
         add(Point(Vector3F(0f, 5f, -5f), 10f, Color.RED))
@@ -40,17 +36,10 @@ object TerrainScreen : Screen("terrain") {
     }
     private val lights = ForwardLights(application.renderContext.device, ShaderContainer.positionTexColor)
 
-    private val crosshairBuffer = drawer.begin(DrawerMode.LINES, VertexFormatContainer.positionColor).use { buffer ->
-        val crossSize = 1f / 20f
-        buffer.addVertex(0f - crossSize, 0f, 0f).setColor(Color.RED)
-        buffer.addVertex(0f + crossSize, 0f, 0f).setColor(Color.RED)
+    private val crosshairBuffer = drawer.buildCrosshair()
 
-        buffer.addVertex(0f, 0f - crossSize, 0f).setColor(Color.RED)
-        buffer.addVertex(0f, 0f + crossSize, 0f).setColor(Color.RED)
-
-        buffer.build()
-    }
-
+    private val sky = Fullscreen(application.renderContext, application.backend.name == "opengles")
+    private var daylight = 1f
     private val starsBuffer = drawer.buildStars()
     private val outline = drawer.buildWireframe()
 
@@ -64,32 +53,48 @@ object TerrainScreen : Screen("terrain") {
         player.viewDistance = 8
         player.memoryDistance = 16
 
-        player.position = Vector3F(0f, 15f, 0f)
+        player.position = Vector3F(0f, 12f, 0f)
         player.fly = true
-        camera.rotate(-25f, 0f, 0f)
+        camera.rotate(-18f, 0f, 0f)
         camera.update()
     }
 
+    override fun settings(panel: ScenePanel) {
+        this.panel = panel
+        panel.camera.playerMode(navigation::activate)
+        panel.scene("Highlands", "VOXEL TERRAIN", "Drag   Orbit     Wheel   Zoom")
+        panel.slider("Field of view", player.fov, 45f, 105f) { player.fov = it }
+        panel.slider("Chunk radius", 8f, 2f, 12f, 1f) { player.viewDistance = it.toInt() }
+        panel.slider("Flight speed", player.flightSpeed, 1f, 14f) { player.flightSpeed = it }
+        panel.slider("Sensitivity", player.sensitivity, 0.03f, 0.4f) { player.sensitivity = it }
+        panel.button("Day / night") { daylight = 1f - daylight }
+        panel.button("Fly / walk") { player.fly = !player.fly }
+    }
+
     override fun doRender() {
-        player.handleInput(delta)
+        navigation.update(checkNotNull(panel).camera, delta)
 
         renderSky()
 
         ShaderContainer.positionTexColor.bind()
         lighting[lighting.lights.lastIndex] = torch.copy(position = camera.ray.origin)
+        ShaderContainer.positionTexColor.setUniform("daylight", daylight)
         lights.upload(lighting)
         world.render(ShaderContainer.positionTexColor, player)
 
-        val aabb = generateAABBForHoveredBlock()
+        val aabb = if (player.active) generateAABBForHoveredBlock() else null
         if (aabb != null) {
             renderAABB(aabb)
         }
 
         application.renderContext.disableDepthTest()
-        ShaderContainer.blitScreen.bind()
-        font.bind()
-        drawer.draw(hello)
-        renderCrosshair()
+        if (player.looking) renderCrosshair()
+        val mode = if (player.fly) "Flight" else "Walk"
+        panel?.caption = when {
+            !player.active -> "Spectator    /    F to cycle"
+            player.looking -> "$mode   /   E releases pointer"
+            else -> "$mode   /   Settings"
+        }
         application.renderContext.enableDepthTest()
 
         name = "FPS: $fps, Frame time: $frameTime ms"
@@ -156,7 +161,12 @@ object TerrainScreen : Screen("terrain") {
 
     private fun renderSky() {
         application.renderContext.disableDepthTest()
-        renderStars()
+        sky.draw(HORIZON) {
+            setUniform("view", camera.view)
+            setUniform("projection", camera.projection)
+            setUniform("daylight", daylight)
+        }
+        if (daylight == 0f) renderStars()
         application.renderContext.enableDepthTest()
     }
 
@@ -173,10 +183,10 @@ object TerrainScreen : Screen("terrain") {
     override fun release() {
         player.close()
         outline.cleanup()
+        sky.close()
         starsBuffer.cleanup()
         crosshairBuffer.cleanup()
-        hello.cleanup()
-        font.cleanup()
+        panel = null
         lights.close()
         world.close()
     }

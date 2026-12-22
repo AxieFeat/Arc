@@ -2,14 +2,9 @@ package arc.demo
 
 import arc.Application
 import arc.DriverLifetime
-import arc.graphics.DrawerMode
-import arc.graphics.vertex.Mesh
-import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.VertexFormatElement
 import arc.window.KeyAction
 import arc.window.KeySymbol
 import arc.window.KeyboardEvent
-import arc.window.PointerMotion
 import arc.window.WindowEvent
 
 class Demo internal constructor(val app: Application, private val name: String, val embedded: Boolean) : AutoCloseable {
@@ -18,13 +13,11 @@ class Demo internal constructor(val app: Application, private val name: String, 
     val context = app.renderContext
     val device = context.device
     val verifying = System.getProperty("arc.demo.capture") != null
+    val panel = own(ScenePanel(app, embedded))
     val metrics get() = app.window.metrics
-    var x = 0f
-        private set
-    var y = 0f
-        private set
+    val camera get() = panel.camera
+    val output get() = panel.output
     var alternate = false
-        internal set
     var frame = 0
         private set
     internal var finished = false
@@ -70,30 +63,23 @@ class Demo internal constructor(val app: Application, private val name: String, 
                 if (event.symbol == KeySymbol.SPACE) alternate = !alternate
                 key(event.symbol)
             }
-            is PointerMotion -> {
-                x = (2 * event.x / metrics.logicalWidth.coerceAtLeast(1) - 1).toFloat().coerceIn(-1f, 1f)
-                y = (1 - 2 * event.y / metrics.logicalHeight.coerceAtLeast(1)).toFloat().coerceIn(-1f, 1f)
-            }
         }
 
         return false
     }
 
+    var ownTarget = false
+    private var sceneTime = 0f
+    private var previous = 0f
+
     internal fun draw(seconds: Float) {
-        context.clearTarget(0.035f, 0.045f, 0.09f, 1f, depth = true)
-        checkNotNull(render) { "A demo must register a frame callback" }.invoke(seconds)
+        panel.begin(seconds)
+        sceneTime += (seconds - previous) * panel.speed
+        previous = seconds
+        val draw = checkNotNull(render) { "A demo must register a frame callback" }
+        if (ownTarget) draw(sceneTime) else output.render { draw(sceneTime) }
+        panel.draw(seconds)
         frame++
-    }
-
-    fun rectangle(): Mesh {
-        val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
-        val buffer = context.drawer.begin(DrawerMode.TRIANGLES, format).use { vertices ->
-            vertices.addVertex(-1f, -1f, 0f).addVertex(1f, -1f, 0f).addVertex(1f, 1f, 0f)
-            vertices.addVertex(-1f, -1f, 0f).addVertex(1f, 1f, 0f).addVertex(-1f, 1f, 0f)
-            vertices.buildArray()
-        }
-
-        return Mesh(own(buffer))
     }
 
     override fun close() {

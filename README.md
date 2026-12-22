@@ -21,7 +21,9 @@ Arc Engine is a flexible 3D/2D game engine designed to be implementation-agnosti
 
 The voxel scene lives in [demos/terrain](demos/terrain).
 ![House](media/house.png)
-#### [12 API examples and launch commands](demos/README.md)
+#### [12 interactive 3D scenes and launch commands](demos/README.md)
+
+The desktop demos use Pixzel for settings. Keep the updated Pixzel checkout next to Arc or set `pixzel.dir` in your local.properties file. The engine modules remain independent of Pixzel.
 
 [Engine audit and verification results (Russian)](docs/GRAPHICS_AUDIT_RU.md) · [Screenshots](DEMO.md)
 

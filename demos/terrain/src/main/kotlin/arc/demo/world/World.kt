@@ -3,6 +3,8 @@ package arc.demo.world
 import arc.demo.VoxelGame
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.cos
 import arc.demo.entity.Player
 import arc.demo.world.block.Block
 import arc.demo.world.chunk.Chunk
@@ -25,13 +27,23 @@ class World : AutoCloseable {
     internal val arena = VertexArena(context.device)
     private val repeat = context.device.createSampler(SamplerDescription(repeat = true))
     private val textures = mutableMapOf<String, TextureAtlas>()
-    private val grass = Material.unlit(tint = Color.of(56, 149, 49))
+    private val grass = Material.unlit(tint = Color.of(23, 90, 77))
     private val renderer = ForwardRenderer(context, VoxelGame.application.backend.name == "opengles")
     private val blades = context.drawer.begin(
         DrawerMode.TRIANGLES, VertexFormat.builder().add(VertexFormatElement.POSITION).build()
     ).use {
-        it.addVertex(-0.2f, 0f, 0f).addVertex(0.2f, 0f, 0f).addVertex(0.05f, 0.6f, 0f)
-        it.addVertex(0f, 0f, -0.2f).addVertex(0f, 0f, 0.2f).addVertex(0f, 0.5f, 0.05f)
+        repeat(3) { tier ->
+            val y = tier * 0.75f
+            val radius = 0.92f - tier * 0.18f
+            repeat(7) { side ->
+                val a = side * 0.897598f
+                val b = (side + 1) * 0.897598f
+                it.addVertex(cos(a) * radius, y, -sin(a) * radius)
+                it.addVertex(cos(b) * radius, y, -sin(b) * radius)
+                it.addVertex(0f, y + 1.65f, 0f)
+            }
+        }
+
         it.buildArray()
     }
     private val plants = Mesh(blades)
@@ -129,7 +141,7 @@ class World : AutoCloseable {
     }
 
     private fun loadNearest(player: Player) {
-        val point = player.position
+        val point = player.camera.position
         val originX = floor(point.x).toInt() shr 4
         val originZ = floor(point.z).toInt() shr 4
         val radius = player.viewDistance

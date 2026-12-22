@@ -11,6 +11,7 @@ uniform mat4 modelMatrix;
 out vec2 texCoord;
 out vec4 color;
 out vec3 worldPos;
+out float rangeToEye;
 
 void main() {
     vec4 world = modelMatrix * vec4(Position, 1.0);
@@ -19,4 +20,5 @@ void main() {
     texCoord = UV;
     color = Color;
     worldPos = world.xyz;
+    rangeToEye = length((viewMatrix * world).xyz);
 }

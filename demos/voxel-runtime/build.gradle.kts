@@ -10,6 +10,7 @@ sourceSets.main {
 }
 
 dependencies {
+    implementation(project(":demos:controls"))
     implementation(projects.arcExtra)
     implementation(projects.arcExtensions.arcInput.arcInputSdl)
     runtimeOnly(projects.arcGlfw)

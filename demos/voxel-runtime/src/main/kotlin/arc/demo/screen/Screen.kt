@@ -1,5 +1,6 @@
 package arc.demo.screen
 
+import arc.demo.ScenePanel
 import arc.demo.VoxelGame
 import arc.extra.graphics.extra.AbstractScene
 import kotlin.math.roundToInt
@@ -38,6 +39,8 @@ abstract class Screen(
         calculateFps()
         frameTime = ((System.nanoTime() - start).toDouble() / 1000000).round()
     }
+
+    abstract fun settings(panel: ScenePanel)
 
     abstract fun doRender()
 

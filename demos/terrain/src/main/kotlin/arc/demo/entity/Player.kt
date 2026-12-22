@@ -36,15 +36,33 @@ class Player(
 
     var fly = false
 
-    private val controls = CameraControls(InputEngine.find()) { captured ->
-        VoxelGame.application.window.isShowCursor = !captured
-    }
+    var looking = false
+        private set
+    var sensitivity = 0.15f
+    var flightSpeed = 10f
+    var fov = 77f
 
-    private val sensitivity = 0.15f
+    private var controls: CameraControls? = null
+    var active: Boolean
+        get() = controls != null
+        set(value) {
+            if (value == active) return
+            if (value) {
+                controls = CameraControls(InputEngine.find(), captured = false) { captured ->
+                    looking = captured
+                    VoxelGame.application.window.isShowCursor = !captured
+                }
+            } else {
+                controls?.close()
+                controls = null
+                looking = false
+                VoxelGame.application.window.isShowCursor = true
+            }
+        }
+
     private var speed = 0f
 
     private val fovModifier = 1.1f
-    private val fov = 85f
     private var targetFov = 0f
     private var currentFov = fov
     private val fovLerpSpeed = 10f
@@ -67,12 +85,12 @@ class Player(
         val keyboard = VoxelGame.application.keyboard
 
         speed = if (keyboard.isPressed(KeyCode.KEY_LCONTROL)) 7f else 4f
-        speed *= if (fly) 10f else 1f
+        speed *= if (fly) flightSpeed else 1f
         targetFov = if (keyboard.isPressed(KeyCode.KEY_LCONTROL)) fov * fovModifier else fov
         currentFov += (targetFov - currentFov) * min(1f, fovLerpSpeed * delta)
         camera.fov = currentFov
 
-        val actions = controls.read()
+        val actions = checkNotNull(controls).read()
         var moveDir = actions.horizontal(camera.ray.direction)
 
         if (fly) {
@@ -111,7 +129,7 @@ class Player(
 
         actions.rotate(camera, sensitivity)
 
-        if (mouse.isPressed(KeyCode.MOUSE_LEFT)) {
+        if (looking && mouse.isPressed(KeyCode.MOUSE_LEFT)) {
             breakCooldown -= delta
             if (breakCooldown <= 0f) {
                 breakBlock()
@@ -119,7 +137,7 @@ class Player(
             }
         } else breakCooldown = 0f
 
-        if (mouse.isPressed(KeyCode.MOUSE_RIGHT)) {
+        if (looking && mouse.isPressed(KeyCode.MOUSE_RIGHT)) {
             placeCooldown -= delta
             if (placeCooldown <= 0f) {
                 placeBlock()
@@ -131,8 +149,8 @@ class Player(
     }
 
     fun shouldRender(chunk: Chunk, distance: Int = viewDistance): Boolean {
-        val playerChunkX = floor(position.x).toInt() shr 4
-        val playerChunkZ = floor(position.z).toInt() shr 4
+        val playerChunkX = floor(camera.position.x).toInt() shr 4
+        val playerChunkZ = floor(camera.position.z).toInt() shr 4
 
         val dx = chunk.x - playerChunkX
         val dz = chunk.z - playerChunkZ
@@ -145,7 +163,7 @@ class Player(
     }
 
     override fun close() {
-        controls.close()
+        active = false
     }
 
     private companion object {

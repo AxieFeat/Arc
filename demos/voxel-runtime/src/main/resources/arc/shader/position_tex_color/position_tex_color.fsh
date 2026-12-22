@@ -5,6 +5,8 @@ uniform sampler2D Sampler;
 in vec2 texCoord;
 in vec4 color;
 in vec3 worldPos;
+in float rangeToEye;
+uniform float daylight;
 
 out vec4 fragColor;
 
@@ -54,5 +56,15 @@ void main() {
         discard;
     }
 
-    fragColor = colorLight;
+    vec3 n = abs(normalize(cross(dFdx(worldPos), dFdy(worldPos))));
+    float meadow = .5+.5*sin(worldPos.x*.19+sin(worldPos.z*.24));
+    vec3 turf = mix(vec3(.29,.64,.41),vec3(.71,.81,.32),meadow);
+    vec3 stone = mix(vec3(.53,.32,.28),vec3(.86,.59,.35),n.z);
+    vec3 biome = mix(stone,turf,n.y);
+    biome = mix(biome,vec3(.97,.78,.42),1.-smoothstep(3.,4.,worldPos.y));
+    biome = mix(biome,vec3(.11,.62,.75),1.-smoothstep(2.,2.15,worldPos.y));
+    vec3 lit = colorLight.rgb*biome*1.78;
+    vec3 night = colorLight.rgb*vec3(.21,.32,.54)+collect_light(worldPos,baseColor)*.62;
+    vec3 haze = mix(vec3(.016,.03,.095),vec3(.66,.65,.69),daylight);
+    fragColor = vec4(mix(mix(night,lit,daylight),haze,smoothstep(14.,70.,rangeToEye)),1.);
 }

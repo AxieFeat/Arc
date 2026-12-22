@@ -95,8 +95,9 @@ class WorldModelDispatcher(
                     val repeats = uMin == 0f && vMin == 0f && uMax == 1f && vMax == 1f
                     if (full && repeats && cube.lightLevel.toInt() == 0 && ao.all { it == 0f }) {
                         tile[u, v] = 1
-                        if (face == Face.UP && (x * 37 + z * 17) and 7 == 0) {
-                            vegetation.add(Matrix4.IDENTITY.translated(x + 0.5f, y2, z + 0.5f))
+                        if (face == Face.UP && y2 > 3 && (x * 37 + z * 17 + x * z * 3) and 31 == 0) {
+                            val height = 0.75f + ((x * 31 + z * 13) and 7) * 0.13f
+                            vegetation.add(Matrix4.IDENTITY.translated(x + 0.5f, y2, z + 0.5f).scaled(1f, height, 1f))
                         }
                     } else {
                         val vertices = quad.vertices(face, x1, y1, z1, x2, y2, z2, ao, light)
