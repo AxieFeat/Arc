@@ -8,6 +8,7 @@ import korlibs.math.geom.Vector3F
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -29,6 +30,19 @@ class FrustumClassificationTest {
         assertEquals(FrustumIntersection.INTERSECTING, frustum.classifyBox(0f, 0f, 0f, 2f, 2f, 2f))
         assertEquals(FrustumIntersection.OUTSIDE, frustum.classifyBox(2f, 0f, 0f, 3f, 1f, 1f))
         assertEquals(FrustumIntersection.INSIDE, frustum.classifyBox(AABB.of(Vector3F.ZERO, Vector3F.ONE)))
+    }
+
+    @Test
+    fun supportsExplicitClipDepth() {
+        val frustum = Camera.of(60f, 800f, 600f).frustum
+        frustum.update(Matrix4(), ClipDepthRange.ZERO_TO_ONE)
+        assertEquals(FrustumIntersection.OUTSIDE, frustum.classifyBox(0f, 0f, -1f, 0f, 0f, -0.5f))
+        assertEquals(FrustumIntersection.INTERSECTING, frustum.classifyBox(0f, 0f, -1f, 0f, 0f, 0.5f))
+        assertEquals(FrustumIntersection.INSIDE, frustum.classifyBox(0f, 0f, 0f, 0f, 0f, 1f))
+        assertFalse(frustum.isBoxInFrustum(0f, 0f, -1f, 0f, 0f, -0.5f))
+        frustum.update(Matrix4())
+        assertEquals(FrustumIntersection.INSIDE, frustum.classifyBox(0f, 0f, -1f, 0f, 0f, -0.5f))
+        assertTrue(frustum.isBoxInFrustum(0f, 0f, -1f, 0f, 0f, -0.5f))
     }
 
     @Test
@@ -69,5 +83,7 @@ class FrustumClassificationTest {
         }
         assertEquals(FrustumIntersection.INTERSECTING, frustum.classifyBox(0f, 0f, 0f, 1f, 1f, 1f))
         assertEquals(FrustumIntersection.OUTSIDE, frustum.classifyBox(-1f, 0f, 0f, 1f, 1f, 1f))
+        frustum.update(Matrix4(), ClipDepthRange.NEGATIVE_ONE_TO_ONE)
+        assertFailsWith<UnsupportedOperationException> { frustum.update(Matrix4(), ClipDepthRange.ZERO_TO_ONE) }
     }
 }

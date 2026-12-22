@@ -64,3 +64,19 @@ of five warmed 100-iteration rounds was 197,311 ns for binary tests and
 cost more than binary tests individually; sparsely populated or heavily
 intersecting hierarchies may not benefit. These CPU results do not measure
 terrain generation, mesh drawing or FPS.
+
+For custom projection/view matrices use the explicit clip-depth overload.
+The original Camera path still uses the default OpenGL-style -w..+w interval.
+
+```kotlin
+import arc.culling.ClipDepthRange
+
+camera.frustum.update(customCombined, ClipDepthRange.ZERO_TO_ONE)
+```
+
+ZERO_TO_ONE is appropriate for matrices already expressed in Vulkan/Direct3D
+clip coordinates (or OpenGL with zero-to-one clip control). Do not select a
+depth range merely from the backend name: use the convention actually encoded
+in the matrix. Forward and reversed depth both use the same clipping interval.
+Legacy custom frustums explicitly reject unsupported conventions rather than
+silently using the wrong near plane.
