@@ -159,3 +159,10 @@ version on the Linux test host, median program creation dropped from 1.88 s to 0
 native modules contained byte-identical SPIR-V (18,400 bytes), and all 16 output colors matched. This
 measures shader loading, not rendering or steady-state FPS. Across the native integration test, 69
 shaderc results were still compiled and released; compiler creations/releases went from 38 to one.
+
+Explicit uniform blocks compare raw and writer updates by byte value. Unchanged bytes keep the published
+buffer even when an earlier submission still reads it. Changed in-flight data gets its own immutable
+buffer; idle buffers are updated in place starting at the first differing byte. Across 96 draws, the
+mixed-update fixture required 16 instead of 96 uniform-buffer allocations and mapped writes (256
+instead of 1,536 bytes), with 18 instead of 96 descriptor binds. A separate idle edit of the last byte
+in a 16-byte block wrote one byte rather than 16. All 25 sampled colors matched on the Linux test host.
