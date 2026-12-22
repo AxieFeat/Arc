@@ -1,5 +1,6 @@
 package arc.window.glfw
 
+import arc.DriverLifetime
 import arc.input.KeyCode
 import arc.window.CursorShape
 import arc.window.Window
@@ -44,6 +45,7 @@ abstract class AbstractGlfwWindow(
     private var initialized = false
     private var closed = false
     private val cursors = GlfwCursors()
+    private val lifetime = DriverLifetime()
 
     override var clipboardText: String
         get() {
@@ -76,7 +78,13 @@ abstract class AbstractGlfwWindow(
     override var isVsync: Boolean = true
         set(value) {
             if (handle != MemoryUtil.NULL && value != field) {
-                GLFW.glfwSwapInterval(if (value) GLFW.GLFW_TRUE else GLFW.GLFW_FALSE)
+                val previous = GLFW.glfwGetCurrentContext()
+                if (previous != handle) GLFW.glfwMakeContextCurrent(handle)
+                try {
+                    GLFW.glfwSwapInterval(if (value) GLFW.GLFW_TRUE else GLFW.GLFW_FALSE)
+                } finally {
+                    if (previous != handle) GLFW.glfwMakeContextCurrent(previous)
+                }
             }
 
             field = value
@@ -111,6 +119,7 @@ abstract class AbstractGlfwWindow(
         check(!closed && !initialized) { "GLFW window has already been created or closed" }
         try {
             GlfwRuntime.acquire()
+            lifetime.defer(GlfwRuntime::release)
             initialized = true
 
             GLFW.glfwDefaultWindowHints()
@@ -118,8 +127,18 @@ abstract class AbstractGlfwWindow(
             GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, if (isResizable) GLFW.GLFW_TRUE else GLFW.GLFW_FALSE)
             configureWindow()
 
-            handle = GLFW.glfwCreateWindow(width, height, name, MemoryUtil.NULL, MemoryUtil.NULL)
-            if (handle == MemoryUtil.NULL) throw WindowException("Unable to create GLFW window")
+            val window = GLFW.glfwCreateWindow(width, height, name, MemoryUtil.NULL, MemoryUtil.NULL)
+            if (window == MemoryUtil.NULL) throw WindowException("Unable to create GLFW window")
+            handle = window
+            lifetime.defer {
+                try {
+                    GLFW.glfwDestroyWindow(window)
+                } finally {
+                    handle = MemoryUtil.NULL
+                }
+            }
+            lifetime.defer { Callbacks.glfwFreeCallbacks(window) }
+            lifetime.defer(cursors::close)
             if (!isShowCursor) GLFW.glfwSetInputMode(handle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED)
             attachContext()
             GlfwCallbacks(this, handle).register()
@@ -144,47 +163,39 @@ abstract class AbstractGlfwWindow(
         if (closed) return
         closed = true
 
-        val result = runCatching { events.close() }
-        if (!initialized) return result.getOrThrow()
-
-        try {
-            cursors.close()
-            logger.info { "Closing GLFW window" }
-
-            if (handle != MemoryUtil.NULL) {
-                Callbacks.glfwFreeCallbacks(handle)
-                GLFW.glfwDestroyWindow(handle)
-                logger.debug { "Destroyed GLFW window $handle" }
-                handle = MemoryUtil.NULL
-            }
-        } finally {
-            initialized = false
-            GlfwRuntime.release()
-        }
-
+        lifetime.defer(events::close)
+        lifetime.close()
         logger.info { "GLFW window has been closed" }
-        result.getOrThrow()
+    }
+
+    internal fun notifyHandler(callback: WindowHandler.() -> Unit) {
+        // GLFW forbids destroying windows (or terminating GLFW) from native callbacks.
+        GlfwRuntime.deferHandler { if (!closed) handler.callback() }
     }
 
     override fun pollEvents() {
+        check(!closed && handle != MemoryUtil.NULL) { "Window is not initialized" }
         GLFW.glfwPollEvents()
-        events.drainAutomatically()
+        GlfwRuntime.deliverHandlers()
+        if (!closed) events.drainAutomatically()
     }
 
-    override fun isPhysicallyPressed(key: KeyCode): Boolean = !closed && glfwKeyPressed(handle, key)
+    override fun isPhysicallyPressed(key: KeyCode): Boolean = !closed && handle != MemoryUtil.NULL && glfwKeyPressed(handle, key)
 
     override fun waitEvents(timeout: Double) {
+        check(!closed && handle != MemoryUtil.NULL) { "Window is not initialized" }
         require(timeout.isFinite() && timeout > 0)
         GLFW.glfwWaitEventsTimeout(timeout)
-        events.drainAutomatically()
+        GlfwRuntime.deliverHandlers()
+        if (!closed) events.drainAutomatically()
     }
 
-    override fun shouldClose(): Boolean {
-        return GLFW.glfwWindowShouldClose(handle)
-    }
+    override fun shouldClose(): Boolean = closed || (handle != MemoryUtil.NULL && GLFW.glfwWindowShouldClose(handle))
 
     override fun resize(width: Int, height: Int) {
+        check(!closed && handle != MemoryUtil.NULL) { "Window is not initialized" }
+        require(width > 0 && height > 0) { "Window dimensions must be positive" }
         GLFW.glfwSetWindowSize(handle, width, height)
+        GlfwRuntime.deliverHandlers()
     }
-
 }

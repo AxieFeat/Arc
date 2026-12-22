@@ -12,6 +12,8 @@ import org.lwjgl.system.MemoryUtil
  */
 internal object GlfwRuntime {
 
+    private val handlers = ArrayDeque<() -> Unit>()
+    private var delivering = false
     private var users = 0
     private var previous: GLFWErrorCallback? = null
     private var callback: GLFWErrorCallback? = null
@@ -37,10 +39,27 @@ internal object GlfwRuntime {
         check(users > 0) { "GLFW is not initialized" }
         if (--users != 0) return
 
+        handlers.clear()
         try {
             glfwTerminate()
         } finally {
             restoreCallback()
+        }
+    }
+
+    fun deferHandler(callback: () -> Unit) {
+        handlers.addLast(callback)
+    }
+
+    fun deliverHandlers() {
+        if (delivering) return
+        delivering = true
+        try {
+            while (handlers.isNotEmpty()) {
+                handlers.removeFirst()()
+            }
+        } finally {
+            delivering = false
         }
     }
 
