@@ -46,6 +46,21 @@ internal class CanvasBindingsTest {
     }
 
     @Test
+    fun detectsSameDeviceReconfigure() {
+        val binder = canvasBindings()
+        val gpu = device()
+        for (field in listOf("format", "usage", "alphaMode", "colorSpace", "toneMapping", "viewFormats")) {
+            val canvas = context()
+            binder.configure(canvas, gpu, FRAME_FORMAT)
+            assertTrue(binder.owns(canvas, gpu))
+            canvas.alter(field)
+            assertFalse(binder.owns(canvas, gpu), field)
+            binder.release(canvas, gpu)
+            assertEquals(0, canvas.releases)
+        }
+    }
+
+    @Test
     fun tracksManagedReplacements() {
         val bindings = canvasBindings()
         val canvas = context()
@@ -67,8 +82,16 @@ private fun device(): JsAny = js("({})")
 
 private fun context(): FakeContext = js("""({
     releases:0,
-    configure(configuration) { this.configuration = configuration; },
-    getConfiguration() { return this.configuration; },
+    configure(configuration) {
+        this.configuration = {usage:16, colorSpace:'srgb', toneMapping:{mode:'standard'}, viewFormats:[], ...configuration};
+    },
+    getConfiguration() { return this.configuration ? {...this.configuration} : null; },
+    alter(field) {
+        const config = this.configuration;
+        if (field === 'viewFormats') config.viewFormats.push('bgra8unorm-srgb');
+        else if (field === 'toneMapping') config.toneMapping.mode = 'extended';
+        else config[field] = field === 'usage' ? 17 : 'changed';
+    },
     hideConfigurationQuery() { this.getConfiguration = undefined; },
     unconfigure() { this.configuration = null; ++this.releases; },
     replaceExternally(device) { this.configuration = {device}; }
@@ -77,6 +100,8 @@ private fun context(): FakeContext = js("""({
 private external interface FakeContext : JsAny {
 
     val releases: Int
+
+    fun alter(field: String)
 
     fun hideConfigurationQuery()
 

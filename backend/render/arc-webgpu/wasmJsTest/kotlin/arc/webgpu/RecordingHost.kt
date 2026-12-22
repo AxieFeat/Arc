@@ -43,6 +43,8 @@ internal external interface RecordingHost : JsAny {
 
     fun emitError(index: Int, message: String)
 
+    fun replaceFormat()
+
     fun replaceExternally()
 }
 
@@ -50,12 +52,12 @@ internal fun recordingHost(): RecordingHost = createHost(recordingIo())
 
 @Suppress("UnusedParameter") // JavaScript owns the recording device.
 private fun createHost(io: JsAny): RecordingHost = js("""{
-    let active, destroyed = 0, unconfigured = 0, submitted = 0;
+    let active, configuration, destroyed = 0, unconfigured = 0, submitted = 0;
     let buffers = 0, groups = 0, writes = 0, binds = 0, draws = 0, discarded = 0, failGroup = false;
     const scenes = [], uploads = [], imageSize = [0,0];
     const context = {
-        configure(options) { active = options.device; },
-        getConfiguration() { return active ? {device:active} : null; },
+        configure(options) { active = options.device; configuration = options; },
+        getConfiguration() { return active ? {...configuration} : null; },
         unconfigure() { active = null; ++unconfigured; },
         getCurrentTexture() {
             if (!active) throw Error('Canvas is not configured');
@@ -104,6 +106,7 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
         get binds() { return binds; }, get draws() { return draws; }, sceneWord(index, word) { return scenes[index][word]; },
         emitError(index, message) { listeners[index]?.({error:{message}}); },
         replaceExternally() { context.configure({device:{}}); },
+        replaceFormat() { context.configure({...configuration, format:'bgra8unorm'}); },
         get destroyed() { return destroyed; }, get unconfigured() { return unconfigured; }, get submitted() { return submitted; }
     };
 }""")

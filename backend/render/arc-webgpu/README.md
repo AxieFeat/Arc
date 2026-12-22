@@ -8,6 +8,8 @@ When many different scenes are live, their constants use aligned dynamic offsets
 
 The renderer starts from slot zero each frame. It retains capacity for the largest number of slot misses in **one** frame (at worst, that frame's nonempty draw count), including spare slots in the last page. It does not keep a map of all colors used over the renderer's lifetime. A one-off large frame can retain its peak capacity until close. Later frames may rewrite slots: scene writes and render submissions are ordered on the same GPU queue, and live pages are never destroyed when advancing to the next frame.
 
+When the browser exposes `GPUCanvasContext.getConfiguration()`, a host change to the device, format, usage, alpha/color/tone settings or allowed view formats invalidates pending and future Arc frames on that context. Closing Arc does not unconfigure the host's changed configuration. The device Arc created still belongs to Arc and is destroyed on close; a host that needs an independently usable device must supply its own. Reinstalling indistinguishable settings cannot be detected, and older browsers expose only Arc-managed ownership transfers.
+
 HTML image uploads use `naturalWidth`/`naturalHeight`, video elements use the intrinsic video size, and `VideoFrame` uses its display size. Changing an element's layout width or height does not crop or enlarge the texture. Missing pixels and dimensions above the device limit are rejected. See the [WebGPU external-image dimensions](https://www.w3.org/TR/webgpu/#external-source-dimensions).
 
 Run `./gradlew :arc-webgpu:wasmJsBrowserTest` for the Kotlin/Wasm contracts. The recording-device tests check frame boundaries, exact submitted constant words and canvas ownership independently of a hardware GPU.
