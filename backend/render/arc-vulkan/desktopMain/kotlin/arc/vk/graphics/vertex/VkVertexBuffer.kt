@@ -20,7 +20,7 @@ internal class VkVertexBuffer(
     private var storage: VulkanBuffer? = null
     private var lastUse = 0L
 
-    val layout = VulkanVertexLayout(device, format)
+    val layout = VulkanVertexLayout(format, context.capabilities.geometry)
     override var vertices = 0
         private set
     override val size: Int get() = storage?.size ?: 0

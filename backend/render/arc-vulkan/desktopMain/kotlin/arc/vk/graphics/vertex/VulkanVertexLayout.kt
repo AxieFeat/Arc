@@ -1,13 +1,11 @@
 package arc.vk.graphics.vertex
 
+import arc.graphics.GeometryCapabilities
+import arc.graphics.vertex.VertexBinding
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexInputRate
 import arc.graphics.vertex.VertexLayout
 import arc.graphics.vertex.VertexType
-import arc.graphics.vertex.VertexUsage
-import arc.graphics.vertex.forEachAttribute
-import arc.vk.device.VulkanDevice
-import arc.vk.util.VkUtils.asLimit
 import org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_SSCALED
 import org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16A16_USCALED
 import org.lwjgl.vulkan.VK10.VK_FORMAT_R16G16B16_SSCALED
@@ -58,25 +56,13 @@ internal data class VulkanVertexLayout(
         layout.streams.map { Binding(it.stride, it.rate == VertexInputRate.INSTANCE) }
     )
 
-    constructor(device: VulkanDevice, format: VertexFormat) : this(
-        format.nextOffset,
-        buildList {
-            val limits = device.physical.limits
-            format.forEachAttribute { index, element, offset ->
-                require(index < limits.maxVertexInputAttributes().asLimit() && offset <= limits.maxVertexInputAttributeOffset().asLimit())
-                require(offset % element.type.size == 0 && format.nextOffset % element.type.size == 0) {
-                    "Misaligned vertex element ${element.name}"
-                }
-
-                // Three-byte vertex formats are optional. Arc normals have one padding byte.
-                val padded = element.type.size == 1 && element.count == 3 &&
-                        format.elements.getOrNull(index + 1)?.usage == VertexUsage.PADDING
-                val count = if (padded) 4 else element.count
-                add(Attribute(index, formats.getValue(element.type)[count - 1], offset))
+    constructor(format: VertexFormat, limits: GeometryCapabilities) : this(VertexLayout(listOf(VertexBinding(format)))) {
+        require(stride <= limits.maxVertexStride) { "Invalid vertex stride $stride" }
+        for (attribute in attributes) {
+            require(attribute.location < limits.maxVertexAttributes && attribute.offset <= limits.maxAttributeOffset) {
+                "Vertex attribute at location ${attribute.location} and offset ${attribute.offset} exceeds device limits"
             }
         }
-    ) {
-        require(stride in 1..device.physical.limits.maxVertexInputBindingStride().asLimit()) { "Invalid vertex stride $stride" }
     }
 
     companion object {
