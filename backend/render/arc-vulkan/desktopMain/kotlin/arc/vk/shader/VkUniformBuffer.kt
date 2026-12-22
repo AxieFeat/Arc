@@ -5,9 +5,7 @@ import arc.shader.UniformBuffer
 import arc.vk.device.VulkanBuffer
 import arc.vk.graphics.VkResource
 import arc.vk.util.VkUtils.asLimit
-import com.ditchoom.buffer.DirectJvmBuffer
 import com.ditchoom.buffer.PlatformBuffer
-import java.nio.ByteOrder
 import org.lwjgl.system.MemoryUtil
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
 
@@ -16,10 +14,13 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
     private val data = MemoryUtil.memCalloc(size.also {
         require(it in 1..device.physical.limits.maxUniformBufferRange().asLimit()) { "Invalid uniform buffer size $it" }
     })
+    private var writer: UniformWriteStaging? = null
     private var storage: VulkanBuffer? = null
     private var first = 0
     private var end = size
     private var lastUse = 0L
+
+    override val canRelease get() = writer?.writing != true
 
     init {
         device.track(this)
@@ -27,22 +28,27 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
 
     override fun update(data: PlatformBuffer) {
         checkOpen()
+        writer?.checkIdle()
         require(data.remaining() <= size) { "Uniform update exceeds capacity $size" }
         val source = data.nioView()
-        this.data.put(0, source, source.position(), source.remaining())
-        first = 0
-        end = maxOf(end, source.remaining())
+        if (source.hasRemaining()) {
+            this.data.put(0, source, source.position(), source.remaining())
+            markDirty(0, source.remaining())
+        }
     }
 
     override fun update(size: Int, data: PlatformBuffer.() -> Unit) = update(0, size, data)
 
     override fun update(offset: Int, size: Int, data: PlatformBuffer.() -> Unit) {
         checkOpen()
-        require(size in 0..this.size && offset in 0..this.size - size) { "Uniform update exceeds capacity" }
-        val view = this.data.slice(offset, size).order(ByteOrder.nativeOrder())
-        DirectJvmBuffer(view).apply(data)
+        val staging = writer ?: UniformWriteStaging().also { writer = it }
+        val written = staging.write(this.data, offset, size, data)
+        if (written > 0) markDirty(offset, written)
+    }
+
+    private fun markDirty(offset: Int, bytes: Int) {
         first = minOf(first, offset)
-        end = maxOf(end, offset + view.position())
+        end = maxOf(end, offset + bytes)
     }
 
     fun useHandle(): Long {
@@ -74,6 +80,7 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
     }
 
     override fun destroy() {
+        writer = null
         storage?.cleanup()
         MemoryUtil.memFree(data)
     }
