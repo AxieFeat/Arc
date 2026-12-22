@@ -41,12 +41,15 @@ internal class GlUniformBlocks {
         return slot
     }
 
-    fun bind() {
-        if (bindings.isEmpty()) return
-        // Check all borrows first, before mutating any currently active program's context bindings.
+    fun validateBorrows() {
+        // Validate every borrow before switching the program or mutating any indexed bindings.
         for (index in bindings.indices) {
             bindings[index].buffer.checkedId()
         }
+    }
+
+    fun bindValidated() {
+        if (bindings.isEmpty()) return
         preserveGenericBinding {
             for (slot in bindings.indices) {
                 GL.glBindBufferBase(GL.GL_UNIFORM_BUFFER, slot, bindings[slot].buffer.id)

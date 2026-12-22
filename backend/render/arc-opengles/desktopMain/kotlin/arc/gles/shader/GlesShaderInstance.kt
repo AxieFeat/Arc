@@ -33,6 +33,7 @@ internal class GlesShaderInstance(
     private val providers = mutableListOf<UniformProvider>()
     private val uniformBlocks = GlesUniformBlocks()
     private val uniformTarget = GlesUniformTarget.current()
+    private val supportsFeedback = supportsFeedbackPause()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
@@ -56,8 +57,9 @@ internal class GlesShaderInstance(
 
     override fun bind() {
         requireLiveProgram()
-        uniformBlocks.bind()
-        GLES20.glUseProgram(id)
+        uniformBlocks.validateBorrows()
+        selectProgram(id, GlesRenderContext.shader === this, supportsFeedback)
+        uniformBlocks.bindValidated()
         GlesRenderContext.shader = this
 
         providers.forEach { it.provide(this) }
@@ -186,7 +188,7 @@ internal class GlesShaderInstance(
     }
 
     private fun releaseBinding() {
-        val released = unbindProgram(id)
+        val released = unbindProgram(id, supportsFeedback)
         // A host can change the native program directly. Clear only a stale reference to this
         // shader, unless we actually removed the current native program and no shader remains.
         if (released || GlesRenderContext.shader === this) GlesRenderContext.shader = EmptyShaderInstance

@@ -32,6 +32,7 @@ internal class GlShaderInstance(
     private val providers = mutableListOf<UniformProvider>()
     private val uniformBlocks = GlUniformBlocks()
     private val uniformTarget = GlUniformTarget.current()
+    private val supportsFeedback = supportsFeedbackPause()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
@@ -55,8 +56,9 @@ internal class GlShaderInstance(
 
     override fun bind() {
         requireLiveProgram()
-        uniformBlocks.bind()
-        GL20.glUseProgram(id)
+        uniformBlocks.validateBorrows()
+        selectProgram(id, GlRenderContext.shader === this, supportsFeedback)
+        uniformBlocks.bindValidated()
         GlRenderContext.shader = this
 
         providers.forEach { it.provide(this) }
@@ -178,7 +180,7 @@ internal class GlShaderInstance(
     }
 
     private fun releaseBinding() {
-        val released = unbindProgram(id)
+        val released = unbindProgram(id, supportsFeedback)
         // A host can change the native program directly. Clear only a stale reference to this
         // shader, unless we actually removed the current native program and no shader remains.
         if (released || GlRenderContext.shader === this) GlRenderContext.shader = EmptyShaderInstance
