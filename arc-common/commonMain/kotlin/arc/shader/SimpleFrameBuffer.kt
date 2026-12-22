@@ -4,6 +4,7 @@ import arc.graphics.DrawBuffer
 import arc.graphics.DrawerMode
 import arc.graphics.RenderContext
 import arc.graphics.TextureSampling
+import arc.graphics.buildAndClose
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 
@@ -21,14 +22,13 @@ class SimpleFrameBuffer(
     private val sampler = lazy { context.createSampler(TextureSampling.LINEAR) }
     private val geometry = lazy {
         val format = VertexFormat.builder().add(VertexFormatElement.POSITION).add(VertexFormatElement.UV).build()
-        DrawBuffer.of(DrawerMode.TRIANGLES, format, 30).use {
-            it.addVertex(-1f, 1f, 0f).setTexture(0f, 1f)
-            it.addVertex(-1f, -1f, 0f).setTexture(0f, 0f)
-            it.addVertex(1f, -1f, 0f).setTexture(1f, 0f)
-            it.addVertex(-1f, 1f, 0f).setTexture(0f, 1f)
-            it.addVertex(1f, -1f, 0f).setTexture(1f, 0f)
-            it.addVertex(1f, 1f, 0f).setTexture(1f, 1f)
-            it.build()
+        DrawBuffer.of(DrawerMode.TRIANGLES, format, 30).buildAndClose {
+            addVertex(-1f, 1f, 0f).setTexture(0f, 1f)
+            addVertex(-1f, -1f, 0f).setTexture(0f, 0f)
+            addVertex(1f, -1f, 0f).setTexture(1f, 0f)
+            addVertex(-1f, 1f, 0f).setTexture(0f, 1f)
+            addVertex(1f, -1f, 0f).setTexture(1f, 0f)
+            addVertex(1f, 1f, 0f).setTexture(1f, 1f)
         }
     }
     private var closed = false
@@ -88,10 +88,12 @@ class SimpleFrameBuffer(
 
     override fun cleanup() {
         if (closed) return
-        if (geometry.isInitialized()) geometry.value.cleanup()
-        if (sampler.isInitialized()) sampler.value.cleanup()
-        target.cleanup()
         closed = true
+        AutoCloseable { target.cleanup() }.use {
+            AutoCloseable { if (sampler.isInitialized()) sampler.value.cleanup() }.use {
+                if (geometry.isInitialized()) geometry.value.cleanup()
+            }
+        }
     }
 
     private fun checkOpen() {
