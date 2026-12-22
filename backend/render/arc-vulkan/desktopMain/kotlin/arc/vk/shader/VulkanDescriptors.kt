@@ -29,18 +29,13 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     )
     private val sets = FrameDescriptorCache()
     private var poolIndex = 0
-    private var lookup = FrameDescriptorCache.Key(0, 2)
 
     fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
         if (program.source.push) context.encoder.pushConstants(program)
-        if (program.descriptors == VK10.VK_NULL_HANDLE) return
-
+        val lookup = program.descriptorKey ?: return
+        val key = lookup.data
         val samplers = program.units.size
         val blocks = program.blocks.size
-        val count = samplers + blocks + program.storage.size + if (program.source.dynamic) 1 else 0
-        if (lookup.data.size != count * 2 + 1) lookup = FrameDescriptorCache.Key(count, 2)
-        val key = lookup.data
-        key[0] = program.descriptors
 
         for (i in 0 until samplers) {
             val unit = program.units[i]
