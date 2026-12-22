@@ -12,9 +12,7 @@ import org.lwjgl.openal.AL10.AL_SOURCE_STATE
 import org.lwjgl.openal.AL10.AL_STOPPED
 import org.lwjgl.openal.AL10.AL_TRUE
 import org.lwjgl.openal.AL10.alBufferData
-import org.lwjgl.openal.AL10.alDeleteBuffers
 import org.lwjgl.openal.AL10.alDeleteSources
-import org.lwjgl.openal.AL10.alGenBuffers
 import org.lwjgl.openal.AL10.alGenSources
 import org.lwjgl.openal.AL10.alGetError
 import org.lwjgl.openal.AL10.alGetSourcei
@@ -25,12 +23,14 @@ import org.lwjgl.openal.AL10.alSourcef
 import org.lwjgl.openal.AL10.alSourcei
 import java.nio.ShortBuffer
 
-internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
+internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) : Sound {
 
-    private var buffer = 0
+    private var samples: AlSoundBuffer? = null
     private var source = 0
     private var onEnd: (Sound.() -> Unit)? = null
     private var playback = 0L
+
+    override val supportsIndependentVoices: Boolean get() = true
 
     @Volatile
     override var isPaused = false
@@ -104,11 +104,7 @@ internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
             check(AlSoundEngine.isLoaded) { "Start the sound engine before loading a sound" }
 
             try {
-                buffer = alGenBuffers()
-                check(buffer != 0) { "OpenAL buffer allocation failed: ${alGetError()}" }
-                upload(buffer)
-                checkError()
-
+                samples = acquireSamples()
                 AlSoundEngine.register(this)
             } catch (failure: Throwable) {
                 release()
@@ -117,18 +113,22 @@ internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
         }
     }
 
-    constructor(pcm: ShortBuffer, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
+    constructor(pcm: ShortBuffer, format: Int, sampleRate: Int) : this({
+        AlSoundBuffer { buffer -> alBufferData(buffer, format, pcm, sampleRate) }
+    })
 
-    constructor(pcm: ShortArray, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
+    constructor(pcm: ShortArray, format: Int, sampleRate: Int) : this({
+        AlSoundBuffer { buffer -> alBufferData(buffer, format, pcm, sampleRate) }
+    })
+
+    override fun createVoice(): Sound = AlSound { checkOpen().retain() }
 
     private fun checkError() {
         val error = alGetError()
         check(error == AL_NO_ERROR) { "OpenAL error $error" }
     }
 
-    private fun checkOpen() {
-        check(buffer != 0) { "Sound is closed" }
-    }
+    private fun checkOpen(): AlSoundBuffer = checkNotNull(samples) { "Sound is closed" }
 
     private fun requireFinite(position: Vector3F) {
         require(position.x.isFinite() && position.y.isFinite() && position.z.isFinite()) { "Sound position must be finite" }
@@ -167,7 +167,7 @@ internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
         val handle = alGenSources()
         check(handle != 0) { "OpenAL source allocation failed: ${alGetError()}" }
         try {
-            alSourcei(handle, AL_BUFFER, buffer)
+            alSourcei(handle, AL_BUFFER, checkOpen().id)
             if (volume != 1f) alSourcef(handle, AL_GAIN, volume)
             if (pitch != 1f) alSourcef(handle, AL_PITCH, pitch)
             if (position != Vector3F.ZERO) alSource3f(handle, AL_POSITION, position.x, position.y, position.z)
@@ -225,14 +225,14 @@ internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
 
         return {
             // Callbacks run outside the engine lock and may replace, stop or close other sounds in this batch.
-            val deliver = synchronized(AlSoundEngine) { buffer != 0 && playback == completed }
+            val deliver = synchronized(AlSoundEngine) { samples != null && playback == completed }
             if (deliver) callback(this)
         }
     }
 
     override fun close() {
         synchronized(AlSoundEngine) {
-            if (buffer == 0) return
+            if (samples == null) return
 
             try {
                 stop()
@@ -252,11 +252,9 @@ internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
         } finally {
             isPlaying = false
             isPaused = false
-            try {
-                if (buffer != 0) alDeleteBuffers(buffer)
-            } finally {
-                buffer = 0
-            }
+            val owned = samples
+            samples = null
+            owned?.release()
         }
     }
 }
