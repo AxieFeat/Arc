@@ -19,6 +19,9 @@ abstract class TargetStorage(val config: Attachment) {
     private var dirty = false
     private var closed = false
 
+    private val isStorageActive: Boolean
+        get() = storage.draw != 0 && (active(storage.draw) || storage.resolved != storage.draw && active(storage.resolved))
+
     protected abstract fun allocate(next: Allocation)
     protected abstract fun release(old: Allocation)
     protected abstract fun active(framebuffer: Int): Boolean
@@ -28,7 +31,7 @@ abstract class TargetStorage(val config: Attachment) {
         check(!closed) { "Render target storage is closed" }
         require(width in 1..maximum && height in 1..maximum)
         if (width == storage.width && height == storage.height) return false
-        check(!activeStorage()) { "Unbind a render target before resizing it" }
+        check(!isStorageActive) { "Unbind a render target before resizing it" }
 
         val next = Allocation(width, height, IntArray(config.colors))
         try {
@@ -70,13 +73,10 @@ abstract class TargetStorage(val config: Attachment) {
     /** Release the current allocation once. The storage cannot be reused after destruction. */
     fun destroyStorage() {
         if (closed) return
-        check(!activeStorage()) { "Unbind a render target before destroying it" }
+        check(!isStorageActive) { "Unbind a render target before destroying it" }
         closed = true
         if (storage.width != 0) release(storage)
     }
-
-    private fun activeStorage(): Boolean = storage.draw != 0 &&
-            (active(storage.draw) || storage.resolved != storage.draw && active(storage.resolved))
 
     private fun checkAllocated() {
         check(!closed && storage.width != 0) { "Render target storage is not allocated" }

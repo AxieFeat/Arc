@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 internal class InitializedByteRangesTest {
 
     @Test
-    fun emptyRangesAndRewritesDoNotInitializeGaps() {
+    fun rewritesLeaveGapsUnknown() {
         val ranges = InitializedByteRanges()
         ranges.add(8, 8)
         assertTrue(ranges.contains(8, 8))
@@ -32,7 +32,7 @@ internal class InitializedByteRangesTest {
     }
 
     @Test
-    fun matchesAByteOracleAcrossDisjointInsertionsAndMerges() {
+    fun matchesByteOracle() {
         val random = Random(2471)
         repeat(30) {
             val ranges = InitializedByteRanges()
