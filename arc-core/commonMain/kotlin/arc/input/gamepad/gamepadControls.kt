@@ -52,6 +52,6 @@ fun Gamepad.stick(stick: GamepadStick, deadZone: Float = 0f): Vector2F {
     return Vector2F(x * factor, y * factor)
 }
 
-private fun validateDeadZone(deadZone: Float) {
+internal fun validateDeadZone(deadZone: Float) {
     require(deadZone >= 0f && deadZone < 1f) { "Gamepad dead zone must be in [0, 1)" }
 }
