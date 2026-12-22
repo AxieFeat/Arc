@@ -10,6 +10,9 @@ kotlin {
     wasmBrowser()
 
     sourceSets {
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
         commonMain.dependencies {
             api(projects.arcCommon)
             api(projects.arcExtensions.arcRenderer.arcRendererCore)

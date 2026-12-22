@@ -9,6 +9,7 @@ class RenderGraphBuilder {
 
     var color = "color"
 
+    private val names = mutableSetOf<String>()
     internal val passes = mutableListOf<GraphPass>()
     internal val imports = mutableMapOf<String, RenderTarget?>()
     internal val external = mutableMapOf<String, Any>()
@@ -35,7 +36,7 @@ class RenderGraphBuilder {
     }
 
     fun pass(name: String, reads: Set<String>, output: String, execute: PassScope.() -> Unit) {
-        require(passes.none { it.name == name }) { "Duplicate pass $name" }
+        require(names.add(name)) { "Duplicate pass $name" }
         passes.add(GraphPass(name, reads.toSet(), output, execute))
     }
 

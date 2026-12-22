@@ -41,7 +41,7 @@ class RenderGraph(private val context: RenderContext, private val setup: RenderG
             val graph = RenderGraphBuilder().apply(setup)
             features.forEach { (feature, enabled) -> if (enabled) feature.setup(graph) }
             graph.compose()
-            val next = GraphPlan(graph.compile(), graph, context.device)
+            val next = GraphPlan(graph.compile(), graph, context.device::createRenderTarget)
             plan?.close()
             plan = next
             dirty = false
