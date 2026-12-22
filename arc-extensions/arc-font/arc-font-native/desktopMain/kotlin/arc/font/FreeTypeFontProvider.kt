@@ -6,6 +6,8 @@ import org.lwjgl.system.MemoryUtil
 import org.lwjgl.util.freetype.FT_Face
 import org.lwjgl.util.freetype.FreeType
 import org.lwjgl.util.harfbuzz.HarfBuzz
+import org.lwjgl.util.harfbuzz.hb_glyph_info_t
+import org.lwjgl.util.harfbuzz.hb_glyph_position_t
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.max
@@ -17,6 +19,7 @@ internal class FreeTypeFontProvider : FontProvider {
     private val library: Long
     private val faces = LinkedHashMap<String, NativeFace>()
     private var closed = false
+    private var shapingBuffer = 0L
 
     init {
         // LWJGL FreeType embeds HarfBuzz with hb_ft_*; standalone HarfBuzz does not.
@@ -65,8 +68,37 @@ internal class FreeTypeFontProvider : FontProvider {
 
         faces.values.forEach { it.release() }
         faces.clear()
+        if (shapingBuffer != 0L) {
+            HarfBuzz.hb_buffer_destroy(shapingBuffer)
+            shapingBuffer = 0L
+        }
         FreeType.FT_Done_FreeType(library)
         closed = true
+    }
+
+    private fun createShapingBuffer(): Long {
+        val buffer = HarfBuzz.hb_buffer_create()
+        if (buffer == 0L || !HarfBuzz.hb_buffer_allocation_successful(buffer)) {
+            if (buffer != 0L) HarfBuzz.hb_buffer_destroy(buffer)
+            error("Cannot allocate HarfBuzz buffer")
+        }
+        return buffer
+    }
+
+    private fun borrowShapingBuffer(length: Int): Long {
+        if (length > RETAINED_TEXT_LIMIT) return createShapingBuffer()
+        if (shapingBuffer == 0L) shapingBuffer = createShapingBuffer()
+        return shapingBuffer
+    }
+
+    private fun releaseShapingBuffer(buffer: Long) {
+        if (buffer == shapingBuffer && HarfBuzz.hb_buffer_allocation_successful(buffer)) {
+            // Clear direction, script, language and glyph contents while retaining normal-sized storage.
+            HarfBuzz.hb_buffer_clear_contents(buffer)
+        } else {
+            if (buffer == shapingBuffer) shapingBuffer = 0L
+            HarfBuzz.hb_buffer_destroy(buffer)
+        }
     }
 
     private inner class NativeFace(
@@ -90,7 +122,7 @@ internal class FreeTypeFontProvider : FontProvider {
             require(size.isFinite() && size > 0) { "Font size must be positive and finite" }
             if (size == currentSize) return
 
-            checkFreeType(FreeType.FT_Set_Char_Size(face, 0, max(1L, (size * 64.0).roundToLong()), 72, 72), "set size of '$id'")
+            checkFreeType(FreeType.FT_Set_Char_Size(face, 0, max(1L, (size * 64.0).roundToLong()), FONT_DPI, FONT_DPI), "set size of '$id'")
             currentSize = size
         }
 
@@ -119,8 +151,7 @@ internal class FreeTypeFontProvider : FontProvider {
         override fun shape(text: String, size: Float, direction: FontDirection, language: String): ShapedRun {
             prepare(size)
             val metrics = metrics(size)
-            val buffer = HarfBuzz.hb_buffer_create()
-            check(buffer != 0L) { "Cannot allocate HarfBuzz buffer" }
+            val buffer = borrowShapingBuffer(text.length)
 
             try {
                 HarfBuzz.hb_buffer_set_cluster_level(buffer, HarfBuzz.HB_BUFFER_CLUSTER_LEVEL_MONOTONE_GRAPHEMES)
@@ -129,28 +160,17 @@ internal class FreeTypeFontProvider : FontProvider {
                 HarfBuzz.hb_buffer_set_direction(buffer, if (direction == FontDirection.RTL) HarfBuzz.HB_DIRECTION_RTL else HarfBuzz.HB_DIRECTION_LTR)
                 HarfBuzz.hb_buffer_set_language(buffer, HarfBuzz.hb_language_from_string(language))
                 HarfBuzz.hb_shape(hbFont, buffer, null)
+                check(HarfBuzz.hb_buffer_allocation_successful(buffer)) { "Cannot shape text for '$id'" }
 
                 val infos = HarfBuzz.hb_buffer_get_glyph_infos(buffer)
                 val positions = HarfBuzz.hb_buffer_get_glyph_positions(buffer)
                 if (infos == null || positions == null) return ShapedRun(text, direction, size, metrics, emptyList())
 
-                // Glyphs follow visual order, while source cluster ranges follow increasing UTF-16 offsets.
-                val starts = (0 until infos.remaining()).map { infos[it].cluster() }.distinct().sorted()
-                val ends = starts.mapIndexed { index, start -> start to (starts.getOrNull(index + 1) ?: text.length) }.toMap()
-
-                val glyphs = (0 until infos.remaining()).map { index ->
-                    val info = infos[index]
-                    val position = positions[index]
-                    ShapedGlyph(
-                        info.codepoint(), info.cluster(), ends.getValue(info.cluster()),
-                        position.x_advance() / 64f, -position.y_advance() / 64f,
-                        position.x_offset() / 64f, -position.y_offset() / 64f
-                    )
-                }
+                val glyphs = collectGlyphs(infos, positions, text.length, direction)
 
                 return ShapedRun(text, direction, size, metrics, glyphs)
             } finally {
-                HarfBuzz.hb_buffer_destroy(buffer)
+                releaseShapingBuffer(buffer)
             }
         }
 
@@ -165,19 +185,19 @@ internal class FreeTypeFontProvider : FontProvider {
             val width = bitmap.width()
             val rows = bitmap.rows()
             val pitch = bitmap.pitch()
-            require(width.toLong() * rows <= 16L * 1024 * 1024) { "Glyph bitmap exceeds 16MiB budget" }
+            require(width >= 0 && rows >= 0 && width.toLong() * rows <= MAX_GLYPH_BYTES) { "Glyph bitmap exceeds 16MiB budget" }
             if (width == 0 || rows == 0) return RasterGlyph(width, rows, slot.bitmap_left(), slot.bitmap_top(), ByteArray(0))
             check(bitmap.pixel_mode().toInt() == FreeType.FT_PIXEL_MODE_GRAY) { "Unsupported glyph bitmap mode ${bitmap.pixel_mode()}" }
 
-            val source = checkNotNull(bitmap.buffer(abs(pitch) * rows))
+            val stride = abs(pitch.toLong())
+            require(stride >= width && stride * rows <= Int.MAX_VALUE) { "Invalid glyph bitmap pitch" }
+            val source = checkNotNull(bitmap.buffer((stride * rows).toInt()))
             val pixels = ByteArray(width * rows)
 
-            // FreeType pitch includes row padding; a negative pitch stores rows in reverse order.
+            // Bulk-copy logical rows, excluding padding. Negative pitch stores rows in reverse order.
             for (y in 0 until rows) {
-                val sourceRow = if (pitch >= 0) y * pitch else (rows - y - 1) * -pitch
-                for (x in 0 until width) {
-                    pixels[y * width + x] = source[sourceRow + x]
-                }
+                val sourceRow = if (pitch >= 0) y.toLong() * stride else (rows - y - 1) * stride
+                source.get(sourceRow.toInt(), pixels, y * width, width)
             }
 
             return RasterGlyph(width, rows, slot.bitmap_left(), slot.bitmap_top(), pixels)
@@ -189,4 +209,48 @@ internal class FreeTypeFontProvider : FontProvider {
             MemoryUtil.memFree(storage)
         }
     }
+
+    companion object {
+
+        private const val RETAINED_TEXT_LIMIT = 4096
+        private const val FONT_DPI = 72
+        private const val MAX_GLYPH_BYTES = 16L * 1024 * 1024
+    }
+}
+
+/**
+ * MONOTONE_GRAPHEMES returns adjacent equal clusters and monotone visual order:
+ * increasing for LTR, decreasing for RTL. Walk each cluster group once rather than
+ * sorting boxed indices and building a map of all ranges.
+ */
+private fun collectGlyphs(
+    infos: hb_glyph_info_t.Buffer,
+    positions: hb_glyph_position_t.Buffer,
+    textLength: Int,
+    direction: FontDirection
+): List<ShapedGlyph> {
+    val count = infos.remaining()
+    val result = ArrayList<ShapedGlyph>(count)
+    var first = 0
+    var upper = textLength
+    while (first < count) {
+        val cluster = infos[first].cluster()
+        var next = first + 1
+        while (next < count && infos[next].cluster() == cluster) {
+            next++
+        }
+        val end = if (direction == FontDirection.RTL) upper else if (next < count) infos[next].cluster() else textLength
+        for (index in first until next) {
+            val info = infos[index]
+            val position = positions[index]
+            result.add(ShapedGlyph(
+                info.codepoint(), cluster, end,
+                position.x_advance() / 64f, -position.y_advance() / 64f,
+                position.x_offset() / 64f, -position.y_offset() / 64f
+            ))
+        }
+        upper = cluster
+        first = next
+    }
+    return result
 }
