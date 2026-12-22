@@ -5,6 +5,7 @@ struct Texture {
     Resource image, depth;
     Heap rtv, dsv;
     SampledDescriptor sampled;
+    UINT storageWidth = 0, storageHeight = 0;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
 };
 
@@ -150,9 +151,10 @@ struct Device : Rays {
 
     void buffer(UINT id, UINT bytes, UINT flags) {
         const bool readback = flags & 4;
-        auto access = flags & 16 ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
+        const bool unorderedAccess = flags & 16;
+        auto access = unorderedAccess ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
         auto resource = storage(bytes, readback ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT, access);
-        buffers.emplace(id, Buffer{resource, bytes, readback});
+        buffers.emplace(id, Buffer{resource, bytes, readback, unorderedAccess});
     }
 
     void write(UINT id, UINT offset, const void* data, UINT size) {
@@ -287,8 +289,7 @@ struct Device : Rays {
 
         auto& sampled = source ? source->sampled : nullSampled;
         auto slot = sampled.resolve(submitted + 1, frame->cursor, capacity, [&](UINT index) {
-            auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
-            cpu.ptr += index * increment;
+            auto cpu = cpuDescriptor(index);
             if (source) {
                 device->CreateShaderResourceView(source->image.Get(), nullptr, cpu);
             } else {
@@ -300,9 +301,7 @@ struct Device : Rays {
                 device->CreateShaderResourceView(nullptr, &nullView, cpu);
             }
         });
-        auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
-        gpu.ptr += slot * increment;
-        list->SetGraphicsRootDescriptorTable(1, gpu);
+        list->SetGraphicsRootDescriptorTable(1, gpuDescriptor(slot));
     }
 
     void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
@@ -341,7 +340,7 @@ struct Device : Rays {
 
     void kernel(UINT id, const Bytes& code) {
         if (!computeRoot) {
-            D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 8, 0, 0, 0};
+            D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, ComputeUavTables::width, 0, 0, 0};
             D3D12_ROOT_PARAMETER parameters[2]{};
             parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
             parameters[0].Constants = {0, 0, sizeof(Constants) / 4};
@@ -361,34 +360,32 @@ struct Device : Rays {
     }
 
     void dispatch(UINT id, const UINT* groups, const std::vector<Storage>& slots, const Constants& data) {
-        require(frame->cursor <= capacity - 8, "Frame descriptor capacity exceeded");
-        auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
-        auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
-        cpu.ptr += frame->cursor * increment;
-        gpu.ptr += frame->cursor * increment;
-        frame->cursor += 8;
-        for (size_t i = 0; i < 8; ++i) {
-            D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
-            view.Format = DXGI_FORMAT_R32_TYPELESS;
-            view.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-            view.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
-            view.Buffer.NumElements = 1;
-            ID3D12Resource* resource = nullptr;
-            if (i < slots.size()) {
-                const auto& slot = slots[i];
-                auto& buffer = buffers.at(slot.buffer);
-                resource = use(buffer, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                view.Buffer.FirstElement = slot.start;
-                view.Buffer.NumElements = slot.words;
-            }
-            device->CreateUnorderedAccessView(resource, nullptr, &view, cpu);
-            cpu.ptr += increment;
+        require(frame && !slots.empty() && slots.size() <= ComputeUavTables::width, "Invalid D3D12 compute bindings");
+        auto* pipeline = kernels.at(id).Get();
+        std::array<Buffer*, ComputeUavTables::width> bound{};
+        ComputeUavTables::Key views{};
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            const auto& slot = slots[i];
+            auto& buffer = buffers.at(slot.buffer);
+            require(buffer.unorderedAccess && !buffer.readback, "Compute requires an unordered-access buffer");
+            bound[i] = &buffer;
+            views[i] = UavView::raw(buffer.resource.Get(), buffer.size, slot.start, slot.words);
         }
+        const auto table = frame->computeTables.bind(views, frame->cursor, capacity, [&](UINT first) {
+            auto cpu = cpuDescriptor(first);
+            for (std::size_t i = 0; i < bound.size(); ++i) {
+                if (bound[i]) rawUav(bound[i]->resource.Get(), views[i].first, views[i].words, cpu);
+                else rawUav(nullptr, 0, 1, cpu);
+                cpu.ptr += increment;
+            }
+        }, [&] {
+            for (std::size_t i = 0; i < slots.size(); ++i) use(*bound[i], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        });
 
         list->SetComputeRootSignature(computeRoot.Get());
-        list->SetPipelineState(kernels.at(id).Get());
+        list->SetPipelineState(pipeline);
         list->SetComputeRoot32BitConstants(0, UINT(data.size()), data.data(), 0);
-        list->SetComputeRootDescriptorTable(1, gpu);
+        list->SetComputeRootDescriptorTable(1, gpuDescriptor(table));
         list->Dispatch(groups[0], groups[1], groups[2]);
         D3D12_RESOURCE_BARRIER written{};
         written.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;

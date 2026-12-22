@@ -2,6 +2,7 @@
 
 #include "dxgi.hpp"
 #include "uploadPages.hpp"
+#include "uavTables.hpp"
 #include <cstdint>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
@@ -34,6 +35,16 @@ struct Frame {
     UINT64 fence = 0;
     std::vector<ComPtr<IUnknown>> retained;
     UploadPages<UploadPage> uploads;
+    ComputeUavTables computeTables;
+    RayUavTables rayTables;
+
+    void recycleAfterFence() {
+        computeTables.recycleAfterFence();
+        rayTables.recycleAfterFence();
+        retained.clear();
+        uploads.recycleAfterFence();
+        cursor = 0;
+    }
 };
 
 struct Allocation {
@@ -45,7 +56,7 @@ struct Allocation {
 struct Buffer {
     Resource resource;
     UINT size = 0;
-    bool readback = false;
+    bool readback = false, unorderedAccess = false;
     UINT64 lastWrite = 0;
     UINT64 contentRevision = 0;
     UINT64 epoch = 0;
@@ -151,9 +162,7 @@ struct Commands : Surface {
         if (frame) return;
         auto& next = batches[submitted % frames];
         wait(next.fence);
-        next.retained.clear();
-        next.uploads.recycleAfterFence();
-        next.cursor = 0;
+        next.recycleAfterFence();
         DX(next.allocator->Reset());
         DX(list->Reset(next.allocator.Get(), nullptr));
         list->SetDescriptorHeaps(1, next.descriptors.GetAddressOf());
@@ -173,11 +182,30 @@ struct Commands : Surface {
     void finish() {
         submit();
         wait(submitted);
-        for (auto& batch : batches) {
-            batch.retained.clear();
-            batch.uploads.recycleAfterFence();
-        }
+        for (auto& batch : batches) batch.recycleAfterFence();
         verify();
+    }
+
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuDescriptor(UINT slot) const {
+        auto handle = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+        handle.ptr += SIZE_T(slot) * increment;
+        return handle;
+    }
+
+    D3D12_GPU_DESCRIPTOR_HANDLE gpuDescriptor(UINT slot) const {
+        auto handle = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
+        handle.ptr += UINT64(slot) * increment;
+        return handle;
+    }
+
+    void rawUav(ID3D12Resource* resource, UINT first, UINT words, D3D12_CPU_DESCRIPTOR_HANDLE destination) const {
+        D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
+        view.Format = DXGI_FORMAT_R32_TYPELESS;
+        view.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+        view.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
+        view.Buffer.FirstElement = first;
+        view.Buffer.NumElements = words;
+        device->CreateUnorderedAccessView(resource, nullptr, &view, destination);
     }
 
     void retire(IUnknown* resource) {
