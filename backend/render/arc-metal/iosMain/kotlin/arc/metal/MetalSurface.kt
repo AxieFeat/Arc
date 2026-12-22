@@ -33,7 +33,9 @@ import platform.QuartzCore.CAMetalDrawableProtocol
 import platform.darwin.NSObject
 
 /**
- * One drawable and command buffer per MTKView callback. The owner retains the delegate until close.
+ * One drawable and at most one submitted command buffer per MTKView callback, on the view's owning thread.
+ * A callback that abandons an open frame releases its encoder without presenting partial content.
+ * Closing this surface does not detach a delegate installed by a replacement surface.
  */
 @Suppress("MagicNumber") // Slots and attribute widths follow the Metal shader interface.
 class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, AutoCloseable {
@@ -63,12 +65,19 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
         depthWriteEnabled = true
     }))
 
-    private var callback: FrameScheduler.Callback? = null
-    private var target: CAMetalDrawableProtocol? = null
-    private var pass: MTLRenderPassDescriptor? = null
-    private var commands: MTLCommandBufferProtocol? = null
-    private var encoder: MTLRenderCommandEncoderProtocol? = null
-    private var closed = false
+    private val frames = MetalFrameLoop<MTLRenderPassDescriptor, CAMetalDrawableProtocol, MTLCommandBufferProtocol, MTLRenderCommandEncoderProtocol>(
+        setPaused = { paused -> if (view.delegate === delegate) view.paused = paused },
+        createBuffer = { checkNotNull(queue.commandBuffer()) { "Metal command buffer unavailable" } },
+        createEncoder = { commands, pass ->
+            checkNotNull(commands.renderCommandEncoderWithDescriptor(pass)) { "Metal render encoder unavailable" }
+        },
+        endEncoding = { it.endEncoding() },
+        submit = { commands, target ->
+            checkOwner()
+            commands.presentDrawable(target)
+            commands.commit()
+        }
+    )
 
     override var width = 0
         private set
@@ -77,7 +86,7 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
     override var surfaceGeneration = 0L
         private set
     override val deviceGeneration = 1L
-    override val isAvailable get() = !closed && target != null && pass != null
+    override val isAvailable get() = frames.available && ownsView()
 
     init {
         view.device = device
@@ -89,20 +98,19 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
         resize(view.drawableSize)
     }
 
+    private fun ownsView() = view.delegate === delegate && view.device == device
+
+    private fun checkOwner() {
+        check(!frames.closed && ownsView()) { "Metal surface is closed or its view has been reconfigured" }
+    }
+
     override fun schedule(callback: FrameScheduler.Callback): AutoCloseable {
-        check(!closed && this.callback == null)
-        this.callback = callback
-        view.paused = false
-        return AutoCloseable {
-            if (this.callback === callback) {
-                this.callback = null
-                view.paused = true
-            }
-        }
+        checkOwner()
+        return frames.schedule(callback)
     }
 
     private fun resize(drawableSizeWillChange: CValue<CGSize>) {
-        if (closed) return
+        if (frames.closed) return
         drawableSizeWillChange.useContents {
             this@MetalSurface.width = width.toInt()
             this@MetalSurface.height = height.toInt()
@@ -111,48 +119,38 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
     }
 
     private fun draw() {
-        val frame = callback ?: return
-        if (closed || view.paused) return
-        pass = view.currentRenderPassDescriptor
-        try {
-            if (pass != null) target = view.currentDrawable
-            frame.onFrame((CACurrentMediaTime() * 1_000_000_000).toLong())
-        } finally {
-            pass = null
-            target = null
-        }
+        if (view.paused || !ownsView()) return
+        frames.deliver(
+            acquirePass = { view.currentRenderPassDescriptor },
+            acquireDrawable = { view.currentDrawable },
+            timeNanos = { (CACurrentMediaTime() * 1_000_000_000).toLong() }
+        )
     }
 
     override fun beginFrame() {
-        check(isAvailable && encoder == null)
-        val buffer = checkNotNull(queue.commandBuffer())
-        encoder = checkNotNull(buffer.renderCommandEncoderWithDescriptor(checkNotNull(pass)))
-        commands = buffer
+        checkOwner()
+        frames.begin()
     }
 
     override fun endFrame() {
-        val buffer = checkNotNull(commands)
-        checkNotNull(encoder).endEncoding()
-        encoder = null
-        commands = null
-        buffer.presentDrawable(checkNotNull(target))
-        buffer.commit()
+        frames.end()
     }
 
     fun buffer(data: FloatArray): MTLBufferProtocol {
-        check(!closed && data.isNotEmpty())
+        checkOwner()
+        require(data.isNotEmpty()) { "Cannot upload an empty Metal buffer" }
         return data.usePinned {
             checkNotNull(device.newBufferWithBytes(it.addressOf(0), data.size.toULong() * 4u, MTLResourceStorageModeShared))
         }
     }
 
     fun texture(image: RgbaImage): MTLTextureProtocol {
-        check(!closed)
+        checkOwner()
         return device.uploadTexture(image)
     }
 
     fun pipeline(vertex: String, fragment: String): MTLRenderPipelineStateProtocol {
-        check(!closed)
+        checkOwner()
         return pipelines.getOrPut(vertex to fragment) {
             val descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = checkNotNull(library.newFunctionWithName(vertex))
@@ -165,7 +163,7 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
     }
 
     fun bind(pipeline: MTLRenderPipelineStateProtocol, vertices: MTLBufferProtocol, texture: MTLTextureProtocol) {
-        val active = checkNotNull(encoder)
+        val active = frames.activeEncoder
         active.setRenderPipelineState(pipeline)
         active.setDepthStencilState(depth)
         active.setVertexBuffer(vertices, 0u, 0u)
@@ -175,19 +173,21 @@ class MetalSurface(private val view: MTKView) : SurfaceHost, FrameScheduler, Aut
 
     fun triangles(first: Int, count: Int, instances: Int, constants: FloatArray) {
         require(first >= 0 && count >= 0 && instances >= 0 && constants.size in 1..1024)
-        val active = checkNotNull(encoder)
+        val active = frames.activeEncoder
         constants.usePinned { active.setVertexBytes(it.addressOf(0), constants.size.toULong() * 4u, 1u) }
         active.drawPrimitives(MTLPrimitiveTypeTriangle, first.toULong(), count.toULong(), instances.toULong())
     }
 
     override fun close() {
-        if (closed) return
-        check(encoder == null)
-        closed = true
-        callback = null
-        view.paused = true
-        view.delegate = null
-        delegate.host = null
-        pipelines.clear()
+        if (frames.closed) return
+        try {
+            frames.close()
+        } finally {
+            if (frames.closed) {
+                delegate.host = null
+                pipelines.clear()
+                if (view.delegate === delegate) view.delegate = null
+            }
+        }
     }
 }
