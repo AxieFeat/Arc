@@ -1,0 +1,12 @@
+# Vulkan ray tracing verification
+
+The acceleration-plan tests run on the JVM independently of a graphics device. To exercise indexed geometry builds, instance refits, changed vertex limits, image and buffer descriptors, readback and empty scenes with a Vulkan ray-query driver:
+
+```sh
+./gradlew :arc-extensions:arc-raytracing:arc-raytracing-vulkan:desktopTest \
+  -Parc.vulkan.rays.test=true -Parc.vulkan.validation=true -Parc.vulkan.window=sdl
+```
+
+SDL offscreen requires an ICD supporting ray queries and the appropriate window-driver extensions. Use `glfw` on a desktop with a display. For Khronos synchronization validation, enable `VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT` using the validation layer's `VK_LAYER_ENABLES` setting.
+
+The regression checks four hit IDs from actual GPU readback, not a recording implementation. Software Vulkan runs verify correctness, not physical GPU throughput.
