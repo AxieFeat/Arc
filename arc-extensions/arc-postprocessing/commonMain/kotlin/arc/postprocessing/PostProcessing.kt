@@ -10,6 +10,7 @@ import kotlin.jvm.JvmOverloads
 /**
  * Composes linear scene lighting, HDR effects and optional display encoding in the render graph.
  * Adjacent color transforms can execute together; other passes may still read the named `aces` or `fxaa` output.
+ * At clear-depth silhouettes and viewport boundaries, screen-space normals use neighboring covered texels.
  *
  * @param screen Borrowed fullscreen renderer, owned by the caller.
  * @param scene Attachment supplying the input color and sampleable scene depth.
