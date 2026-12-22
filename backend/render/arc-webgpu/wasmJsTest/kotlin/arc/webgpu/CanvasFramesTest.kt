@@ -37,6 +37,54 @@ internal class CanvasFramesTest {
     }
 
     @Test
+    fun retriesFailedPageAllocation() = runTest {
+        val host = recordingHost()
+        val renderer = renderer(host)
+        val scene = FloatArray(4)
+        try {
+            renderer.begin()
+            renderer.triangles(0, 1, 1, scene)
+            scene[0] = 1f
+            host.failNextGroup()
+            assertFails { renderer.triangles(0, 1, 1, scene) }
+            renderer.triangles(0, 1, 1, scene)
+            renderer.end()
+            assertEquals(1, host.discardedBuffers)
+            assertEquals(3, host.buffers)
+            assertEquals(2, host.groups)
+            assertEquals(0, host.sceneWord(0, 0))
+            assertEquals(1f.toRawBits(), host.sceneWord(1, 0))
+        } finally {
+            renderer.close()
+        }
+    }
+
+    @Test
+    fun boundsPagedSceneResources() = runTest {
+        val host = recordingHost()
+        val renderer = renderer(host)
+        val values = FloatArray(4)
+        val scenes = 128
+        try {
+            repeat(2) {
+                renderer.begin()
+                for (i in 0 until scenes) {
+                    values[0] = i.toFloat()
+                    renderer.triangles(0, 1, 1, values)
+                }
+                renderer.end()
+            }
+            assertEquals(8, host.buffers)
+            assertEquals(8, host.groups)
+            assertEquals(scenes, host.writes)
+            assertEquals(scenes * 2, host.draws)
+            repeat(scenes * 2) { i -> assertEquals((i % scenes).toFloat().toRawBits(), host.sceneWord(i, 0)) }
+        } finally {
+            renderer.close()
+        }
+    }
+
+    @Test
     fun preservesRecordedSceneBytes() = runTest {
         val host = recordingHost()
         val renderer = renderer(host)

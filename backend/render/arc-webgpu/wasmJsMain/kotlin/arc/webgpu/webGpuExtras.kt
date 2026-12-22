@@ -9,9 +9,10 @@ import arc.graphics.toJsFloats
 import kotlinx.coroutines.await
 import kotlin.js.Promise
 
-private val bindings = canvasBindings()
-private val frameFactory = webGpuFrames()
-private val deviceOwner = webGpuDeviceOwner()
+private val runtime = nativeRuntime(canvasBindings(), webGpuDeviceOwner(), webGpuFrames(), webGpuScenePages())
+
+@Suppress("UnusedParameter") // Keep private native helpers together at the asynchronous setup boundary.
+private fun nativeRuntime(bindings: CanvasBindings, own: JsAny, frames: JsAny, pages: JsAny): JsAny = js("({bindings,own,frames,pages})")
 
 /**
  * Device selection is asynchronous. Cancellation also retires a late device.
@@ -27,14 +28,16 @@ private val deviceOwner = webGpuDeviceOwner()
 suspend fun webGPU(canvas: JsAny, program: CanvasProgram, lost: (String) -> Unit): CanvasRenderer =
     createRenderer(canvas, program, lost, browserGpu())
 
-private fun browserGpu(): JsAny = js("({gpu:globalThis.navigator?.gpu, buffers:globalThis.GPUBufferUsage, textures:globalThis.GPUTextureUsage})")
+private fun browserGpu(): JsAny = js("""({
+    gpu:globalThis.navigator?.gpu, buffers:globalThis.GPUBufferUsage, textures:globalThis.GPUTextureUsage, stages:globalThis.GPUShaderStage
+})""")
 
 internal suspend fun createRenderer(canvas: JsAny, program: CanvasProgram, lost: (String) -> Unit, platform: JsAny): CanvasRenderer {
     val request = DeviceRequest()
     val data = program.vertices.toJsFloats()
     val colors = program.packedColors()
     val shaders = sources(program.vertex, program.fragment, program.compute)
-    val result = create(canvas, request, shaders, data, colors, program.image, lost, bindings, platform, frameFactory, deviceOwner)
+    val result = create(canvas, request, shaders, data, colors, program.image, lost, platform, runtime)
     return try {
         BrowserRenderer("WebGPU", result.await(), program)
     } catch (failure: Throwable) {
@@ -55,13 +58,12 @@ private fun create(
     colors: JsAny,
     image: JsAny,
     lost: (String) -> Unit,
-    bindings: CanvasBindings,
     platform: JsAny,
-    frames: JsAny,
-    own: JsAny
+    runtime: JsAny
 ): Promise<CanvasCommands> = js("""{
     return (async () => {
-        const {gpu, buffers:GPUBufferUsage, textures:GPUTextureUsage} = platform;
+        const {gpu, buffers:GPUBufferUsage, textures:GPUTextureUsage, stages} = platform;
+        const {bindings, own, frames, pages} = runtime;
         if (!gpu) throw Error('WebGPU unavailable');
         const adapter = await gpu.requestAdapter();
         if (!adapter) throw Error('WebGPU adapter unavailable');
@@ -110,8 +112,9 @@ private fun create(
             });
             queue.copyExternalImageToTexture({source:image}, {texture}, extent);
             const view = texture.createView(), sampler = device.createSampler();
+            const sceneLayout = pages.layout(device, stages);
             const pipeline = await device.createRenderPipelineAsync({
-                layout:'auto',
+                layout:device.createPipelineLayout({bindGroupLayouts:[sceneLayout]}),
                 vertex:{
                     module:device.createShaderModule({code:sources.vertex}), entryPoint:'main',
                     buffers:[
@@ -125,7 +128,8 @@ private fun create(
             if (failure) throw Error(failure.message);
             request.signal.throwIfAborted();
             const context = owner.configure(canvas, format);
-            return frames(device, context, pipeline, points, instances, view, sampler, owner.requireOwner, owner.close, GPUBufferUsage);
+            const storage = pages.storage(device, sceneLayout, view, sampler, GPUBufferUsage);
+            return frames(device, context, pipeline, points, instances, owner, storage);
         } catch (failure) {
             owner.close();
             throw failure;
