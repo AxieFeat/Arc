@@ -1,5 +1,6 @@
 package arc.gles.graphics
 
+import arc.graphics.IndexedBufferBindings
 import org.lwjgl.opengles.GLES
 import org.lwjgl.opengles.GLES20
 import org.lwjgl.opengles.GLES30
@@ -26,13 +27,12 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
     private val arrayBuffer = GLES20.glGetInteger(GLES30.GL_ARRAY_BUFFER_BINDING)
     private val elementBuffer = GLES20.glGetInteger(GLES30.GL_ELEMENT_ARRAY_BUFFER_BINDING)
     private val uniformBuffer = GLES20.glGetInteger(GLES30.GL_UNIFORM_BUFFER_BINDING)
-    private val uniformBindings = Array(GLES20.glGetInteger(GLES30.GL_MAX_UNIFORM_BUFFER_BINDINGS)) { index ->
-        longArrayOf(
-            GLES30.glGetIntegeri(GLES30.GL_UNIFORM_BUFFER_BINDING, index).toLong(),
-            GLES30.glGetInteger64i(GLES30.GL_UNIFORM_BUFFER_START, index),
-            GLES30.glGetInteger64i(GLES30.GL_UNIFORM_BUFFER_SIZE, index)
-        )
-    }
+    private val uniformBindings = IndexedBufferBindings.capture(
+        GLES20.glGetInteger(GLES30.GL_MAX_UNIFORM_BUFFER_BINDINGS),
+        name = { GLES30.glGetIntegeri(GLES30.GL_UNIFORM_BUFFER_BINDING, it) },
+        start = { GLES30.glGetInteger64i(GLES30.GL_UNIFORM_BUFFER_START, it) },
+        size = { GLES30.glGetInteger64i(GLES30.GL_UNIFORM_BUFFER_SIZE, it) },
+    )
     private val pixelPackBuffer = GLES20.glGetInteger(GLES30.GL_PIXEL_PACK_BUFFER_BINDING)
     private val pixelUnpackBuffer = GLES20.glGetInteger(GLES30.GL_PIXEL_UNPACK_BUFFER_BINDING)
     private val drawFramebuffer = GLES20.glGetInteger(GLES30.GL_DRAW_FRAMEBUFFER_BINDING)
@@ -89,10 +89,10 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, arrayBuffer)
         // Element binding belongs to a VAO. In a core context VAO zero has no element binding to change.
         if (vertexArray != 0 || elementBuffer != 0) GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, elementBuffer)
-        uniformBindings.forEachIndexed { index, range ->
-            if (range[0] != 0L && range[2] > 0) GLES30.glBindBufferRange(GLES30.GL_UNIFORM_BUFFER, index, range[0].toInt(), range[1], range[2])
-            else GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, index, range[0].toInt())
-        }
+        uniformBindings.restore(
+            bindBase = { slot, buffer -> GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, slot, buffer) },
+            bindRange = { slot, buffer, start, size -> GLES30.glBindBufferRange(GLES30.GL_UNIFORM_BUFFER, slot, buffer, start, size) },
+        )
         GLES30.glBindBuffer(GLES30.GL_UNIFORM_BUFFER, uniformBuffer)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pixelPackBuffer)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, pixelUnpackBuffer)
