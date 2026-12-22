@@ -117,7 +117,6 @@ VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
 
 This checks GPU API usage and rendering correctness. A software driver's timings are not representative of hardware performance.
 
-
 The named-uniform fixture repeats all eight numeric setter overloads over 132 draws, checks 33 sampled
 colors across three submissions, and crosses the device's push-constant limit. On Mesa lavapipe the
 same workload issued 33 rather than 132 dynamic uniform uploads (16,368 rather than 65,472 bytes) and
@@ -125,3 +124,8 @@ same workload issued 33 rather than 132 dynamic uniform uploads (16,368 rather t
 switches, actual raw graphics pushes when interop is available, and compute writes. On the same host
 the 96 draws required 21 Arc graphics pushes instead of 96, with the same 24 colors and three compute
 readback words. These are counts of recorded driver calls, not GPU timings.
+
+The compute-descriptor fixture records 96 dispatches in three submissions with repeated or alternating
+storage buffers. Caching the compute bindings reduced pipeline binds from 96 to 3 and descriptor
+binds from 96 to 24 on the same host. All 96 dispatches and 192 memory barriers remain. A separate
+readback covers switching pipelines, switching buffers, and rebinding after raw Vulkan commands.
