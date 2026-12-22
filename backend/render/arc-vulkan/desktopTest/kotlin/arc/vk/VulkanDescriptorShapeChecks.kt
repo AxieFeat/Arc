@@ -39,6 +39,7 @@ internal object VulkanDescriptorShapeChecks {
                 verifyBands(application)
             }
         }
+        VulkanScopeChecks.verify(application)
     }
 
     private fun verifyBands(application: Application) {

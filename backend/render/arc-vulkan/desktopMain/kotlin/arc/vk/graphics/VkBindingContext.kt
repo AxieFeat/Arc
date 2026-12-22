@@ -21,8 +21,8 @@ internal abstract class VkBindingContext(gpu: VulkanDevice) : VkRasterContext(gp
     private val repeating = lazy { VkTextureSampler(TextureSampling.LINEAR, repeat = true) }
 
     val textureUnits = 0 until capabilities.maxTextureUnits
-    private val textures = mutableMapOf<Int, VkSampledTexture>()
-    private val samplers = mutableMapOf<Int, VkTextureSampler>()
+    private val textures = VulkanScopedUnits<VkSampledTexture>()
+    private val samplers = VulkanScopedUnits<VkTextureSampler>()
     var vertexBuffer: VkVertexBuffer? = null
     var uniformBuffer: VkUniformBuffer? = null
 
@@ -67,10 +67,8 @@ internal abstract class VkBindingContext(gpu: VulkanDevice) : VkRasterContext(gp
         if (unit != 0) texture?.checkReadable()
         if (unit == 0) {
             bindTexture(texture ?: EmptyTexture)
-        } else if (texture == null) {
-            textures.remove(unit)
         } else {
-            textures[unit] = texture
+            textures.bind(unit, texture, scopes.lastOrNull()?.textureMark ?: -1)
         }
     }
 
@@ -90,7 +88,7 @@ internal abstract class VkBindingContext(gpu: VulkanDevice) : VkRasterContext(gp
         require(unit in textureUnits) { "Invalid texture unit $unit" }
         require(sampler == null || sampler is VkTextureSampler) { "Sampler belongs to a different backend" }
         sampler?.checkOpen()
-        if (sampler == null) samplers.remove(unit) else samplers[unit] = sampler
+        samplers.bind(unit, sampler, scopes.lastOrNull()?.samplerMark ?: -1)
     }
 
     fun sampler(unit: Int, texture: VkSampledTexture): VkTextureSampler {
@@ -123,11 +121,14 @@ internal abstract class VkBindingContext(gpu: VulkanDevice) : VkRasterContext(gp
         private val savedScissor = scissor
         private val savedShader = shader
         private val savedTexture = texture
-        private val savedTextures = textures.toMap()
-        private val savedSamplers = samplers.toMap()
+        val textureMark = textures.mark
+        val samplerMark = samplers.mark
         private val savedVertex = vertexBuffer
         private val savedUniform = uniformBuffer
-        private val savedColor = clearValue.copyOf()
+        private val red = clearValue[0]
+        private val green = clearValue[1]
+        private val blue = clearValue[2]
+        private val alpha = clearValue[3]
         private var closed = false
 
         override fun close() {
@@ -144,13 +145,14 @@ internal abstract class VkBindingContext(gpu: VulkanDevice) : VkRasterContext(gp
             setScissor(savedScissor)
             shader = savedShader
             texture = savedTexture
-            textures.clear()
-            textures.putAll(savedTextures)
-            samplers.clear()
-            samplers.putAll(savedSamplers)
+            textures.restore(textureMark)
+            samplers.restore(samplerMark)
             vertexBuffer = savedVertex
             uniformBuffer = savedUniform
-            savedColor.copyInto(clearValue)
+            clearValue[0] = red
+            clearValue[1] = green
+            clearValue[2] = blue
+            clearValue[3] = alpha
         }
     }
 }
