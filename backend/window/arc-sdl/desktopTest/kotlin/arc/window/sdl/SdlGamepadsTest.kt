@@ -90,7 +90,41 @@ class SdlGamepadsTest {
         }
     }
 
-    private class VirtualPad(private val id: Int, private val handle: Long) : AutoCloseable {
+    @Test
+    fun retriesOnlyMissingHandles() {
+        val attempts = mutableListOf<Int>()
+        var delayed = 0
+        val session = SdlGamepads.open { id ->
+            attempts.add(id)
+            if (id == delayed && attempts.count { it == delayed } <= 2) NULL else SDLGamepad.SDL_OpenGamepad(id)
+        }
+        session.use {
+            VirtualPad.open().use { ready ->
+                VirtualPad.open().use { next ->
+                    delayed = next.id
+                    ready.button(SDLGamepad.SDL_GAMEPAD_BUTTON_SOUTH, true)
+                    next.button(SDLGamepad.SDL_GAMEPAD_BUTTON_EAST, true)
+                    SdlRuntime.poll()
+                    session.poll()
+                    val original = session.connected.single { it.name == VIRTUAL_NAME && it.down(GamepadButton.SOUTH) }
+                    val revision = SdlRuntime.gamepadRevision
+                    assertFalse(session.connected.any { it.name == VIRTUAL_NAME && it.down(GamepadButton.EAST) })
+                    session.poll()
+                    assertFalse(session.connected.any { it.name == VIRTUAL_NAME && it.down(GamepadButton.EAST) })
+                    session.poll()
+                    val added = session.connected.single { it.name == VIRTUAL_NAME && it.down(GamepadButton.EAST) }
+                    assertFalse(added.pressed(GamepadButton.EAST))
+                    repeat(4) { session.poll() }
+                    assertEquals(original.id, session[original.id]?.id)
+                    assertEquals(revision, SdlRuntime.gamepadRevision)
+                    assertEquals(1, attempts.count { it == ready.id })
+                    assertEquals(3, attempts.count { it == delayed })
+                }
+            }
+        }
+    }
+
+    private class VirtualPad(val id: Int, private val handle: Long) : AutoCloseable {
 
         fun button(index: Int, held: Boolean) {
             checkSdl(SDLJoystick.SDL_SetJoystickVirtualButton(handle, index, held), "virtual button")
