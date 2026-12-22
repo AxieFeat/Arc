@@ -1,10 +1,18 @@
 package arc.util
 
+import arc.ArcObjectProvider
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class SimpleColorTest {
+
+    @BeforeTest
+    fun installFactories() {
+        ArcObjectProvider.install()
+        ArcObjectProvider.bootstrap()
+    }
 
     @Test
     fun interpolationPreservesEndpointsAndBlendsAlphaInEitherDirection() {
