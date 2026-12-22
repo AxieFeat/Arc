@@ -12,11 +12,12 @@ import org.lwjgl.sdl.SDLStdinc.SDL_free
 import org.lwjgl.system.MemoryUtil.NULL
 
 /** One SDL reference per session; all state and handles belong to the window thread. */
-internal class SdlGamepads private constructor() : Gamepads.Session {
+internal class SdlGamepads private constructor(private val openHandle: (Int) -> Long) : Gamepads.Session {
 
     private class Entry(val handle: Long, val state: SampledGamepad)
 
     private val devices = mutableMapOf<Int, Entry>()
+    private val pending = mutableSetOf<Int>()
     private val axes = FloatArray(GamepadAxis.entries.size)
     private var revision = -1L
     private var closed = false
@@ -32,6 +33,8 @@ internal class SdlGamepads private constructor() : Gamepads.Session {
         if (revision != SdlRuntime.gamepadRevision || changed) {
             changed = discover() || changed
             revision = SdlRuntime.gamepadRevision
+        } else {
+            changed = retryPending()
         }
         for (entry in devices.values) {
             sample(entry)
@@ -58,9 +61,11 @@ internal class SdlGamepads private constructor() : Gamepads.Session {
         val ids = SDLGamepad.SDL_GetGamepads() ?: throw WindowException("SDL_GetGamepads failed: ${SDL_GetError()}")
         var changed = false
         try {
-            for (index in 0 until ids.remaining()) {
+            pending.clear()
+            for (index in ids.position() until ids.limit()) {
                 val id = ids[index]
-                if (id !in devices && attach(id)) changed = true
+                if (id in devices) continue
+                if (attach(id)) changed = true else pending.add(id)
             }
         } finally {
             SDL_free(ids)
@@ -68,8 +73,24 @@ internal class SdlGamepads private constructor() : Gamepads.Session {
         return changed
     }
 
+    private fun retryPending(): Boolean {
+        if (pending.isEmpty()) return false
+        var changed = false
+        val ids = pending.iterator()
+        while (ids.hasNext()) {
+            val id = ids.next()
+            if (!SDLGamepad.SDL_IsGamepad(id)) {
+                ids.remove()
+            } else if (attach(id)) {
+                ids.remove()
+                changed = true
+            }
+        }
+        return changed
+    }
+
     private fun attach(id: Int): Boolean {
-        val handle = SDLGamepad.SDL_OpenGamepad(id)
+        val handle = openHandle(id)
         if (handle == NULL) return false // A controller can disappear during enumeration.
         try {
             val state = SampledGamepad(SDLGamepad.SDL_GetGamepadName(handle) ?: "Gamepad")
@@ -102,6 +123,7 @@ internal class SdlGamepads private constructor() : Gamepads.Session {
             SDLGamepad.SDL_CloseGamepad(entry.handle)
         }
         devices.clear()
+        pending.clear()
         connected = emptyList()
         try {
             SDLInit.SDL_QuitSubSystem(SDLInit.SDL_INIT_GAMEPAD)
@@ -127,8 +149,8 @@ internal class SdlGamepads private constructor() : Gamepads.Session {
             SDLGamepad.SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDLGamepad.SDL_GAMEPAD_AXIS_RIGHT_TRIGGER
         )
 
-        fun open(): SdlGamepads {
-            val session = SdlGamepads()
+        fun open(openHandle: (Int) -> Long = SDLGamepad::SDL_OpenGamepad): SdlGamepads {
+            val session = SdlGamepads(openHandle)
             SdlRuntime.acquire()
             try {
                 checkSdl(SDLInit.SDL_InitSubSystem(SDLInit.SDL_INIT_GAMEPAD), "SDL gamepad initialization")
