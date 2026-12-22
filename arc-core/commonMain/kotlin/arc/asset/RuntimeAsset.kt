@@ -8,10 +8,13 @@ import arc.annotations.InternalApi
 /**
  * This interface represents some asset, that available only at runtime.
  *
- * NOTE: This type of asset supports text asset. But the factory supports only bytes.
- * That is, when trying to get a string, you may get an unexpected result.
+ * The byte content is a snapshot of the factory input. Each [bytes] access returns a caller-owned copy.
+ * [text] decodes the snapshot as UTF-8, replacing malformed sequences.
  */
 interface RuntimeAsset : StringAsset {
+
+    /** A caller-owned copy of this asset’s original byte content. */
+    override val bytes: ByteArray
 
     @InternalApi
     @TypeFactory
@@ -25,7 +28,7 @@ interface RuntimeAsset : StringAsset {
         /**
          * Create instance of [RuntimeAsset] from bytes.
          *
-         * @param bytes Bytes of asset.
+         * @param bytes Bytes of asset, copied before returning.
          *
          * @return New instance of [RuntimeAsset].
          */
