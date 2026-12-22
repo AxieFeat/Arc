@@ -58,6 +58,7 @@ fun main() {
     }
     check(lastLayout == expected)
     PreparedCommands.measure(allocations, thread, mesh, instance.format)
+    measureLayoutLookups()
 }
 
 private object PreparedCommands : GeometryFixture() {

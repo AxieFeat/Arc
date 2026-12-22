@@ -8,6 +8,9 @@ import kotlin.concurrent.Volatile
  */
 class VertexLayout private constructor(val streams: List<VertexStream>, private val nextLocation: Int) {
 
+    // Backend pipeline maps request the hash on every draw; streams and attributes are immutable snapshots.
+    private val structuralHash = streams.hashCode()
+
     @Volatile
     private var prepared: Prepared? = null
 
@@ -63,7 +66,7 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
     }
 
     override fun equals(other: Any?) = other is VertexLayout && streams == other.streams
-    override fun hashCode() = streams.hashCode()
+    override fun hashCode() = structuralHash
 
     private class Prepared(val format: VertexFormat, val layout: VertexLayout)
 }

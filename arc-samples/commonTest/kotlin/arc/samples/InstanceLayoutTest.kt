@@ -50,6 +50,29 @@ internal class InstanceLayoutTest : GeometryFixture() {
     }
 
     @Test
+    fun preservesLayoutKeyEquality() {
+        val format = VertexFormat.builder().add(VertexFormatElement.POSITION).add(VertexFormatElement.COLOR).build()
+        fun layout(first: Int, second: Int) = VertexLayout(listOf(VertexBinding(format, locations = mapOf(0 to first, 1 to second))))
+
+        // Under the ordinary list hash these different two-attribute layouts collide.
+        val secondLocation = 40
+        val shiftedLocation = 9
+        val original = layout(0, secondLocation)
+        val equivalent = layout(0, secondLocation)
+        val shifted = layout(1, shiftedLocation)
+        val shiftedCopy = layout(1, shiftedLocation)
+        val pipelines = mapOf(original to "original", shifted to "shifted")
+        original.withInstances(color)
+        format.clear()
+
+        assertNotSame(original, equivalent)
+        assertEquals(2, pipelines.size)
+        assertEquals(original.hashCode(), equivalent.hashCode())
+        assertEquals("original", pipelines[equivalent])
+        assertEquals("shifted", pipelines[shiftedCopy])
+    }
+
+    @Test
     fun resolvesDelegatedFormats() {
         val base = VertexLayout(listOf(VertexBinding(position)))
         val source = color

@@ -487,7 +487,7 @@ tasks.register<JavaExec>("verifyDxr") {
 
 tasks.register<JavaExec>("benchmarkVertexLayout") {
     group = "verification"
-    description = "Measure JVM allocated bytes per instance-layout append without a graphics context"
+    description = "Measure JVM instance-layout preparation and pipeline-key lookups without a graphics context"
     val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
     classpath(tests.output.allOutputs, desktop.output.allOutputs, inputRuntime)
     mainClass.set("arc.samples.VertexLayoutAllocationBenchmarkKt")
