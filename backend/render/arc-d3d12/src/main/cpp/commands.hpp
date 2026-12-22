@@ -1,9 +1,11 @@
 #pragma once
 
 #include "dxgi.hpp"
+#include "retirement.hpp"
 #include "uploadPages.hpp"
 #include "uavTables.hpp"
 #include <cstdint>
+#include <initializer_list>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
 
@@ -208,11 +210,19 @@ struct Commands : Surface {
         device->CreateUnorderedAccessView(resource, nullptr, &view, destination);
     }
 
-    void retire(IUnknown* resource) {
-        if (resource && (frame || fence->GetCompletedValue() < submitted)) {
-            auto& owner = frame ? *frame : batches[(submitted - 1) % frames];
-            owner.retained.emplace_back(resource);
-        }
+    std::vector<ComPtr<IUnknown>>* retirementQueue() {
+        if (frame) return &frame->retained;
+        if (submitted && fence->GetCompletedValue() < submitted) return &batches[(submitted - 1) % frames].retained;
+        return nullptr;
+    }
+
+    void retire(std::initializer_list<IUnknown*> resources) {
+        retainUntilFence(retirementQueue(), [&](auto keep) { for (auto* resource : resources) keep(resource); });
+    }
+
+    template<class Registry, class Collect>
+    bool releaseEntry(Registry& registry, UINT id, Collect collect) {
+        return releaseAfterFence(registry, id, [this] { return retirementQueue(); }, collect);
     }
 
     Allocation stage(UINT bytes, UINT alignment) {
