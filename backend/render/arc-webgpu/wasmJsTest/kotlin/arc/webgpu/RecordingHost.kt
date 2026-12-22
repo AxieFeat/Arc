@@ -11,6 +11,10 @@ internal external interface RecordingHost : JsAny {
 
     val image: JsAny
 
+    val imageWidth: Int
+
+    val imageHeight: Int
+
     val listening: Int
 
     val destroyed: Int
@@ -44,7 +48,7 @@ internal fun recordingHost(): RecordingHost = createHost(recordingIo())
 private fun createHost(io: JsAny): RecordingHost = js("""{
     let active, destroyed = 0, unconfigured = 0, submitted = 0;
     let buffers = 0, groups = 0, writes = 0, binds = 0, draws = 0;
-    const scenes = [], uploads = [];
+    const scenes = [], uploads = [], imageSize = [0,0];
     const context = {
         configure(options) { active = options.device; },
         getConfiguration() { return active ? {device:active} : null; },
@@ -60,11 +64,11 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
     const device = () => {
         const owner = {
             lost:new Promise(noop), destroy() { ++destroyed; },
-            queue:io.queue(() => ++writes, () => ++submitted, scenes, uploads),
+            queue:io.queue(() => ++writes, () => ++submitted, scenes, uploads, imageSize),
             addEventListener(name, callback) { if (name === 'uncapturederror') listeners.push(callback); },
             removeEventListener(name, callback) { const i = listeners.indexOf(callback); if (i >= 0) listeners[i] = null; },
             pushErrorScope:noop, popErrorScope:async () => null,
-            limits:{minUniformBufferOffsetAlignment:256},
+            limits:{minUniformBufferOffsetAlignment:256, maxTextureDimension2D:8192},
             createBuffer({size, usage}) {
                 if (!(usage & 4)) return {};
                 ++buffers;
@@ -72,7 +76,7 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
             },
             createSampler:make, createShaderModule:make,
             createBindGroup({entries}) { ++groups; return entries[0].resource; },
-            createTexture:() => ({createView:make}),
+            createTexture:({size}) => ({size,createView:make}),
             createRenderPipelineAsync:async () => ({getBindGroupLayout:make}),
             createCommandEncoder:() => io.encoder(owner, () => ++binds, () => ++draws)
         };
@@ -85,6 +89,7 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
     return {
         canvas:{getContext:() => context}, image:{width:1,height:1},
         platform:{gpu, buffers:{COPY_DST:1,VERTEX:2,UNIFORM:4}, textures:{COPY_DST:1,TEXTURE_BINDING:2,RENDER_ATTACHMENT:4}},
+        get imageWidth() { return imageSize[0]; }, get imageHeight() { return imageSize[1]; },
         get listening() { return listeners.filter(Boolean).length; },
         awaitUploadRelease:() => io.released(uploads),
         get buffers() { return buffers; }, get groups() { return groups; }, get writes() { return writes; },
@@ -106,14 +111,18 @@ private fun recordingIo(): JsAny = js("""({
         }
         throw Error('WebGPU retained an uploaded CPU input');
     },
-    queue(written, submitted, scenes, uploads) {
+    queue(written, submitted, scenes, uploads, imageSize) {
         return {
             writeBuffer(buffer, offset, typed) {
                 if (!buffer.uniform) { uploads.push(new WeakRef(typed)); return; }
                 written();
                 new Uint8Array(buffer.bytes, offset, typed.byteLength).set(new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength));
             },
-            copyExternalImageToTexture({source}) { uploads.push(new WeakRef(source)); },
+            copyExternalImageToTexture({source}, {texture}, size) {
+                if (size[0] !== texture.size[0] || size[1] !== texture.size[1]) throw Error('Size differs between allocation and upload');
+                [imageSize[0], imageSize[1]] = size;
+                uploads.push(new WeakRef(source));
+            },
             submit(lists) {
                 submitted();
                 for (const list of lists) for (const binding of list) {

@@ -70,6 +70,13 @@ private fun create(
         const owner = own(device, request, bindings, lost);
         try {
             request.signal.throwIfAborted();
+            // WebGPU copies HTML media from its intrinsic source, not its CSS/attribute layout box.
+            const extent = 'naturalWidth' in image ? [image.naturalWidth, image.naturalHeight]
+                : 'videoWidth' in image ? [image.videoWidth, image.videoHeight]
+                : 'displayWidth' in image ? [image.displayWidth, image.displayHeight] : [image.width, image.height];
+            if (extent.some(value => !Number.isInteger(value) || value < 1 || value > device.limits.maxTextureDimension2D)) {
+                throw Error('Image dimensions are outside the WebGPU texture limits');
+            }
             device.pushErrorScope('validation');
             const queue = device.queue;
             const format = gpu.getPreferredCanvasFormat();
@@ -98,10 +105,10 @@ private fun create(
             }
 
             const texture = device.createTexture({
-                size:[image.width,image.height], format:'rgba8unorm',
+                size:extent, format:'rgba8unorm',
                 usage:GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT
             });
-            queue.copyExternalImageToTexture({source:image}, {texture}, [image.width,image.height]);
+            queue.copyExternalImageToTexture({source:image}, {texture}, extent);
             const view = texture.createView(), sampler = device.createSampler();
             const pipeline = await device.createRenderPipelineAsync({
                 layout:'auto',
