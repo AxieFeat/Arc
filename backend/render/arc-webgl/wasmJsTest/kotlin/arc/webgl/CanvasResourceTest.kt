@@ -6,12 +6,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 
+private const val VERTEX_STAGE = "vertex"
+private const val FRAGMENT_STAGE = "fragment"
+
 internal class CanvasResourceTest {
 
     @Test
-    fun rejectsComputeAndInvalidImageDimensionsBeforeAllocating() {
+    fun rejectsInvalidSetup() {
         val host = recordingHost("")
-        val compute = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment", "kernel")
+        val compute = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, VERTEX_STAGE, FRAGMENT_STAGE, "kernel")
         assertFails { webGL(host.canvas, compute) }
         assertEquals(0, host.requests)
         host.invalidateImage()
@@ -20,16 +23,23 @@ internal class CanvasResourceTest {
     }
 
     @Test
-    fun releasesEveryEarlierHandleOnPartialSetupFailure() {
-        for (stage in listOf("program", "vertex", "fragment", "link", "array", "points", "instances", "texture")) {
+    fun rollsBackPartialSetup() {
+        val allocatedBeforeInstances = 5
+        val allocatedBeforeTexture = 6
+        val stages = mapOf(
+            "program" to 0, VERTEX_STAGE to 2, FRAGMENT_STAGE to 3, "link" to 3,
+            "array" to 3, "points" to 4, "instances" to allocatedBeforeInstances, "texture" to allocatedBeforeTexture,
+        )
+        for ((stage, allocations) in stages) {
             val host = recordingHost(stage)
             assertFails(stage) { webGL(host.canvas, program(host.image)) }
+            assertEquals(allocations, host.allocations, stage)
             assertEquals(0, host.live, stage)
             assertEquals(0, host.invalidDeletes, stage)
         }
     }
 
-    private fun program(image: JsAny) = CanvasProgram(FloatArray(4), intArrayOf(-1), image, "vertex", "fragment")
+    private fun program(image: JsAny) = CanvasProgram(FloatArray(4), intArrayOf(-1), image, VERTEX_STAGE, FRAGMENT_STAGE)
 }
 
 private external interface RecordingHost : JsAny {

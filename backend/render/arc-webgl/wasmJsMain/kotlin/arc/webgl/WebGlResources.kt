@@ -24,11 +24,15 @@ internal fun allocateResources(
     colors: JsAny,
     image: JsAny,
 ): WebGlResources = js("""{
-    const width = image.videoWidth ?? image.naturalWidth ?? image.width;
-    const height = image.videoHeight ?? image.naturalHeight ?? image.height;
-    const maximum = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > maximum || height > maximum) {
-        throw Error('Image dimensions are outside the WebGL2 texture limits');
+    // DOM layout and video display sizes need not equal the pixels uploaded by texImage2D.
+    // ImageBitmap, ImageData and canvas expose exact backing dimensions; DOM media may not.
+    const browserSized = 'naturalWidth' in image || 'videoWidth' in image || 'codedWidth' in image;
+    const width = image.width, height = image.height;
+    if (!browserSized) {
+        const maximum = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+        if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > maximum || height > maximum) {
+            throw Error('Image dimensions are outside the WebGL2 texture limits');
+        }
     }
 
     let program, array, points, instances, texture;
@@ -92,6 +96,27 @@ internal fun allocateResources(
             gl.bindBuffer(gl.ARRAY_BUFFER, previousBuffer);
         }
     };
+    const uploadLevel = () => {
+        if (!browserSized) {
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+            if (!gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_IMMUTABLE_FORMAT)) throw Error('WebGL2 texture allocation failed');
+            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            return;
+        }
+        // Let the browser determine srcset/SVG/video backing pixels, then validate the resulting
+        // image without consuming an unrelated error from the host or disturbing its draw FBO.
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+        const check = required(gl.createFramebuffer(), 'image validation framebuffer');
+        try {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, check);
+            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+            if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('WebGL2 image upload failed');
+        } finally {
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
+            gl.deleteFramebuffer(check);
+        }
+    };
     const uploadImage = () => {
         // TexImageSource already describes its stride. Only the 2D subrect, DOM conversion and PBO states matter here.
         const parameters = [gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_FLIP_Y_WEBGL,
@@ -106,11 +131,9 @@ internal fun allocateResources(
             parameters.forEach((parameter, index) => {
                 if (saved[index] !== defaults[index]) gl.pixelStorei(parameter, defaults[index]);
             });
-            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
-            if (!gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_IMMUTABLE_FORMAT)) throw Error('WebGL2 texture allocation failed');
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            uploadLevel();
         } finally {
             parameters.forEach((parameter, index) => {
                 if (saved[index] !== defaults[index]) gl.pixelStorei(parameter, saved[index]);
