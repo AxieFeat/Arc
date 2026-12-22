@@ -22,12 +22,13 @@ import org.lwjgl.vulkan.VkWriteDescriptorSet
 internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
 
     private val pools = mutableListOf<Long>()
-    private val pages = mutableListOf<VulkanBuffer>()
+    private val uniforms = UniformPages(
+        PAGE_SIZE, device.physical.limits.minUniformBufferOffsetAlignment(),
+        { size -> VulkanBuffer(device, size, VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) },
+        VulkanBuffer::flush, VulkanBuffer::cleanup
+    )
     private val sets = mutableMapOf<Bindings, Long>()
-    private val alignment = device.physical.limits.minUniformBufferOffsetAlignment().toInt()
     private var poolIndex = 0
-    private var pageIndex = 0
-    private var offset = 0
     private var lookup = Bindings(0)
 
     fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
@@ -81,17 +82,9 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
 
     private fun writeUniforms(program: VulkanProgram, key: LongArray): Int {
         val size = program.source.size
-        if (pageIndex < pages.size && offset + size > pages[pageIndex].size) {
-            pages[pageIndex++].flush(offset)
-            offset = 0
-        }
-        if (pageIndex == pages.size) {
-            pages.add(VulkanBuffer(device, maxOf(PAGE_SIZE, size), VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
-        }
-        val page = pages[pageIndex]
-        val start = offset
+        val start = uniforms.reserve(size)
+        val page = uniforms.current
         page.mapped.put(start, program.values!!, 0, size)
-        offset = (start + size + alignment - 1) and -alignment
         key[key.lastIndex - 1] = page.handle
         key[key.lastIndex] = size.toLong()
         return start
@@ -164,7 +157,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     }
 
     fun flush() {
-        if (offset > 0) pages[pageIndex].flush(offset)
+        uniforms.flush()
     }
 
     fun reset() {
@@ -173,13 +166,12 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             vkCheck(VK10.vkResetDescriptorPool(device.handle, pools[i], 0), "Reset descriptor pool")
         }
         poolIndex = 0
-        pageIndex = 0
-        offset = 0
+        uniforms.reset()
     }
 
     override fun cleanup() {
         pools.forEach { VK10.vkDestroyDescriptorPool(device.handle, it, null) }
-        pages.forEach { it.cleanup() }
+        uniforms.cleanup()
     }
 
     private class Bindings(count: Int) {

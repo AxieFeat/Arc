@@ -183,10 +183,17 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             VK10.vkCmdSetScissor(command, 0, value)
             scissor = clip
         }
-        if (stencil != test) {
-            VK10.vkCmdSetStencilReference(command, VK10.VK_STENCIL_FACE_FRONT_AND_BACK, test.reference)
-            VK10.vkCmdSetStencilCompareMask(command, VK10.VK_STENCIL_FACE_FRONT_AND_BACK, test.compareMask)
-            VK10.vkCmdSetStencilWriteMask(command, VK10.VK_STENCIL_FACE_FRONT_AND_BACK, test.writeMask)
+        val previous = stencil
+        if (previous !== test) {
+            if (previous == null || previous.reference != test.reference) {
+                VK10.vkCmdSetStencilReference(command, VK10.VK_STENCIL_FACE_FRONT_AND_BACK, test.reference)
+            }
+            if (previous == null || previous.compareMask != test.compareMask) {
+                VK10.vkCmdSetStencilCompareMask(command, VK10.VK_STENCIL_FACE_FRONT_AND_BACK, test.compareMask)
+            }
+            if (previous == null || previous.writeMask != test.writeMask) {
+                VK10.vkCmdSetStencilWriteMask(command, VK10.VK_STENCIL_FACE_FRONT_AND_BACK, test.writeMask)
+            }
             stencil = test
         }
     }

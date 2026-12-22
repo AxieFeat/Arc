@@ -13,12 +13,14 @@ import org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE
 import org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_HOST
 import org.lwjgl.util.vma.Vma.vmaCreateBuffer
 import org.lwjgl.util.vma.Vma.vmaDestroyBuffer
-import org.lwjgl.util.vma.Vma.vmaFlushAllocation
-import org.lwjgl.util.vma.Vma.vmaInvalidateAllocation
+import org.lwjgl.util.vma.Vma.vmaFlushAllocations
+import org.lwjgl.util.vma.Vma.vmaGetAllocationMemoryProperties
+import org.lwjgl.util.vma.Vma.vmaInvalidateAllocations
 import org.lwjgl.util.vma.VmaAllocationCreateInfo
 import org.lwjgl.util.vma.VmaAllocationInfo
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT
+import org.lwjgl.vulkan.VK10.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
 import org.lwjgl.vulkan.VK10.VK_SHARING_MODE_EXCLUSIVE
 import org.lwjgl.vulkan.VkBufferCreateInfo
 
@@ -40,6 +42,7 @@ internal class VulkanBuffer(
     val mapped get() = checkNotNull(mapping)
     val hostVisible get() = mapping != null
     private val allocation: Long
+    private val coherent: Boolean
 
     init {
         require(size > 0) { "Buffer size must be positive" }
@@ -61,27 +64,47 @@ internal class VulkanBuffer(
 
             val buffer = stack.mallocLong(1)
             val block = stack.mallocPointer(1)
+            val flags = stack.mallocInt(1)
             val details = VmaAllocationInfo.calloc(stack)
             vkCheck(vmaCreateBuffer(device.allocator, info, memory, buffer, block, details), "Allocate $size byte buffer")
             handle = buffer[0]
             allocation = block[0]
             allocatedBytes = details.size()
             mapping = MemoryUtil.memByteBufferSafe(details.pMappedData(), size)
+            coherent = if (mapping == null) false else {
+                vmaGetAllocationMemoryProperties(device.allocator, allocation, flags)
+                flags[0] and VK_MEMORY_PROPERTY_HOST_COHERENT_BIT != 0
+            }
         }
     }
 
     fun write(data: ByteBuffer, bytes: Int = data.remaining(), offset: Int = 0) {
-        require(offset >= 0 && bytes <= size - offset && bytes <= data.remaining())
+        require(bytes in 0..data.remaining() && offset >= 0 && offset <= size - bytes) { "Invalid mapped buffer write" }
+        if (bytes == 0) return
         mapped.put(offset, data, data.position(), bytes)
-        vmaFlushAllocation(device.allocator, allocation, offset.toLong(), bytes.toLong())
+        flushRange(offset, bytes)
     }
 
     fun flush(bytes: Int) {
-        vmaFlushAllocation(device.allocator, allocation, 0, bytes.toLong())
+        require(bytes in 0..size) { "Flush exceeds mapped buffer capacity" }
+        if (bytes > 0) flushRange(0, bytes)
+    }
+
+    private fun flushRange(offset: Int, bytes: Int) {
+        if (coherent) return
+        MemoryStack.stackPush().use { stack ->
+            val starts = if (offset == 0) null else stack.longs(offset.toLong())
+            // The pinned bindings expose VkResult on the batch API, not the single-allocation wrapper.
+            val result = vmaFlushAllocations(device.allocator, stack.pointers(allocation), starts, stack.longs(bytes.toLong()))
+            vkCheck(result, "Flush mapped buffer")
+        }
     }
 
     fun invalidate() {
-        vmaInvalidateAllocation(device.allocator, allocation, 0, size.toLong())
+        if (coherent) return
+        MemoryStack.stackPush().use { stack ->
+            vkCheck(vmaInvalidateAllocations(device.allocator, stack.pointers(allocation), null, null), "Invalidate mapped buffer")
+        }
     }
 
     override fun cleanup() {
