@@ -118,6 +118,10 @@ class WorldModelDispatcher(
             }
         }
 
+        drawMerged(buffer, face, plane, light)
+    }
+
+    private fun drawMerged(buffer: DrawBuffer, face: Face, plane: Int, light: Float) {
         tile.drain { u, v, width, height, _ ->
             val start = checkNotNull(cell(face, plane, u, v))
             val end = checkNotNull(cell(face, plane, u + width - 1, v + height - 1))

@@ -34,7 +34,7 @@ class VoxelModelTest {
     }
 
     @Test
-    fun fullSectionUsesOneModelSnapshotUntilACellIsEdited() {
+    fun sharesGeometryUntilEdited() {
         var copies = 0
         val original = tile()
         val template = VoxelModel.snapshot(CountingModel(original) { copies++ })
@@ -67,7 +67,7 @@ class VoxelModelTest {
     }
 
     @Test
-    fun customPlacementsAndEditedCopiesDoNotMoveTheirSource() {
+    fun editsDoNotMoveSource() {
         val original = tile()
         val west = original.placedAt(-16, 31, 8)
         val east = original.placedAt(16, -1, -8)
