@@ -4,6 +4,7 @@ import arc.graphics.Camera
 import arc.graphics.RenderTarget
 import arc.graphics.vertex.Mesh
 import arc.graphics.vertex.MeshProvider
+import arc.graphics.vertex.forEachPosedMesh
 import arc.util.Color
 import korlibs.math.geom.Matrix4
 
@@ -55,14 +56,21 @@ interface Renderer : AutoCloseable {
     }
 
     /**
-     * Record every mesh supplied by a model.
+     * Record every mesh supplied by a model at its current pose. Static mesh providers retain their original behavior.
      *
      * @param model Provider of the meshes to submit.
      * @param material Surface shared by the model.
-     * @param transform Model transform in world space.
+     * @param transform Parent-to-world transform, applied after each mesh's own pose.
      */
     fun draw(model: MeshProvider, material: Material, transform: Matrix4 = Matrix4.IDENTITY) {
-        model.meshes.forEach { draw(it, material, transform) }
+        model.forEachPosedMesh { mesh, pose ->
+            val world = when {
+                pose === Matrix4.IDENTITY -> transform
+                transform === Matrix4.IDENTITY -> pose
+                else -> transform * pose
+            }
+            draw(mesh, material, world)
+        }
     }
 
     /**

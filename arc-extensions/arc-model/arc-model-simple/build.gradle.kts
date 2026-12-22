@@ -11,6 +11,7 @@ kotlin {
         }
         desktopTest.dependencies {
             implementation(projects.arcCommon)
+            implementation(projects.arcExtensions.arcRenderer.arcRendererCore)
             implementation(kotlin("test"))
             implementation("org.junit.jupiter:junit-jupiter:5.13.4")
             runtimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
