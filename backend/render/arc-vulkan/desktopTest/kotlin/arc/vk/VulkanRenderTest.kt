@@ -16,10 +16,16 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
+/** Opt-in render and resource-lifecycle checks on a real Vulkan surface. */
 @Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
 @EnabledIfSystemProperty(named = "arc.vulkan.test", matches = "true")
 class VulkanRenderTest {
 
+    /**
+     * Renders, verifies GPU readback, and restarts the device and surface.
+     *
+     * @param directory Temporary directory for the screenshot assertions.
+     */
     @Test
     fun renderAndReadBack(@TempDir directory: File) {
         ArcObjectProvider.install()
@@ -45,6 +51,7 @@ class VulkanRenderTest {
             assertThrows(IllegalArgumentException::class.java) { context.bindTexture(null, context.capabilities.maxTextureUnits) }
 
             VulkanBufferChecks.copyUpdatedRanges(context)
+            VulkanUniformChecks.verifyWriterRollback(application)
             VulkanDrawChecks.renderFrames(application)
             VulkanStateChecks.verifyScreenshot(application, directory)
             VulkanStateChecks.testState(application, directory)

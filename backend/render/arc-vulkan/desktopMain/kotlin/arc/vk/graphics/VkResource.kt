@@ -10,6 +10,7 @@ internal abstract class VkResource : ContextResource, Cleanable {
     protected val device = context.gpu
     final override val resourceGeneration = context.resourceGeneration
 
+    protected open val canRelease: Boolean get() = true
     private var closed = false
 
     init {
@@ -25,6 +26,7 @@ internal abstract class VkResource : ContextResource, Cleanable {
         if (closed) return
 
         checkOpen()
+        check(canRelease) { "Cannot close a resource during an active write" }
         closed = true
         device.release(this, ::destroy)
     }
