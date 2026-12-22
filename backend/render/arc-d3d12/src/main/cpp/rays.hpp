@@ -1,9 +1,11 @@
 #pragma once
 
+#include "rayBuildKey.hpp"
+
 struct Structure {
     Resource resource;
     UINT64 size = 0;
-    UINT count = 0;
+    std::optional<RayBuildKey> previous;
 };
 
 struct RayProgram {
@@ -111,6 +113,7 @@ struct Rays : Commands {
         desc.VertexCount = words[3];
         desc.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
         if (words[4]) {
+            require(words[6] == 2 || words[6] == 4, "Invalid DXR index format");
             auto indices = use(buffers.at(words[4]), D3D12_RESOURCE_STATE_GENERIC_READ);
             desc.IndexBuffer = indices->GetGPUVirtualAddress() + words[5];
             desc.IndexFormat = words[6] == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT;
@@ -131,11 +134,14 @@ struct Rays : Commands {
             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD :
             D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
         auto& result = structures[id];
-        const UINT count = top ? input.NumDescs : words[7] ? words[7] : words[3];
+        const auto key = top ? RayBuildKey::instances(input.NumDescs, UINT(input.Flags)) :
+            RayBuildKey::triangles(input.NumDescs, UINT(input.Flags), geometry,
+                words[4], words[5], words[4] ? buffers.at(words[4]).contentRevision : 0);
         D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO sizes{};
         rayDevice->GetRaytracingAccelerationStructurePrebuildInfo(&input, &sizes);
         require(sizes.ResultDataMaxSizeInBytes > 0, "Invalid DXR acceleration structure size");
-        const bool refit = dynamic && update && result.count == count && result.size >= sizes.ResultDataMaxSizeInBytes;
+        const bool refit = key.canRefit(result.previous, update, dynamic, result.size, sizes.ResultDataMaxSizeInBytes);
+        Resource replacement, nextScratch;
         if (result.size < sizes.ResultDataMaxSizeInBytes) {
             D3D12_RESOURCE_DESC desc{};
             desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -143,17 +149,22 @@ struct Rays : Commands {
             desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
             desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
             desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-            auto resource = allocate(D3D12_HEAP_TYPE_DEFAULT, desc, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
-            retire(result.resource.Get());
-            result.resource = resource;
-            result.size = desc.Width;
+            replacement = allocate(D3D12_HEAP_TYPE_DEFAULT, desc, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
         }
 
         const auto bytes = std::max<UINT64>(256, refit ? sizes.UpdateScratchDataSizeInBytes : sizes.ScratchDataSizeInBytes);
-        if (scratchSize < bytes) {
-            auto next = storage(bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-            retire(scratch.Get());
-            scratch = next;
+        if (scratchSize < bytes) nextScratch = storage(bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
+        // Allocate and retain both resources before changing a previously built structure. A failed
+        // scratch allocation must not leave the old build key attached to an uninitialized replacement.
+        if (replacement) retire(result.resource.Get());
+        if (nextScratch) retire(scratch.Get());
+        if (replacement) {
+            result.resource = std::move(replacement);
+            result.size = sizes.ResultDataMaxSizeInBytes;
+        }
+        if (nextScratch) {
+            scratch = std::move(nextScratch);
             scratchSize = bytes;
         }
         // COMMON promotes to UAV on a buffer. Subsequent builds reuse it after the UAV barrier.
@@ -165,7 +176,7 @@ struct Rays : Commands {
         }
         rayList->BuildRaytracingAccelerationStructure(&build, 0, nullptr);
         synchronize();
-        result.count = count;
+        result.previous = key;
         return {result.size, scratchSize, refit ? 1u : 0u};
     }
 
