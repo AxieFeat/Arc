@@ -38,11 +38,13 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     private var stencil: StencilState? = null
     private val layouts = mutableMapOf<VertexLayout, VulkanVertexLayout>()
     val clearing = VulkanClear(context, this)
+    val compute = VulkanComputeState()
 
     fun reset() {
         pipeline = VK10.VK_NULL_HANDLE
         descriptorSet = VK10.VK_NULL_HANDLE
         invalidatePushConstants()
+        compute.reset()
         geometry.reset()
         viewport = null
         scissor = null

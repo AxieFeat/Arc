@@ -91,8 +91,7 @@ internal class VkComputePipeline(
             }
             val set = table.acquire(stack, frame.descriptors, descriptors)
             dependency(stack, command, true)
-            VK.vkCmdBindPipeline(command, VK.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline)
-            VK.vkCmdBindDescriptorSets(command, VK.VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, stack.longs(set), null)
+            context.encoder.compute.bind(stack, command, pipeline, layout, set)
             if (words > 0) {
                 val values = stack.mallocInt(words).put(constants).flip()
                 context.encoder.invalidatePushConstants()

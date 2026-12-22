@@ -110,9 +110,13 @@ internal class VkSurfaceProgram(stages: SurfaceStages, data: SurfaceData) : VkRe
     }
 
     private fun dispatch(stack: MemoryStack, buffer: VkCommandBuffer, set: Long, parameters: IntArray?) {
-        val point = VK.VK_PIPELINE_BIND_POINT_COMPUTE
-        VK.vkCmdBindPipeline(buffer, point, kernel)
-        VK.vkCmdBindDescriptorSets(buffer, point, table.layout, 0, stack.longs(set), null)
+        if (separate) {
+            // This submission starts a fresh, independent command buffer.
+            VK.vkCmdBindPipeline(buffer, VK.VK_PIPELINE_BIND_POINT_COMPUTE, kernel)
+            VK.vkCmdBindDescriptorSets(buffer, VK.VK_PIPELINE_BIND_POINT_COMPUTE, table.layout, 0, stack.longs(set), null)
+        } else {
+            context.encoder.compute.bind(stack, buffer, kernel, table.layout, set)
+        }
         if (parameters != null) {
             val values = stack.mallocInt(parameterWords).put(parameters).flip()
             if (!separate) context.encoder.invalidatePushConstants()
