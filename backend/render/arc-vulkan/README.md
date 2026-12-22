@@ -69,6 +69,10 @@ Use one declaration per named uniform. Supported types are `bool`, `int`, `float
 to the device limit. Use named `std140` uniform blocks for structured data. Arc assigns descriptor bindings.
 Macro-generated declarations and arbitrary Vulkan descriptor layouts are outside this GLSL subset.
 
+When a compute kernel reads the same initialized storage image through both a sampler and a storage binding,
+both descriptors use the same image layout. Binding order does not matter. This does not synchronize reads and
+writes between invocations of the kernel; use separate source and destination images for ping-pong updates.
+
 Check `renderContext.capabilities` for texture limits, non-solid polygon modes and logic operations.
 The current Vulkan targets are single-sampled. Sample coverage, sample masks and dynamic clip distances
 are unavailable. Requesting an unsupported raster state throws before changing the current state.

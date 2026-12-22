@@ -12,6 +12,8 @@ internal class VkStorageImage(val width: Int, val height: Int) : VkResource(), S
     override val repeat = false
     private val image = VulkanImage(device, width, height, VK.VK_IMAGE_USAGE_STORAGE_BIT or VK.VK_IMAGE_USAGE_SAMPLED_BIT)
     var initialized = false
+    // Its storage binding owns the layout transition when a dispatch also samples the same image.
+    val storageSampleView: Long get() = readableImage().sampleView
 
     init {
         device.track(this)
@@ -34,9 +36,14 @@ internal class VkStorageImage(val width: Int, val height: Int) : VkResource(), S
     }
 
     override fun prepare(): VulkanImage {
+        val source = readableImage()
+        if (!source.sampleable) source.transition(context.transferFrame.command, VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        return source
+    }
+
+    private fun readableImage(): VulkanImage {
         checkOpen()
         check(initialized) { "Uninitialized storage image" }
-        if (!image.sampleable) image.transition(context.transferFrame.command, VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         return image
     }
 
