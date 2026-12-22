@@ -55,7 +55,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun frameAcquiresOnceAndCannotReenterOrPresentTwice() {
+    fun acquiresAndPresentsOnlyOnce() {
         val driver = Driver()
         with(driver.loop) {
             assertFalse(available)
@@ -81,7 +81,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun unfinishedEncoderIsDiscardedWithoutMaskingCallbackFailure() {
+    fun discardsFailedEncoder() {
         val driver = Driver()
         val failure = IllegalArgumentException("draw failed")
         driver.errorOnEnd = true
@@ -106,7 +106,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun unbalancedCallbackLeavesSurfaceClosable() {
+    fun unbalancedFrameCanClose() {
         val driver = Driver()
         driver.loop.schedule { driver.loop.begin() }
         assertFailsWith<IllegalStateException> { driver.tick() }
@@ -118,7 +118,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun missingPassOrDrawableDeliversAnIdleTick() {
+    fun ticksWhenDrawableIsMissing() {
         val driver = Driver()
         var ticks = 0
         driver.loop.schedule {
@@ -135,7 +135,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun cancellingOldRegistrationCannotPauseItsReplacement() {
+    fun oldCancelPreservesReplacement() {
         val driver = Driver()
         var ticks = 0
         val callback = FrameScheduler.Callback { ticks++ }
@@ -152,7 +152,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun cancellationDuringAcquisitionDoesNotDeliverTheRetiredCallback() {
+    fun acquisitionHonorsCancellation() {
         val driver = Driver()
         var ticks = 0
         val callback = FrameScheduler.Callback { ticks++ }
@@ -172,7 +172,7 @@ internal class MetalFrameLoopTest {
     }
 
     @Test
-    fun failedEncoderCreationOrSubmissionDoesNotReuseNativeHandles() {
+    fun failedSubmitRetiresHandles() {
         val driver = Driver()
         driver.loop.schedule {
             driver.loop.begin()
