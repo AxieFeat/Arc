@@ -34,3 +34,13 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach { useJUnitPlatform() }
+
+tasks.register<JavaExec>("benchmarkRuntimeAssets") {
+    group = "verification"
+    description = "Measure binary asset creation and repeated hashing with the same byte checksum"
+    val target = kotlin.targets.getByName("desktop")
+    val tests = target.compilations.getByName("test")
+    classpath(tests.output.allOutputs, target.compilations.getByName("main").output.allOutputs, configurations.named("desktopTestRuntimeClasspath"))
+    mainClass.set("arc.asset.RuntimeAssetBenchmarkKt")
+    jvmArgs("-Xms128m", "-Xmx256m", "-XX:ActiveProcessorCount=2")
+}

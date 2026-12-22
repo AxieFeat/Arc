@@ -24,7 +24,11 @@ internal open class SimpleAssetStack<T : AssetLike>(
 
                 override fun hasNext() = source.hasNext()
 
-                override fun next() = source.next()
+                override fun next(): T {
+                    if (!source.hasNext()) throw NoSuchElementException()
+
+                    return source.next()
+                }
             }
         }
     }
