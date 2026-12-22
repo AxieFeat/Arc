@@ -1,6 +1,14 @@
 package arc.samples
 
 import arc.ArcObjectProvider
+import arc.graphics.BufferDescription
+import arc.graphics.BufferRange
+import arc.graphics.BufferUsage
+import arc.graphics.GeometryDraw
+import arc.graphics.vertex.InstanceBuffer
+import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.MeshSection
+import arc.graphics.vertex.VertexBufferView
 import arc.graphics.vertex.InstanceFormat
 import arc.graphics.vertex.VertexBinding
 import arc.graphics.vertex.VertexFormat
@@ -49,4 +57,31 @@ fun main() {
         println("round=$round bytes-per-append=${bytes.toDouble() / APPENDS_PER_ROUND}")
     }
     check(lastLayout == expected)
+    PreparedCommands.measure(allocations, thread, mesh, instance.format)
+}
+
+private object PreparedCommands : GeometryFixture() {
+
+    @Volatile
+    private var lastDraw: GeometryDraw? = null
+
+    fun measure(allocations: ThreadMXBean, thread: Long, vertexFormat: VertexFormat, instanceFormat: VertexFormat) {
+        val section = MeshSection(0, 3)
+        val bytes = section.count * vertexFormat.nextOffset
+        device.createBuffer(BufferDescription(bytes.toLong(), setOf(BufferUsage.VERTEX))).use { storage ->
+            val meshes = Array(2) { Mesh(VertexBufferView(BufferRange(storage), vertexFormat, vertices = section.count)) }
+            InstanceBuffer.create(instanceFormat, 1, device = device).use { instances ->
+                repeat(4) { round ->
+                    val before = allocations.getThreadAllocatedBytes(thread)
+                    repeat(APPENDS_PER_ROUND) { index ->
+                        lastDraw = GeometryDraw(meshes[index and 1], section, instances, 1, 0)
+                    }
+                    val allocated = allocations.getThreadAllocatedBytes(thread) - before
+                    println("round=$round bytes-per-prepared-command=${allocated.toDouble() / APPENDS_PER_ROUND}")
+                }
+                check(lastDraw?.layout?.streams?.size == 2)
+            }
+        }
+        lastDraw = null
+    }
 }
