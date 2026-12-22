@@ -63,6 +63,19 @@ data class BufferRange(val buffer: GraphicsBuffer, val offset: Long = 0, val siz
     fun read(offset: Long = 0, bytes: Int = remainingByteCount(size, offset)): ByteArray =
         buffer.read(absoluteOffset(offset, bytes.toLong()), bytes)
 
+    /**
+     * Read initialized bytes relative to this slice into caller-owned [destination].
+     * The destination range must fit and cannot extend the read past the end of this view.
+     *
+     * @param destination Borrowed output array; bytes outside the selected interval stay unchanged.
+     * @param sourceOffset First source byte relative to this view.
+     * @param destinationOffset First output byte to replace.
+     * @param bytes Number of bytes to copy, by default the remaining destination space.
+     */
+    fun readInto(destination: ByteArray, sourceOffset: Long = 0, destinationOffset: Int = 0, bytes: Int = destination.size - destinationOffset) {
+        buffer.readInto(destination, absoluteOffset(sourceOffset, bytes.toLong()), destinationOffset, bytes)
+    }
+
     private fun absoluteOffset(relative: Long, bytes: Long): Long {
         require(relative >= 0 && bytes >= 0 && relative <= size - bytes) {
             "Invalid relative offset $relative or length $bytes for $size bytes"
