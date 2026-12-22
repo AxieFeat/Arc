@@ -47,6 +47,7 @@ class RaySceneTest {
         scene.build()
         val iterator = view.iterator()
         assertEquals(instance, iterator.next())
+        assertFailsWith<NoSuchElementException> { iterator.next() }
         if (iterator is MutableIterator<*>) assertFailsWith<UnsupportedOperationException> { iterator.remove() }
         if (view is MutableCollection<*>) assertFailsWith<UnsupportedOperationException> { view.clear() }
         assertEquals(1, view.size)
