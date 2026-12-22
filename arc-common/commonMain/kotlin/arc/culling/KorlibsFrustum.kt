@@ -64,6 +64,10 @@ internal class KorlibsFrustum : Frustum {
     }
 
     override fun update(matrix: Matrix4) {
+        update(matrix, ClipDepthRange.NEGATIVE_ONE_TO_ONE)
+    }
+
+    override fun update(matrix: Matrix4, depthRange: ClipDepthRange) {
         matrix.copyToColumns(matrixColumns)
         validClassification = matrixColumns.all { it.isFinite() } && matrixColumns.any { it != 0f }
         for (axis in 0..2) {
@@ -71,9 +75,10 @@ internal class KorlibsFrustum : Frustum {
                 val offset = column * COLUMN_SIZE
                 val clip = matrixColumns[offset + CLIP_ROW]
                 val value = matrixColumns[offset + axis]
-                planes[axis * 8 + column] = clip + value
+                val zeroNear = axis == 2 && depthRange == ClipDepthRange.ZERO_TO_ONE
+                planes[axis * 8 + column] = if (zeroNear) value else clip + value
                 planes[axis * 8 + 4 + column] = clip - value
-                classificationPlanes[axis * 8 + column] = clip.toDouble() + value
+                classificationPlanes[axis * 8 + column] = if (zeroNear) value.toDouble() else clip.toDouble() + value
                 classificationPlanes[axis * 8 + 4 + column] = clip.toDouble() - value
             }
         }

@@ -78,4 +78,19 @@ interface Frustum {
      * @param matrix Matrix for updating frustum.
      */
     fun update(matrix: Matrix4)
+
+    /**
+     * Updates the frustum from a matrix with an explicit clip-depth convention.
+     * The horizontal and vertical clip intervals remain -w through +w.
+     *
+     * @param matrix Combined projection and view transform.
+     * @param depthRange Clip-space depth convention of the matrix.
+     * @throws UnsupportedOperationException If a custom frustum does not support [depthRange].
+     */
+    fun update(matrix: Matrix4, depthRange: ClipDepthRange) {
+        if (depthRange != ClipDepthRange.NEGATIVE_ONE_TO_ONE) {
+            throw UnsupportedOperationException("This frustum only supports negative-one-to-one clip depth")
+        }
+        update(matrix)
+    }
 }
