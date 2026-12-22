@@ -34,7 +34,8 @@ internal class GlfwGlWindow(
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, request.major)
         glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, request.minor)
         // macOS only exposes a core profile for OpenGL 3.2 and later.
-        if (Platform.get() == Platform.MACOSX && (request.major > 3 || request.major == 3 && request.minor >= 2)) {
+        val hasProfile = request.major > 3 || request.major == 3 && request.minor >= 2
+        if (Platform.get() == Platform.MACOSX && hasProfile) {
             glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE)
             glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE)
         }

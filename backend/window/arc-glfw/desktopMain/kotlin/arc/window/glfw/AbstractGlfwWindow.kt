@@ -17,6 +17,8 @@ import org.lwjgl.glfw.Callbacks
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.system.MemoryUtil
 
+private const val WINDOW_NOT_INITIALIZED = "Window is not initialized"
+
 abstract class AbstractGlfwWindow(
     name: String,
     override var handler: WindowHandler,
@@ -52,7 +54,7 @@ abstract class AbstractGlfwWindow(
             return GLFW.glfwGetClipboardString(handle) ?: ""
         }
         set(value) {
-            require(handle != MemoryUtil.NULL) { "Window is not initialized" }
+            require(handle != MemoryUtil.NULL) { WINDOW_NOT_INITIALIZED }
             GLFW.glfwSetClipboardString(handle, value)
         }
 
@@ -182,7 +184,7 @@ abstract class AbstractGlfwWindow(
     }
 
     override fun pollEvents() {
-        check(!closed && handle != MemoryUtil.NULL) { "Window is not initialized" }
+        check(!closed && handle != MemoryUtil.NULL) { WINDOW_NOT_INITIALIZED }
         GLFW.glfwPollEvents()
         GlfwRuntime.deliverHandlers()
         if (!closed) events.drainAutomatically()
@@ -191,7 +193,7 @@ abstract class AbstractGlfwWindow(
     override fun isPhysicallyPressed(key: KeyCode): Boolean = !closed && handle != MemoryUtil.NULL && glfwKeyPressed(handle, key)
 
     override fun waitEvents(timeout: Double) {
-        check(!closed && handle != MemoryUtil.NULL) { "Window is not initialized" }
+        check(!closed && handle != MemoryUtil.NULL) { WINDOW_NOT_INITIALIZED }
         require(timeout.isFinite() && timeout > 0)
         GLFW.glfwWaitEventsTimeout(timeout)
         GlfwRuntime.deliverHandlers()
@@ -201,7 +203,7 @@ abstract class AbstractGlfwWindow(
     override fun shouldClose(): Boolean = closed || (handle != MemoryUtil.NULL && GLFW.glfwWindowShouldClose(handle))
 
     override fun resize(width: Int, height: Int) {
-        check(!closed && handle != MemoryUtil.NULL) { "Window is not initialized" }
+        check(!closed && handle != MemoryUtil.NULL) { WINDOW_NOT_INITIALIZED }
         require(width > 0 && height > 0) { "Window dimensions must be positive" }
         GLFW.glfwSetWindowSize(handle, width, height)
         GlfwRuntime.deliverHandlers()

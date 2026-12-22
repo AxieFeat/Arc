@@ -29,7 +29,7 @@ class GlfwWindowTest {
     }
 
     @Test
-    fun reportsRealInitialFocusAndOneRevisionPerResize() {
+    fun reportsInitialFocusAndResize() {
         val window = TestWindow()
         var lastFocus: Boolean? = null
         val revisions = mutableListOf<Long>()
@@ -69,7 +69,7 @@ class GlfwWindowTest {
     }
 
     @Test
-    fun dispatchesLegacyHandlersOutsideNativeCallbacks() {
+    fun defersLegacyCallbacks() {
         val first = TestWindow()
         val second = TestWindow()
         try {
@@ -96,7 +96,7 @@ class GlfwWindowTest {
     }
 
     @Test
-    fun releasesNativeWindowEvenIfAnOwnerFailsToClose() {
+    fun teardownSurvivesOwnerFailure() {
         val window = TestWindow()
         try {
             window.create()

@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 class WindowSubscriptionsTest {
 
     @Test
-    fun repeatedUnsubscribeDoesNotDetachAnotherCloseHandler() {
+    fun unsubscribesOnlyItsOwnHandler() {
         val events = WindowEvents()
         var calls = 0
         val callback: () -> Unit = { calls++ }
@@ -22,7 +22,7 @@ class WindowSubscriptionsTest {
     }
 
     @Test
-    fun mutationsAffectOnlyEligibleListeners() {
+    fun dispatchTracksMutations() {
         WindowEvents().use { events ->
             val calls = mutableListOf<String>()
             val removed = events.subscribe { calls.add("removed"); false }

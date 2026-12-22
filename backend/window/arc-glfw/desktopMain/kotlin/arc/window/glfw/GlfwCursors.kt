@@ -13,11 +13,21 @@ internal class GlfwCursors : AutoCloseable {
                 GLFW.glfwSetCursor(handle, 0L)
                 return
             }
-            CursorShape.POINTER -> GLFW.GLFW_HAND_CURSOR
-            CursorShape.TEXT -> GLFW.GLFW_IBEAM_CURSOR
-            CursorShape.CROSSHAIR -> GLFW.GLFW_CROSSHAIR_CURSOR
-            CursorShape.RESIZE_HORIZONTAL -> GLFW.GLFW_HRESIZE_CURSOR
-            CursorShape.RESIZE_VERTICAL -> GLFW.GLFW_VRESIZE_CURSOR
+            CursorShape.POINTER -> {
+                GLFW.GLFW_HAND_CURSOR
+            }
+            CursorShape.TEXT -> {
+                GLFW.GLFW_IBEAM_CURSOR
+            }
+            CursorShape.CROSSHAIR -> {
+                GLFW.GLFW_CROSSHAIR_CURSOR
+            }
+            CursorShape.RESIZE_HORIZONTAL -> {
+                GLFW.GLFW_HRESIZE_CURSOR
+            }
+            CursorShape.RESIZE_VERTICAL -> {
+                GLFW.GLFW_VRESIZE_CURSOR
+            }
         }
         val cursor = cursors.getOrPut(shape) {
             GLFW.glfwCreateStandardCursor(standard).also { check(it != 0L) { "Could not create cursor $shape" } }

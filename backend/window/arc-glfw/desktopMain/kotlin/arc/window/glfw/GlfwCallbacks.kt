@@ -107,7 +107,8 @@ internal class GlfwCallbacks(private val owner: AbstractGlfwWindow, private val 
         val sameSize = !resized && previous.logicalWidth == w[0] && previous.logicalHeight == h[0]
         val sameScale = previous.scaleX == sx[0] && previous.scaleY == sy[0]
         val sameState = previous.focused == owner.isFocus && previous.minimized == minimized
-        if (previous.generation != 0L && sameSize && sameScale && sameState) return
+        val unchanged = sameSize && sameScale && sameState
+        if (previous.generation != 0L && unchanged) return
 
         val next = WindowMetrics(
             w[0], h[0], fw[0], fh[0], sx[0], sy[0], owner.isFocus, minimized,
