@@ -26,6 +26,9 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     var active: VulkanAttachments? = null
         private set
     private var pipeline = VK10.VK_NULL_HANDLE
+    private var descriptorSet = VK10.VK_NULL_HANDLE
+    private var descriptorLayout = VK10.VK_NULL_HANDLE
+    private var dynamicOffset = -1
     private var vertexBuffer = VK10.VK_NULL_HANDLE
     private var viewport: PixelRect? = null
     private var scissor: PixelRect? = null
@@ -35,6 +38,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
     fun reset() {
         pipeline = VK10.VK_NULL_HANDLE
+        descriptorSet = VK10.VK_NULL_HANDLE
         vertexBuffer = VK10.VK_NULL_HANDLE
         viewport = null
         scissor = null
@@ -163,6 +167,15 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             VK10.vkCmdBindPipeline(command, VK10.VK_PIPELINE_BIND_POINT_GRAPHICS, next)
             pipeline = next
         }
+    }
+
+    fun bindDescriptors(stack: MemoryStack, layout: Long, set: Long, offset: Int = -1) {
+        if (descriptorSet == set && descriptorLayout == layout && dynamicOffset == offset) return
+        val offsets = if (offset >= 0) stack.ints(offset) else null
+        VK10.vkCmdBindDescriptorSets(command, VK10.VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(set), offsets)
+        descriptorSet = set
+        descriptorLayout = layout
+        dynamicOffset = offset
     }
 
     fun setDynamicState(stack: MemoryStack, area: PixelRect, clip: PixelRect, test: StencilState) {
