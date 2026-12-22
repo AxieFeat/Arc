@@ -2,8 +2,11 @@
 package arc.webgpu
 
 /** Frame encoding owns GPU state, but never the CPU-side shader, geometry or image inputs. */
-@Suppress("LongMethod") // Native handles and their exact uniform words stay on the JavaScript side.
-internal fun webGpuFrames(): JsAny = js("""((device, context, pipeline, points, instances, owner, pages, cache) => {
+internal fun webGpuFrames(): JsAny = createFrames(webGpuSceneLookup())
+
+@Suppress("UnusedParameter", "LongMethod") // Native frames own the lookup for their exact uniform words.
+private fun createFrames(lookup: JsAny): JsAny = js("""((device, context, pipeline, points, instances, owner, pages) => {
+    const cache = lookup();
     const slots = [], offset = new Uint32Array(1);
     const values = new Float32Array(4), words = new Uint32Array(values.buffer);
     let last = null, active = null, index = 0;
