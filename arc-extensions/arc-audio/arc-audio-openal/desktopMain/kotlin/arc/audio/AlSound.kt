@@ -15,12 +15,14 @@ import org.lwjgl.openal.AL10.alBufferData
 import org.lwjgl.openal.AL10.alDeleteSources
 import org.lwjgl.openal.AL10.alGenSources
 import org.lwjgl.openal.AL10.alGetError
-import org.lwjgl.openal.AL10.alGetSourcei
 import org.lwjgl.openal.AL10.alSource3f
 import org.lwjgl.openal.AL10.alSourcePause
 import org.lwjgl.openal.AL10.alSourcePlay
 import org.lwjgl.openal.AL10.alSourcef
 import org.lwjgl.openal.AL10.alSourcei
+import org.lwjgl.openal.AL10.nalGetSourcei
+import org.lwjgl.system.MemoryStack
+import org.lwjgl.system.MemoryUtil.memGetInt
 import java.nio.ShortBuffer
 
 internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) : Sound {
@@ -210,7 +212,7 @@ internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) 
             checkError()
             // Pausing an already stopped native source is a no-op. The mixer can finish between
             // two monitor ticks, or between a pre-pause state check and the native pause itself.
-            if (alGetSourcei(source, AL_SOURCE_STATE) == AL_STOPPED) {
+            if (sourceState() == AL_STOPPED) {
                 val callback = finishPlayback()
                 AlSoundEngine.deactivate(this)
                 if (callback != null) AlSoundEngine.queueCompletion(callback)
@@ -222,8 +224,15 @@ internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) 
         }
     }
 
+    private fun sourceState(): Int = MemoryStack.stackPush().use { stack ->
+        // The driver writes one ALint during this call. Avoid allocating an IntBuffer view per voice and poll.
+        val address = stack.ncalloc(Int.SIZE_BYTES, 1, Int.SIZE_BYTES)
+        nalGetSourcei(source, AL_SOURCE_STATE, address)
+        memGetInt(address)
+    }
+
     fun completion(): (() -> Unit)? {
-        if (!isPlaying || alGetSourcei(source, AL_SOURCE_STATE) != AL_STOPPED) return null
+        if (!isPlaying || sourceState() != AL_STOPPED) return null
         return finishPlayback()
     }
 

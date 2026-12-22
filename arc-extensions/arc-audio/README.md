@@ -33,3 +33,9 @@ mixer without requiring audio hardware or producing audible output:
 ```sh
 ./gradlew :arc-extensions:arc-audio:arc-audio-openal:desktopTest
 ```
+
+To check warmed CPU heap allocation for monitoring active sounds on HotSpot, set
+`JAVA_TOOL_OPTIONS=-Darc.tests.audioAllocations=true` before running the same task.
+The probe reads actual OpenAL source state 65,536 times per batch and verifies
+that polling does not allocate a NIO wrapper for each voice. It does not measure
+playback latency or device memory.
