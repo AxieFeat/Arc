@@ -521,3 +521,12 @@ tasks.register<JavaExec>("benchmarkFrustumHierarchy") {
     mainClass.set("arc.samples.FrustumHierarchyBenchmarkKt")
     jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
 }
+
+tasks.register<JavaExec>("benchmarkScreenPicking") {
+    group = "verification"
+    description = "Compare repeated inverse camera construction with a cached screen ray projector"
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, inputRuntime)
+    mainClass.set("arc.samples.ScreenPickingBenchmarkKt")
+    jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
+}

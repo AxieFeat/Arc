@@ -104,3 +104,10 @@ configured viewport. Coordinates outside the viewport intentionally work
 for captured drags. A singular matrix or zero-size viewport yields null.
 When using a custom zero-to-one or reversed-depth projection, pass the
 corresponding `depthRange` and `reversedDepth` to `screenRays`.
+
+Run `./gradlew :arc-samples:benchmarkScreenPicking` to compare 100,000
+picks per warmed round with a new inverse projection for every call versus
+one retained projector. The exact ray-direction checksums matched; measured
+HotSpot thread heap allocation was 280→72 bytes per pick, and the five-round
+median CPU time 169.05→39.79 ns on the reference Linux/JDK21 host. This
+only measures CPU ray construction, not GPU rendering or full mesh picking.
