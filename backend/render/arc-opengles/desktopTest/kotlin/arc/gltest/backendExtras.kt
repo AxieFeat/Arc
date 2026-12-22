@@ -1,0 +1,16 @@
+package arc.gltest
+
+import org.lwjgl.opengles.GLES
+
+internal typealias NativeGl = org.lwjgl.opengles.GLES30
+internal typealias TextureUpload = arc.gles.texture.TextureUtil
+
+internal const val EMBEDDED = true
+
+internal fun installCapabilities() {
+    GLES.createCapabilities()
+}
+
+internal fun clearCapabilities() {
+    GLES.setCapabilities(null)
+}
