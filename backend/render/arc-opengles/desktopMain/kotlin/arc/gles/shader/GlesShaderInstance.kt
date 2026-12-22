@@ -15,7 +15,6 @@ import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
 import org.lwjgl.opengles.GLES20
-import org.lwjgl.opengles.GLES30
 import org.lwjgl.system.MemoryStack
 
 @Suppress("MethodOverloading") // Each uniform type implements a separate shader API overload.
@@ -30,7 +29,7 @@ internal class GlesShaderInstance(
     private var fragmentShaderId = 0
 
     private val providers = mutableListOf<UniformProvider>()
-    private val uniformBlocks = mutableMapOf<String, Int>()
+    private val uniformBlocks = GlesUniformBlocks()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
@@ -55,6 +54,7 @@ internal class GlesShaderInstance(
     override fun bind() {
         requireCurrentContext()
         check(id != 0) { "Shader is not compiled or is closed" }
+        uniformBlocks.bind()
         GLES20.glUseProgram(id)
         GlesRenderContext.shader = this
 
@@ -129,13 +129,10 @@ internal class GlesShaderInstance(
 
     override fun uploadUniformBuffer(name: String, buffer: UniformBuffer) {
         requireCurrentContext()
-        require(buffer is GlesUniformBuffer && buffer.id != 0) { "Invalid uniform buffer" }
+        check(id != 0) { "Shader is not compiled or is closed" }
+        require(buffer is GlesUniformBuffer) { "Uniform buffer belongs to a different backend" }
         check(buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
-        val blockIndex = uniformBlocks.getOrPut(name) { GLES30.glGetUniformBlockIndex(id, name) }
-        if (blockIndex != GLES30.GL_INVALID_INDEX) {
-            GLES30.glUniformBlockBinding(id, blockIndex, 0)
-            GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, 0, buffer.id)
-        }
+        uniformBlocks.upload(id, name, buffer)
     }
 
     private inline fun uniform(name: String, value: Int.() -> Unit) {

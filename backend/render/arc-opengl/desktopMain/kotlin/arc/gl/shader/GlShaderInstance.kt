@@ -14,11 +14,6 @@ import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
-import org.lwjgl.opengl.ARBUniformBufferObject.GL_INVALID_INDEX
-import org.lwjgl.opengl.ARBUniformBufferObject.GL_UNIFORM_BUFFER
-import org.lwjgl.opengl.ARBUniformBufferObject.glBindBufferBase
-import org.lwjgl.opengl.ARBUniformBufferObject.glGetUniformBlockIndex
-import org.lwjgl.opengl.ARBUniformBufferObject.glUniformBlockBinding
 import org.lwjgl.opengl.GL20
 import org.lwjgl.system.MemoryStack
 
@@ -34,7 +29,7 @@ internal class GlShaderInstance(
     private var fragmentShaderId = 0
 
     private val providers = mutableListOf<UniformProvider>()
-    private val uniformBlocks = mutableMapOf<String, Int>()
+    private val uniformBlocks = GlUniformBlocks()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
@@ -59,6 +54,7 @@ internal class GlShaderInstance(
     override fun bind() {
         requireCurrentContext()
         check(id != 0) { "Shader is not compiled or is closed" }
+        uniformBlocks.bind()
         GL20.glUseProgram(id)
         GlRenderContext.shader = this
 
@@ -133,13 +129,10 @@ internal class GlShaderInstance(
 
     override fun uploadUniformBuffer(name: String, buffer: UniformBuffer) {
         requireCurrentContext()
-        require(buffer is GlUniformBuffer && buffer.id != 0) { "Invalid uniform buffer" }
+        check(id != 0) { "Shader is not compiled or is closed" }
+        require(buffer is GlUniformBuffer) { "Uniform buffer belongs to a different backend" }
         check(buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
-        val blockIndex = uniformBlocks.getOrPut(name) { glGetUniformBlockIndex(id, name) }
-        if (blockIndex != GL_INVALID_INDEX) {
-            glUniformBlockBinding(id, blockIndex, 0)
-            glBindBufferBase(GL_UNIFORM_BUFFER, 0, buffer.id)
-        }
+        uniformBlocks.upload(id, name, buffer)
     }
 
     private inline fun uniform(name: String, value: Int.() -> Unit) {

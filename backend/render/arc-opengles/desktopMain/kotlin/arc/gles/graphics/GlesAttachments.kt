@@ -11,29 +11,50 @@ internal class GlesAttachments(config: Attachment) : TargetStorage(config) {
             GL.glGetInteger(GL.GL_READ_FRAMEBUFFER_BINDING) == framebuffer
 
     override fun allocate(next: Allocation) {
-        GlesRenderContext.beginScopedPass(setOf(0)).use {
-            next.resolved = GL.glGenFramebuffers()
-            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, next.resolved)
-            GL.glActiveTexture(GL.GL_TEXTURE0)
-            GL.glBindBuffer(GL.GL_PIXEL_UNPACK_BUFFER, 0)
-            for (i in next.colors.indices) {
-                next.colors[i] = GL.glGenTextures()
-                attach(next, next.colors[i], GL.GL_COLOR_ATTACHMENT0 + i)
+        withFramebufferBindings {
+            val texture = GL.glGetInteger(GL.GL_TEXTURE_BINDING_2D)
+            val unpackBuffer = GL.glGetInteger(GL.GL_PIXEL_UNPACK_BUFFER_BINDING)
+            try {
+                if (unpackBuffer != 0) GL.glBindBuffer(GL.GL_PIXEL_UNPACK_BUFFER, 0)
+                allocateTextures(next)
+                next.draw = next.resolved
+                if (config.samples > 1) allocateMultisample(next)
+            } finally {
+                if (unpackBuffer != 0) GL.glBindBuffer(GL.GL_PIXEL_UNPACK_BUFFER, unpackBuffer)
+                GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
             }
-            if (next.colors.size > 1) GL.glDrawBuffers(IntArray(next.colors.size) { GL.GL_COLOR_ATTACHMENT0 + it })
+        }
+    }
+
+    private fun allocateTextures(next: Allocation) {
+        next.resolved = GL.glGenFramebuffers()
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, next.resolved)
+        for (index in next.colors.indices) {
+            next.colors[index] = GL.glGenTextures()
+            attach(next, next.colors[index], GL.GL_COLOR_ATTACHMENT0 + index)
+        }
+        if (next.colors.size > 1) GL.glDrawBuffers(IntArray(next.colors.size) { GL.GL_COLOR_ATTACHMENT0 + it })
+        if (config.depthStencil) {
+            next.depth = GL.glGenTextures()
+            attach(next, next.depth, GL.GL_DEPTH_STENCIL_ATTACHMENT)
+        }
+        checkComplete()
+    }
+
+    private fun allocateMultisample(next: Allocation) {
+        val renderbuffer = GL.glGetInteger(GL.GL_RENDERBUFFER_BINDING)
+        try {
+            next.draw = GL.glGenFramebuffers()
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, next.draw)
+            next.colorBuffer = GL.glGenRenderbuffers()
+            multisample(next, next.colorBuffer, GL.GL_COLOR_ATTACHMENT0, GL.GL_RGBA8)
             if (config.depthStencil) {
-                next.depth = GL.glGenTextures()
-                attach(next, next.depth, GL.GL_DEPTH_STENCIL_ATTACHMENT)
+                next.depthBuffer = GL.glGenRenderbuffers()
+                multisample(next, next.depthBuffer, GL.GL_DEPTH_STENCIL_ATTACHMENT, GL.GL_DEPTH24_STENCIL8)
             }
             checkComplete()
-            next.draw = next.resolved
-            if (config.samples > 1) {
-                next.draw = GL.glGenFramebuffers()
-                GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, next.draw)
-                next.colorBuffer = multisample(next, GL.GL_COLOR_ATTACHMENT0, GL.GL_RGBA8)
-                if (config.depthStencil) next.depthBuffer = multisample(next, GL.GL_DEPTH_STENCIL_ATTACHMENT, GL.GL_DEPTH24_STENCIL8)
-                checkComplete()
-            }
+        } finally {
+            GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, renderbuffer)
         }
     }
 
@@ -57,21 +78,36 @@ internal class GlesAttachments(config: Attachment) : TargetStorage(config) {
         GL.glFramebufferTexture2D(GL.GL_FRAMEBUFFER, slot, target, id, 0)
     }
 
-    private fun multisample(next: Allocation, slot: Int, format: Int): Int {
-        val id = GL.glGenRenderbuffers()
+    private fun multisample(next: Allocation, id: Int, slot: Int, format: Int) {
         GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, id)
         GL.glRenderbufferStorageMultisample(GL.GL_RENDERBUFFER, config.samples, format, next.width, next.height)
         GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, slot, GL.GL_RENDERBUFFER, id)
-        return id
     }
 
     override fun resolve(source: Allocation) {
-        GlesRenderContext.beginScopedPass(emptySet()).use {
-            GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, source.draw)
-            GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, source.resolved)
-            var mask = GL.GL_COLOR_BUFFER_BIT
-            if (config.depthStencil) mask = mask or GL.GL_DEPTH_BUFFER_BIT or GL.GL_STENCIL_BUFFER_BIT
-            GL.glBlitFramebuffer(0, 0, source.width, source.height, 0, 0, source.width, source.height, mask, GL.GL_NEAREST)
+        withFramebufferBindings {
+            val scissor = GL.glIsEnabled(GL.GL_SCISSOR_TEST)
+            try {
+                if (scissor) GL.glDisable(GL.GL_SCISSOR_TEST)
+                GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, source.draw)
+                GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, source.resolved)
+                var mask = GL.GL_COLOR_BUFFER_BIT
+                if (config.depthStencil) mask = mask or GL.GL_DEPTH_BUFFER_BIT or GL.GL_STENCIL_BUFFER_BIT
+                GL.glBlitFramebuffer(0, 0, source.width, source.height, 0, 0, source.width, source.height, mask, GL.GL_NEAREST)
+            } finally {
+                if (scissor) GL.glEnable(GL.GL_SCISSOR_TEST)
+            }
+        }
+    }
+
+    private inline fun withFramebufferBindings(block: () -> Unit) {
+        val draw = GL.glGetInteger(GL.GL_DRAW_FRAMEBUFFER_BINDING)
+        val read = GL.glGetInteger(GL.GL_READ_FRAMEBUFFER_BINDING)
+        try {
+            block()
+        } finally {
+            GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, draw)
+            GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, read)
         }
     }
 

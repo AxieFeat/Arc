@@ -13,7 +13,7 @@ internal class GlesTextureAtlas(
         val factory = NativeTextureLoader.Factory { width, height, pixels ->
             val texture = GlesTextureAtlas(width, height)
             try {
-                TextureUtil.loadRGB(texture.id, width, height, pixels)
+                TextureUtil.uploadAtlas(texture.id, width, height, pixels)
                 texture
             } catch (failure: Throwable) {
                 texture.cleanup()
