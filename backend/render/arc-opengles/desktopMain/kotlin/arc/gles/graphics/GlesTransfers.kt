@@ -1,6 +1,8 @@
 package arc.gles.graphics
 
 import arc.graphics.MemoryUsage
+import arc.graphics.checkedReadbackLength
+import arc.graphics.copyReadbackAddress
 import arc.graphics.TransferCommands
 import org.lwjgl.opengles.GLES30 as GL
 import java.nio.ByteBuffer
@@ -27,6 +29,15 @@ internal object GlesTransfers : TransferCommands {
 
     override fun transfer(from: Long, to: Long, bytes: Long) =
         GL.glCopyBufferSubData(GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER, from, to, bytes)
+
+    override fun readInto(offset: Long, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+        val length = checkedReadbackLength(offset, bytes)
+        copyReadbackAddress(
+            destination, destinationOffset, bytes,
+            map = { GL.nglMapBufferRange(GL.GL_COPY_READ_BUFFER, offset, length, GL.GL_MAP_READ_BIT) },
+            unmap = ::unmap
+        )
+    }
 
     override fun map(offset: Long, bytes: Long): ByteBuffer? =
         GL.glMapBufferRange(GL.GL_COPY_READ_BUFFER, offset, bytes, GL.GL_MAP_READ_BIT)

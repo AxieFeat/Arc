@@ -1,6 +1,8 @@
 package arc.gl.graphics
 
 import arc.graphics.MemoryUsage
+import arc.graphics.checkedReadbackLength
+import arc.graphics.copyReadbackAddress
 import arc.graphics.NamedTransferCommands
 import org.lwjgl.opengl.GL45C
 import java.nio.ByteBuffer
@@ -19,6 +21,15 @@ internal object GlNamedTransfers : NamedTransferCommands {
 
     override fun transfer(source: Int, target: Int, from: Long, to: Long, bytes: Long) {
         GL45C.glCopyNamedBufferSubData(source, target, from, to, bytes)
+    }
+
+    override fun readInto(id: Int, offset: Long, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+        val length = checkedReadbackLength(offset, bytes)
+        copyReadbackAddress(
+            destination, destinationOffset, bytes,
+            map = { GL45C.nglMapNamedBufferRange(id, offset, length, GL45C.GL_MAP_READ_BIT) },
+            unmap = { unmap(id) }
+        )
     }
 
     override fun map(id: Int, offset: Long, bytes: Long): ByteBuffer? =

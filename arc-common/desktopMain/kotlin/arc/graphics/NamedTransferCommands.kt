@@ -15,4 +15,10 @@ interface NamedTransferCommands {
     fun map(id: Int, offset: Long, bytes: Long): ByteBuffer?
     /** Unmaps the named buffer and reports whether the mapped contents remained valid. */
     fun unmap(id: Int): Boolean
+
+    /** Fill a borrowed output range; implementations without an address-based reader keep the mapped-view fallback. */
+    fun readInto(id: Int, offset: Long, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+        val length = checkedReadbackLength(offset, bytes)
+        copyReadbackView(destination, destinationOffset, bytes, { map(id, offset, length) }) { unmap(id) }
+    }
 }

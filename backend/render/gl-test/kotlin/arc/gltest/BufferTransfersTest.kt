@@ -6,6 +6,7 @@ import arc.graphics.BufferRange
 import arc.graphics.BufferUsage
 import arc.graphics.GraphicsBuffer
 import arc.graphics.MemoryUsage
+import arc.graphics.copyReadbackAddress
 import com.ditchoom.buffer.DirectJvmBuffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -60,6 +61,36 @@ class BufferTransfersTest {
             NativeContext.releaseDevice()
             NativeGl.glDeleteBuffers(write)
             NativeGl.glDeleteBuffers(read)
+        }
+    }
+
+    @Test
+    fun keepsBorrowedReadMapping() = withPbuffer {
+        val target = NativeGl.GL_COPY_READ_BUFFER
+        val id = NativeGl.glGenBuffers()
+        try {
+            bindHost(target, id)
+            val host = checkNotNull(NativeGl.glMapBufferRange(target, 0L, 1L, NativeGl.GL_MAP_READ_BIT))
+            try {
+                val output = byteArrayOf(-1)
+                var unmaps = 0
+                assertThrows(IllegalStateException::class.java) {
+                    copyReadbackAddress(output, 0, 1, { NativeGl.nglMapBufferRange(target, 0L, 1L, NativeGl.GL_MAP_READ_BIT) }) {
+                        unmaps++
+                        NativeGl.glUnmapBuffer(target)
+                    }
+                }
+                assertEquals(NativeGl.GL_INVALID_OPERATION, NativeGl.glGetError())
+                assertEquals(0, unmaps)
+                assertEquals(NativeGl.GL_TRUE, NativeGl.glGetBufferParameteri(target, NativeGl.GL_BUFFER_MAPPED))
+                assertEquals(id.toByte(), host.get(0))
+                assertArrayEquals(byteArrayOf(-1), output)
+            } finally {
+                assertTrue(NativeGl.glUnmapBuffer(target))
+            }
+            assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
+        } finally {
+            NativeGl.glDeleteBuffers(id)
         }
     }
 
