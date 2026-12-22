@@ -7,23 +7,10 @@ import arc.graphics.BufferUsage
 import arc.graphics.MemoryUsage
 import arc.vk.device.VulkanBuffer
 import com.ditchoom.buffer.PlatformBuffer
-import org.lwjgl.system.MemoryStack
-import org.lwjgl.vulkan.VK10.VK_ACCESS_HOST_READ_BIT
-import org.lwjgl.vulkan.VK10.VK_ACCESS_INDEX_READ_BIT
-import org.lwjgl.vulkan.VK10.VK_ACCESS_TRANSFER_READ_BIT
-import org.lwjgl.vulkan.VK10.VK_ACCESS_TRANSFER_WRITE_BIT
-import org.lwjgl.vulkan.VK10.VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
-import org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_HOST_BIT
-import org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT
-import org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-import org.lwjgl.vulkan.VK10.vkCmdCopyBuffer
-import org.lwjgl.vulkan.VK10.vkCmdPipelineBarrier
-import org.lwjgl.vulkan.VkBufferCopy
-import org.lwjgl.vulkan.VkMemoryBarrier
 
 internal class VkGraphicsBuffer(
     owner: VkGraphicsDevice,
@@ -34,6 +21,7 @@ internal class VkGraphicsBuffer(
 
     private val context = owner.context
     private val gpu = context.gpu
+    private val copyScope = VulkanBufferScope.of(usage, memoryUsage)
     private val pending = ArrayList<Upload>()
     private var storage = allocate()
     private var lastUse = 0L
@@ -103,7 +91,7 @@ internal class VkGraphicsBuffer(
         if (pending.isNotEmpty()) {
             val frame = context.transferFrame
             for ((staging, offset) in pending) {
-                frame.copy(staging.handle, storage.handle, 0, offset.toLong(), staging.size.toLong())
+                frame.command.copyBuffer(staging.handle, 0, null, storage.handle, offset.toLong(), copyScope, staging.size.toLong())
                 gpu.defer(staging::cleanup)
             }
             pending.clear()
@@ -115,25 +103,8 @@ internal class VkGraphicsBuffer(
     override fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long) {
         val frame = context.transferFrame
         val target = destination as VkGraphicsBuffer
-        frame.copy(useHandle(), target.useHandle(), sourceOffset, destinationOffset, bytes)
+        frame.command.copyBuffer(useHandle(), sourceOffset, copyScope, target.useHandle(), destinationOffset, target.copyScope, bytes)
         if (target.memoryUsage == MemoryUsage.READBACK) target.readback = frame
-    }
-
-    private fun VulkanFrame.copy(source: Long, target: Long, from: Long, to: Long, bytes: Long) {
-        MemoryStack.stackPush().use { stack ->
-            val stages = VK_PIPELINE_STAGE_TRANSFER_BIT or VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-            val access = VK_ACCESS_TRANSFER_WRITE_BIT or VK_ACCESS_TRANSFER_READ_BIT or
-                    VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT or VK_ACCESS_INDEX_READ_BIT
-            val barrier = VkMemoryBarrier.calloc(1, stack).`sType$Default`()
-                .srcAccessMask(access)
-                .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT or VK_ACCESS_TRANSFER_READ_BIT)
-            vkCmdPipelineBarrier(command, stages, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, barrier, null, null)
-
-            val region = VkBufferCopy.calloc(1, stack).srcOffset(from).dstOffset(to).size(bytes)
-            vkCmdCopyBuffer(command, source, target, region)
-            barrier.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(access or VK_ACCESS_HOST_READ_BIT)
-            vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, stages or VK_PIPELINE_STAGE_HOST_BIT, 0, barrier, null, null)
-        }
     }
 
     override fun download(offset: Int, bytes: Int): ByteArray {

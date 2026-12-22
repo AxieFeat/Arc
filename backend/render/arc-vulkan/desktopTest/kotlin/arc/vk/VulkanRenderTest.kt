@@ -38,6 +38,7 @@ class VulkanRenderTest {
             assertEquals(VertexFormatElement.POSITION.size, format.getElementOffset(VertexUsage.COLOR))
             assertThrows(IllegalArgumentException::class.java) { context.bindTexture(null, context.capabilities.maxTextureUnits) }
 
+            VulkanBufferChecks.copyUpdatedRanges(context)
             VulkanDrawChecks.renderFrames(application)
             VulkanStateChecks.verifyScreenshot(application, directory)
             VulkanStateChecks.testState(application, directory)
