@@ -51,6 +51,19 @@ class VulkanAccess(owner: GraphicsDevice, version: Int) {
             buffer.write(data)
         }
 
+        /**
+         * Borrow the first [bytes] bytes of freshly allocated host-visible memory for a synchronous writer.
+         * The view has native byte order and must not escape the callback. Publish only after success;
+         * the caller must not record a GPU use of this allocation before the write has completed.
+         */
+        fun writeMapped(bytes: Int, writer: (ByteBuffer) -> Unit) {
+            check(!closed)
+            require(bytes in 0..size)
+            val mapping = buffer.mapped
+            writer(mapping.slice(0, bytes).order(mapping.order()))
+            buffer.flush(bytes)
+        }
+
         override fun close() {
             if (closed) return
             closed = true
