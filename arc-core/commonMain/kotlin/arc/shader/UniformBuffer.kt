@@ -10,92 +10,32 @@ import com.ditchoom.buffer.PlatformBuffer
 import kotlin.jvm.JvmStatic
 
 /**
- * This interface represents a uniform buffer for shaders.
+ * A buffer holding the byte layout of a shader uniform block. A packed vertex color occupies
+ * four bytes, but a `std140` `vec4` of floats occupies sixteen. Do not use vertex format sizes
+ * to calculate uniform strides.
  *
- * In this example, we create a buffer for the array of light sources.
- *
- * Let's say our shader has a similar block:
  * ```glsl
  * struct Light {
  *     vec4 color;
- *     vec3 position;
- *     float radius;
+ *     vec4 positionRadius; // xyz: position, w: radius
  * };
- *
- * uniform Lights {
+ * layout(std140) uniform Lights {
  *     Light lights[128];
  * };
  * ```
- * For providing this array of light sources, we should:
+ * Each light occupies 32 bytes. `color` starts at byte 0, `positionRadius` at byte 16,
+ * and its radius component at byte 28. The array occupies 4096 bytes. Register the buffer with
+ * the resources that own the shader so it stays alive during every draw that uses this binding:
+ *
  * ```kotlin
- * // Extra functions for PlatformBuffer, used below.
- * fun PlatformBuffer.putColor(color: Color) {
- *     this.writeFloat(color.red / 255f)
- *     this.writeFloat(color.green / 255f)
- *     this.writeFloat(color.blue / 255f)
- *     this.writeFloat(color.alpha.toFloat())
- * }
- * fun PlatformBuffer.putVector(vector: Vector3f) {
- *     this.writeFloat(vector.x)
- *     this.writeFloat(vector.y)
- *     this.writeFloat(vector.z)
- * }
- *
- * // We have struct in glsl shader, and for convenience we will create its analogue in Kotlin
- * data class Light(
- *     val color: Color,
- *     val position: Vector3f,
- *     val radius: Float
- * )
- *
- * // Array of lights for putting.
- * val array = arrayOf(
- *     Light(Color.RED, Vector3f(0f, 5f, -5f), 10f),
- *     Light(Color.GREEN, Vector3f(0f, 1f, 5f), 10f),
- *     Light(Color.BLUE, Vector3f(5f, 1f, 0f), 10f)
- * )
- *
- *
- *
- * // In order to create a UniformBuffer, we need to know its size.
- * // In this example, we use the Vertex format, but you can calculate the sizes of the data types manually.
- *
- * val lightsCount = 128 // Constant with count of lights
- *
- * val size = (
- *     VertexFormatElement.COLOR.size +    // <- It's a vec4 color in struct
- *     VertexFormatElement.POSITION.size + // <- It's a vec3 position
- *     VertexType.FLOAT.size               // <- It's a single float (radius)
- * ) * lightsCount // Multiply by count of lights.
- *
- * // Now we can create buffer.
- * val buffer = UniformBuffer.of(size)
- *
- * // Use lazy function for storing data in buffer.
- * buffer.update {
- *
- *     // We use for each in the range 0..lightsCount because arrays in glsl are always fixed length
- *     for(i in 0..lightsCount) {
- *         val light = array.getOrNull(i)
- *
- *         if (light != null) {
- *             this.putColor(light.color)
- *             this.putVector(light.position)
- *             this.writeFloat(light.radius)
- *         } else {
- *             // If we go out the bounds of our light array, then we fill with "zeros"
- *             this.putColor(Color.TRANSPARENT)
- *             this.putVector(Vector3f())
- *             this.writeFloat(0f)
- *         }
- *     }
- * }
- *
- * // After all operations, we can use our buffer, yee!
- *
- * val shader: ShaderInstance = ...
- * shader.uploadUniformBuffer("Lights", buffer) // <- Upload our buffer to shader via uniform name.
+ * val capacity = 128
+ * val stride = 2 * 4 * Float.SIZE_BYTES
+ * val buffer = resources.own(UniformBuffer.of(capacity * stride))
+ * buffer.update { packLightBlock(this) } // The writer is shown below.
+ * shader.uploadUniformBuffer("Lights", buffer)
  * ```
+ *
+ * @sample arc.sample.packLightBlock
  */
 interface UniformBuffer : Cleanable, Bindable, ContextResource {
 
