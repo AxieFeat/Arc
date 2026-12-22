@@ -258,13 +258,21 @@ class ModelHandlerTest {
     }
 
     @Test
-    fun handlesEmptyModelBounds() {
-        ModelHandler.of(uploads, model(texture) {}).use { handler ->
-            assertTrue(handler.meshes.isEmpty())
-            assertTrue(uploads.words.isEmpty())
-            handler.position(1f, 2f, 3f)
-            assertEquals(Vector3F(1f, 2f, 3f), handler.aabb.min)
-            assertEquals(handler.aabb.min, handler.aabb.max)
+    fun buildsFormatsForVisibleParts() {
+        val prepared = List(2) { VertexFormat.builder() }
+        var requests = 0
+        ArcObjectProvider.register<VertexFormat.Builder>({ prepared[requests++] }, true)
+        try {
+            val built = model(texture) {
+                group("empty") { cube { setTo(2f, 2f, 2f) } }
+                group("near") { cube { setTo(1f, 1f, 1f); faces(Face.NORTH) {} } }
+                group("empty-again") {}
+                group("far") { cube { setTo(1f, 1f, 1f); faces(Face.SOUTH) {} } }
+            }
+            ModelHandler.of(uploads, built).use { assertEquals(2, it.meshes.size) }
+            assertEquals(2, requests)
+        } finally {
+            ArcObjectProvider.bootstrap()
         }
     }
 
