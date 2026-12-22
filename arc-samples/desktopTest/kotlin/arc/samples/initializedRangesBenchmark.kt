@@ -60,7 +60,8 @@ private class RangeFixture : GeometryFixture() {
         }
 
         override fun upload(data: PlatformBuffer, offset: Int, bytes: Int) = error("Unexpected upload")
-        override fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long) = error("Unexpected copy")
+        override fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long) =
+            error("Unexpected copy")
         override fun download(offset: Int, bytes: Int) = error("Unexpected download")
         override fun destroy() = Unit
     }

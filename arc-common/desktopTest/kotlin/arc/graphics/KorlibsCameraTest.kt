@@ -22,7 +22,7 @@ class KorlibsCameraTest {
     }
 
     @Test
-    fun rollAndAssignedRotationAffectTheViewAndRay() {
+    fun rollUpdatesViewAndRay() {
         val camera = Camera.of(60f, 800f, 600f)
         camera.rotate(0f, 0f, 90f)
         camera.update()
@@ -36,7 +36,7 @@ class KorlibsCameraTest {
         assertEquals(-1f, camera.ray.direction.x, TOLERANCE)
 
         // Roll about the new local Z must leave the externally assigned forward direction intact.
-        camera.rotate(0f, 0f, 45f)
+        camera.rotate(0f, 0f, roll = 45f)
         camera.update()
         assertEquals(-1f, camera.ray.direction.x, TOLERANCE)
 
@@ -48,14 +48,14 @@ class KorlibsCameraTest {
     }
 
     @Test
-    fun cachedMatricesFollowChangesAndRestoreTheCameraAfterManualOverrides() {
+    fun invalidationRestoresMatrices() {
         val camera = Camera.of(60f, 800f, 600f)
         camera.update()
         val projection = camera.projection
         val view = camera.view
         val combined = camera.combined
         val ray = camera.ray
-        camera.updateAspect(0, 600)
+        camera.updateAspect(width = 0, height = 600)
         camera.update()
         assertSame(projection, camera.projection)
         assertSame(view, camera.view)
@@ -76,7 +76,7 @@ class KorlibsCameraTest {
         assertTrue(camera.frustum.isBoxInFrustum(3f, 0f, -1f, 3f, 0f, -1f))
         assertFalse(camera.frustum.isBoxInFrustum(0f, 0f, -1f, 0f, 0f, -1f))
 
-        camera.updateAspect(600, 600)
+        camera.updateAspect(width = 600, height = 600)
         assertNotSame(projection, camera.projection)
     }
 

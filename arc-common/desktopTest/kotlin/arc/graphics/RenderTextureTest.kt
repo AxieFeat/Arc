@@ -9,7 +9,7 @@ import kotlin.test.assertSame
 class RenderTextureTest {
 
     @Test
-    fun cleanupClosesEveryAllocatedViewOnceEvenAfterFailure() {
+    fun closesAllViewsOnceOnFailure() {
         val device = Device()
         val texture = RenderTexture(device, TextureDescription(Attachment(4, 4), layers = 3))
         val first = texture[Subresource(layer = 0)]
@@ -28,7 +28,7 @@ class RenderTextureTest {
     }
 
     @Test
-    fun invalidViewDoesNotReleaseExistingAllocations() {
+    fun invalidViewKeepsAllocations() {
         val device = Device()
         RenderTexture(device, TextureDescription(Attachment(4, 4), layers = 2)).use { texture ->
             val first = texture[Subresource()]
