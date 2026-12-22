@@ -81,8 +81,7 @@ struct Device : Rays {
     }
 
     void transition(Texture& texture, D3D12_RESOURCE_STATES state) {
-        barrier(texture.image.Get(), texture.state, state);
-        texture.state = state;
+        prepareTexture(texture, state, [this](const auto& change) { list->ResourceBarrier(1, &change); });
     }
 
     void begin(UINT w, UINT h) {
@@ -94,8 +93,10 @@ struct Device : Rays {
         auto& target = textures.at(0);
         ComPtr<ID3D12Resource> back;
         DX(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)));
-        transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        barrier(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+        transitions<2>([&](auto add) {
+            prepareTexture(target, D3D12_RESOURCE_STATE_COPY_SOURCE, add);
+            add(makeTransition(back.Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST));
+        });
         list->CopyResource(back.Get(), target.image.Get());
         barrier(back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
         submit();
@@ -124,6 +125,7 @@ struct Device : Rays {
         D3D12_TEXTURE_COPY_LOCATION src{};
         src.pResource = target.image.Get();
         src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        retire({staging.Get()}); // Keep the destination alive even if submitting or waiting fails.
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
         finish();
 
@@ -168,11 +170,11 @@ struct Device : Rays {
         auto source = use(buffers.at(src), D3D12_RESOURCE_STATE_COPY_SOURCE);
         if (src == dst) {
             auto temp = storage(size, D3D12_HEAP_TYPE_DEFAULT);
+            retire({temp.Get()}); // No command may reference this temporary before its fence owner is registered.
             barrier(temp.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
             list->CopyBufferRegion(temp.Get(), 0, source, from, size);
             barrier(temp.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE);
             source = temp.Get();
-            retire(source);
             from = 0;
         }
         auto destination = use(buffers.at(dst), D3D12_RESOURCE_STATE_COPY_DEST);
@@ -379,7 +381,9 @@ struct Device : Rays {
                 cpu.ptr += increment;
             }
         }, [&] {
-            for (std::size_t i = 0; i < slots.size(); ++i) use(*bound[i], D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            transitions<ComputeUavTables::width>([&](auto add) {
+                for (std::size_t i = 0; i < slots.size(); ++i) prepareBuffer(*bound[i], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, add);
+            });
         });
 
         list->SetComputeRootSignature(computeRoot.Get());
@@ -393,16 +397,16 @@ struct Device : Rays {
     }
 
     void release(UINT id) {
-        releaseRay(id);
-        if (auto kernel = kernels.extract(id)) retire(kernel.mapped().Get());
-        if (auto resource = buffers.extract(id)) retire(resource.mapped().resource.Get());
-        if (auto target = textures.extract(id)) {
-            retire(target.mapped().image.Get());
-            retire(target.mapped().depth.Get());
-        }
-        if (auto shader = programs.extract(id)) {
-            for (auto& [_, pso] : shader.mapped().pipelines) retire(pso.Get());
-        }
+        if (releaseRay(id)) return;
+        if (releaseEntry(kernels, id, [](auto& kernel, auto keep) { keep(kernel.Get()); })) return;
+        if (releaseEntry(buffers, id, [](auto& buffer, auto keep) { keep(buffer.resource.Get()); })) return;
+        if (releaseEntry(textures, id, [](auto& texture, auto keep) {
+            keep(texture.image.Get());
+            keep(texture.depth.Get());
+        })) return;
+        releaseEntry(programs, id, [](auto& shader, auto keep) {
+            for (auto& [_, pso] : shader.pipelines) keep(pso.Get());
+        });
     }
 };
 

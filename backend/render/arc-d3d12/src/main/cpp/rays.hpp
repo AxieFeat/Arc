@@ -50,13 +50,13 @@ struct Rays : Commands {
         rayList.Reset();
     }
 
-    void releaseRay(UINT id) {
-        if (auto structure = structures.extract(id)) retire(structure.mapped().resource.Get());
-        if (auto program = rayPrograms.extract(id)) {
-            retire(program.mapped().query.Get());
-            retire(program.mapped().pipeline.Get());
-            retire(program.mapped().table.Get());
-        }
+    bool releaseRay(UINT id) {
+        if (releaseEntry(structures, id, [](auto& structure, auto keep) { keep(structure.resource.Get()); })) return true;
+        return releaseEntry(rayPrograms, id, [](auto& program, auto keep) {
+            keep(program.query.Get());
+            keep(program.pipeline.Get());
+            keep(program.table.Get());
+        });
     }
 
     void storageImage(UINT id, UINT width, UINT height) {
@@ -72,6 +72,11 @@ struct Rays : Commands {
         target.storageWidth = width;
         target.storageHeight = height;
         require(textures.try_emplace(id, std::move(target)).second, "Texture handle already exists");
+    }
+
+    template<class Add>
+    void prepareTexture(Texture& texture, D3D12_RESOURCE_STATES state, Add add) {
+        trackTransition(texture.state, state, [&](auto before, auto after) { add(makeTransition(texture.image.Get(), before, after)); });
     }
 
     void synchronize() {
@@ -160,8 +165,7 @@ struct Rays : Commands {
 
         // Allocate and retain both resources before changing a previously built structure. A failed
         // scratch allocation must not leave the old build key attached to an uninitialized replacement.
-        if (replacement) retire(result.resource.Get());
-        if (nextScratch) retire(scratch.Get());
+        if (replacement || nextScratch) retire({replacement ? result.resource.Get() : nullptr, nextScratch ? scratch.Get() : nullptr});
         if (replacement) {
             result.resource = std::move(replacement);
             result.size = sizes.ResultDataMaxSizeInBytes;
@@ -271,9 +275,10 @@ struct Rays : Commands {
             cpu.ptr += increment;
             rawUav(memory.resource.Get(), 0, words, cpu);
         }, [&] {
-            barrier(target.image.Get(), target.state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            target.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-            use(memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            transitions<RayUavTables::width>([&](auto add) {
+                prepareTexture(target, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, add);
+                prepareBuffer(memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, add);
+            });
         });
         auto address = top.resource->GetGPUVirtualAddress();
         list->SetComputeRootSignature(rayRoot.Get());
