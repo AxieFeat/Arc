@@ -29,12 +29,14 @@ internal class VkComputePipeline(
     private val limits = device.physical.limits
     private val storageImageSlots = bindings.indices.filter { bindings[it].image }.toIntArray()
     private val table = VulkanComputeBindings(device.handle, bindings)
+    private val constantSnapshot: IntArray
     private var descriptors = 0L
     private var layout = 0L
     private var pipeline = 0L
 
     init {
         require(words in 0..limits.maxPushConstantsSize().asLimit() / Int.SIZE_BYTES)
+        constantSnapshot = IntArray(words)
         require(bindings.count { it.image } <= limits.maxPerStageDescriptorStorageImages().asLimit())
         require(bindings.count { !it.image && !it.sampled } <= context.capabilities.maxStorageBuffers)
         require(bindings.count { it.sampled } <= context.capabilities.maxTextureUnits)
@@ -92,11 +94,7 @@ internal class VkComputePipeline(
             val set = table.acquire(stack, frame.descriptors, descriptors)
             dependency(stack, command, true)
             context.encoder.compute.bind(stack, command, pipeline, layout, set)
-            if (words > 0) {
-                val values = stack.mallocInt(words).put(constants).flip()
-                context.encoder.invalidatePushConstants()
-                VK.vkCmdPushConstants(command, layout, VK.VK_SHADER_STAGE_COMPUTE_BIT, 0, values)
-            }
+            if (words > 0) context.encoder.pushCompute(layout, constantSnapshot, constants)
             VK.vkCmdDispatch(command, groupsX, groupsY, groupsZ)
             dependency(stack, command, false)
             resources.forEachIndexed { index, resource ->

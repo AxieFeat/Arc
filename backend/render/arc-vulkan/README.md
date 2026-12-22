@@ -74,7 +74,8 @@ current frame's immutable dynamic-buffer slice. Comparison uses raw component bi
 NaN payloads are not collapsed. Earlier draws keep their original values. A new command buffer, a
 different program with push constants, raw command access or an intervening compute push forces a
 fresh graphics push when needed. Reacquire `VulkanAccess.command` for each immediate external recording
-block; never keep it across Arc draws.
+block; never keep it across frames, Arc draws or compute dispatches. A compute pipeline also reuses an
+unchanged constants array by value. Callers may mutate or replace their array after `dispatch` returns.
 
 When a compute kernel reads the same initialized storage image through both a sampler and a storage binding,
 both descriptors use the same image layout. Binding order does not matter. This does not synchronize reads and
@@ -128,7 +129,9 @@ readback words. These are counts of recorded driver calls, not GPU timings.
 The compute-descriptor fixture records 96 dispatches in three submissions with repeated or alternating
 storage buffers. Caching the compute bindings reduced pipeline binds from 96 to 3 and descriptor
 binds from 96 to 24 on the same host. All 96 dispatches and 192 memory barriers remain. A separate
-readback covers switching pipelines, switching buffers, and rebinding after raw Vulkan commands.
+readback covers switching pipelines, switching buffers, and rebinding after raw Vulkan commands. Across
+120 dispatches with repeated and changed inputs, Arc recorded 27 instead of 120 compute pushes, with
+the same 30 output words, three interleaved graphics pushes and three deliberate foreign compute pushes.
 
 Busy buffers queue partial uploads. Adjacent writes and edits inside the newest run share its copy;
 scattered or backwards writes remain ordered. A single upload reserves only its requested size, and
