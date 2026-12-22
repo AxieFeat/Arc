@@ -5,13 +5,15 @@ package arc.raytracing.vk
  * Vulkan's size query ignores build mode, so choose it only after comparing the required size.
  */
 internal fun canRefitAcceleration(
-    dynamic: Boolean,
     update: Boolean,
-    previousCount: Int,
-    count: Int,
-    previousMaxVertex: Int,
-    maxVertex: Int,
+    previousGeometry: Long,
+    geometry: Long,
     allocated: Long,
     required: Long
-): Boolean = dynamic && update && previousCount == count && previousMaxVertex == maxVertex &&
+): Boolean = update && previousGeometry == geometry &&
         allocated > 0 && allocated >= required
+
+
+/** Pack primitive count and maximum vertex into a collision-free, allocation-free key. */
+internal fun accelerationGeometryKey(count: Int, maxVertex: Int): Long =
+    (count.toLong() shl Int.SIZE_BITS) or maxVertex.toUInt().toLong()

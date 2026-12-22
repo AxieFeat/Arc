@@ -18,8 +18,7 @@ internal class Acceleration(private val owner: VkRays, private val top: Boolean,
     private var storage: Storage? = null
     val handle get() = storage?.handle ?: VK.VK_NULL_HANDLE
     val address get() = storage?.address ?: 0L
-    private var previousCount = -1
-    private var previousMaxVertex = -1
+    private var previousGeometry = -1L
 
     private class Storage(val buffer: VulkanAccess.Allocation, val handle: Long, val address: Long)
 
@@ -60,7 +59,8 @@ internal class Acceleration(private val owner: VkRays, private val top: Boolean,
         val current = storage
         val bytes = sizes.accelerationStructureSize()
         val allocated = current?.buffer?.size?.toLong() ?: 0L
-        val refit = canRefitAcceleration(dynamic, update, previousCount, count, previousMaxVertex, maxVertex, allocated, bytes)
+        val geometryKey = accelerationGeometryKey(count, maxVertex)
+        val refit = canRefitAcceleration(dynamic && update, previousGeometry, geometryKey, allocated, bytes)
         info.mode(if (refit) AS.VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR else AS.VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR)
         val scratch = if (refit) sizes.updateScratchSize() else sizes.buildScratchSize()
         info.scratchData().deviceAddress(owner.scratch(scratch))
@@ -78,13 +78,8 @@ internal class Acceleration(private val owner: VkRays, private val top: Boolean,
             if (target !== current) release(target)
             throw failure
         }
-        if (target !== current) {
-            storage = target
-            owner.stats.accelerationBytes += target.buffer.size.toLong() - allocated
-            current?.let { release(it) }
-        }
-        previousCount = count
-        previousMaxVertex = maxVertex
+        publishStorage(target, current, allocated)
+        previousGeometry = geometryKey
         when {
             refit -> owner.stats.refits++
             top -> owner.stats.sceneBuilds++
@@ -92,11 +87,17 @@ internal class Acceleration(private val owner: VkRays, private val top: Boolean,
         }
     }
 
+    private fun publishStorage(target: Storage, current: Storage?, allocated: Long) {
+        if (target === current) return
+        storage = target
+        owner.stats.accelerationBytes += target.buffer.size.toLong() - allocated
+        current?.let { release(it) }
+    }
+
     override fun close() {
         val old = storage ?: return
         storage = null
-        previousCount = -1
-        previousMaxVertex = -1
+        previousGeometry = -1L
         owner.stats.accelerationBytes -= old.buffer.size
         release(old)
     }
