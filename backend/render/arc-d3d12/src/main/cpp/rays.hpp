@@ -69,7 +69,9 @@ struct Rays : Commands {
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         Texture target;
         target.image = allocate(D3D12_HEAP_TYPE_DEFAULT, desc, target.state);
-        textures.emplace(id, std::move(target));
+        target.storageWidth = width;
+        target.storageHeight = height;
+        require(textures.try_emplace(id, std::move(target)).second, "Texture handle already exists");
     }
 
     void synchronize() {
@@ -183,7 +185,7 @@ struct Rays : Commands {
 
     void createRayRoot() {
         if (rayRoot) return;
-        D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0, 0};
+        D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, RayUavTables::width, 0, 0, 0};
         D3D12_ROOT_PARAMETER parameters[3]{};
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
         parameters[0].Descriptor.ShaderRegister = 0;
@@ -253,43 +255,42 @@ struct Rays : Commands {
     template<class Word>
     void trace(UINT program, UINT scene, UINT output, UINT storageId, const std::array<Word, rayParameterWords>& data) {
         static_assert(sizeof(Word) == 4);
-        require(frame && frame->cursor <= capacity - 2, "DXR needs two frame descriptors");
+        require(frame, "DXR requires an active command batch");
         auto& shader = rayPrograms.at(program);
         auto& target = textures.at(output);
         auto& memory = buffers.at(storageId);
-        auto image = target.image->GetDesc();
-        barrier(target.image.Get(), target.state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        target.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
-        auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
-        cpu.ptr += frame->cursor * increment;
-        gpu.ptr += frame->cursor * increment;
-        frame->cursor += 2;
-        device->CreateUnorderedAccessView(target.image.Get(), nullptr, nullptr, cpu);
-        cpu.ptr += increment;
-        D3D12_UNORDERED_ACCESS_VIEW_DESC view{};
-        view.Format = DXGI_FORMAT_R32_TYPELESS;
-        view.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-        view.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
-        view.Buffer.NumElements = memory.size / 4;
-        device->CreateUnorderedAccessView(use(memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS), nullptr, &view, cpu);
-
-        auto address = structures.at(scene).resource->GetGPUVirtualAddress();
+        auto& top = structures.at(scene);
+        require(top.resource && top.previous && top.previous->topLevel, "DXR requires a built top-level scene");
+        require(target.storageWidth && target.storageHeight, "DXR output must be a storage image");
+        require(memory.unorderedAccess && !memory.readback, "DXR requires an unordered-access buffer");
+        const auto words = memory.size / 4;
+        const RayUavTables::Key views{UavView::of(target.image.Get()), UavView::raw(memory.resource.Get(), memory.size, 0, words)};
+        const auto table = frame->rayTables.bind(views, frame->cursor, capacity, [&](UINT first) {
+            auto cpu = cpuDescriptor(first);
+            device->CreateUnorderedAccessView(target.image.Get(), nullptr, nullptr, cpu);
+            cpu.ptr += increment;
+            rawUav(memory.resource.Get(), 0, words, cpu);
+        }, [&] {
+            barrier(target.image.Get(), target.state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            target.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            use(memory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        });
+        auto address = top.resource->GetGPUVirtualAddress();
         list->SetComputeRootSignature(rayRoot.Get());
         list->SetComputeRootShaderResourceView(0, address);
         list->SetComputeRoot32BitConstants(1, UINT(data.size()), data.data(), 0);
-        list->SetComputeRootDescriptorTable(2, gpu);
+        list->SetComputeRootDescriptorTable(2, gpuDescriptor(table));
         if (shader.query) {
             list->SetPipelineState(shader.query.Get());
-            list->Dispatch(queryGroups(UINT(image.Width)), queryGroups(image.Height), 1);
+            list->Dispatch(queryGroups(target.storageWidth), queryGroups(target.storageHeight), 1);
         } else {
             const auto start = shader.table->GetGPUVirtualAddress();
             D3D12_DISPATCH_RAYS_DESC desc{};
             desc.RayGenerationShaderRecord = {start, stride};
             desc.MissShaderTable = {start + stride, stride, stride};
             desc.HitGroupTable = {start + 2 * stride, stride, stride};
-            desc.Width = UINT(image.Width);
-            desc.Height = image.Height;
+            desc.Width = target.storageWidth;
+            desc.Height = target.storageHeight;
             desc.Depth = 1;
             rayList->SetPipelineState1(shader.pipeline.Get());
             rayList->DispatchRays(&desc);
