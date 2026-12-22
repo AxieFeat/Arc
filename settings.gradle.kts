@@ -86,8 +86,6 @@ extension("lighting", "core", "common")
 extension("postprocessing")
 extension("raytracing", "core", "common", "vulkan", "d3d12")
 
-project("demo")
-
 // A scene owns its assets and runs with a single renderer and window selection.
 include(":demos")
 include(":demos:controls")
