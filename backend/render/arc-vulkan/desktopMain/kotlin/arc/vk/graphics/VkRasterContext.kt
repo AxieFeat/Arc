@@ -21,6 +21,8 @@ internal abstract class VkRasterContext(val gpu: VulkanDevice) : RenderContext {
     protected val window get() = VkApplication.window
     protected var screen: VulkanAttachments? = null
     private val limits = gpu.physical.limits
+    private val linePolygons = gpu.physical.features.fillModeNonSolid()
+    private val pointPolygons = linePolygons && (gpu.physical.profile.portability?.pointPolygons ?: true)
     protected abstract val encoder: VulkanEncoder
 
     final override val capabilities = RenderCapabilities(
@@ -54,7 +56,9 @@ internal abstract class VkRasterContext(val gpu: VulkanDevice) : RenderContext {
         typedState = true,
         renderTargets = true,
         stencilMasks = true,
-        nonSolidFill = gpu.physical.features.fillModeNonSolid(),
+        nonSolidFill = linePolygons && pointPolygons,
+        linePolygonMode = linePolygons,
+        pointPolygonMode = pointPolygons,
         logicOperations = gpu.physical.features.logicOp(),
         compute = gpu.physical.profile.compute,
         stages = gpu.physical.stages,
