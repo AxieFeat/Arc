@@ -129,6 +129,49 @@ class PostProcessingPixelsTest {
         }
     }
 
+    @Test
+    fun keepsSilhouetteNormalsOnPlane() {
+        withRenderer {
+            // A flat plane reflects the red sector. The chosen horizontal/vertical slopes reflect green/blue.
+            val sky = ByteArray(8 * 4) { index ->
+                val color = when (index / 4) {
+                    in 0..2 -> 0
+                    in 3..4 -> 1
+                    else -> 2
+                }
+                if (index % 4 == color || index % 4 == 3) -1 else 0
+            }
+            withSky(sky) {
+                expectReflection("gl_FragCoord.x < 9.0 ? 0.25 : 1.0", 0) { x, _ -> x < 9 }
+                expectReflection("gl_FragCoord.x < 9.0 ? 0.1 + 0.05 * gl_FragCoord.x : 1.0", 1) { x, _ -> x < 9 }
+                expectReflection("gl_FragCoord.x >= 9.0 ? 0.05 + 0.04 * gl_FragCoord.x : 1.0", 1) { x, _ -> x >= 9 }
+                expectReflection("gl_FragCoord.y < 7.0 ? 0.25 : 1.0", 0) { _, y -> y < 7 }
+                expectReflection("gl_FragCoord.y < 7.0 ? 0.1 + 0.1 * gl_FragCoord.y : 1.0", 2) { _, y -> y < 7 }
+                expectReflection("ivec2(gl_FragCoord.xy) == ivec2(8, 6) ? 0.25 : 1.0", 0) { x, y -> x == 8 && y == 6 }
+                expectReflection("gl_FragCoord.x < 8.0 ? 0.48 : (gl_FragCoord.x < 9.0 ? 0.996 : 1.0)", 0) { x, _ -> x < 9 }
+                expectReflection("0.25", 0, Attachment(1, 1, format = PixelFormat.RGBA16F)) { _, _ -> true }
+            }
+        }
+    }
+
+    private fun Fixture.expectReflection(
+        depth: String,
+        channel: Int,
+        scene: Attachment = Attachment(17, 13, format = PixelFormat.RGBA16F),
+        covered: (Int, Int) -> Boolean,
+    ) {
+        val frame = capture(emptySet(), "vec3(0.0)", targets = Targets(scene, scene.format, depth))
+        for (y in 0 until scene.height) {
+            for (x in 0 until scene.width) {
+                for (component in 0..2) {
+                    val expected = if (covered(x, y) && component == channel) 0.16f else 0f
+                    val actual = frame.rgba[(y * scene.width + x) * 4 + component]
+                    assertEquals(expected, actual, 0.001f, "Reflection at ($x, $y), channel $component using $depth")
+                }
+            }
+        }
+    }
+
     private fun withRenderer(irradiance: Float = 0f, block: Fixture.() -> Unit) {
         ArcObjectProvider.install()
         ArcObjectProvider.bootstrap()
@@ -160,6 +203,13 @@ class PostProcessingPixelsTest {
     )
 
     private class Fixture(private val context: RenderContext, private val screen: Fullscreen, private val environment: Environment) {
+
+        fun withSky(pixels: ByteArray, block: Fixture.() -> Unit) {
+            context.device.createRgbaTexture(pixels.size / 4, 1, pixels).use { sky ->
+                val reflection = environment.reflection.copy(radiance = sky)
+                Fixture(context, screen, environment.copy(sky = sky, reflection = reflection)).block()
+            }
+        }
 
         fun capture(
             effects: Set<Effect>,

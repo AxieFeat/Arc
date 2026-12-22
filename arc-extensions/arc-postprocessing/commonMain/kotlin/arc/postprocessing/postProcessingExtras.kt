@@ -12,6 +12,8 @@ internal fun shader(body: String, depth: Boolean, probes: Boolean, secondColor: 
         return dot(c, vec3(0.299, 0.587, 0.114));
     }
 
+    ${if (depth) SURFACE_DEPTH else ""}
+
     void main() {
         vec2 stepUV = 1.0 / vec2(textureSize(source0, 0));
         vec3 c = texture(source0, uv).rgb;
@@ -32,16 +34,40 @@ private const val PROBES = """
     uniform vec3 irradiance;
 """
 
+private const val SURFACE_DEPTH = """
+    // At a silhouette, estimate the depth change from the covered side rather than the far clear plane.
+    float surfaceDepthChange(float centerDepth, vec2 inward) {
+        float neighborDepth = textureLod(source1, uv + inward, 0.0).r;
+        if (!(neighborDepth < 1.0) || neighborDepth == centerDepth) return 0.0;
+        float change = neighborDepth - centerDepth;
+        vec2 nextUV = uv + 2.0 * inward;
+        if (any(lessThan(nextUV, vec2(0.0))) || any(greaterThanEqual(nextUV, vec2(1.0)))) return change;
+        float nextDepth = textureLod(source1, nextUV, 0.0).r;
+        if (!(nextDepth < 1.0)) return change;
+        // A depth step onto another surface must not supply a steep slope. Limit the estimate to the
+        // smaller same-sign difference; an isolated texel or a local extremum stays flat.
+        float nextChange = nextDepth - neighborDepth;
+        if (change * nextChange <= 0.0) return 0.0;
+        return abs(change) < abs(nextChange) ? change : nextChange;
+    }
+"""
+
 private const val DEPTH = """
     float z = texture(source1, uv).r;
     vec3 p = vec3(uv, z) * 2.0 - 1.0;
     // Take derivatives across the whole quad, even when it straddles the clear-depth silhouette.
     vec3 dx = dFdx(p);
     vec3 dy = dFdy(p);
+    // Helper lanes past an odd-sized viewport sample clamped edge depth, not another surface point.
+    bool onScreen = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+    float coverage = float(z < 1.0 && onScreen);
+    vec2 side = sign(vec2(dFdx(coverage), dFdy(coverage)));
     if (!(z < 1.0)) {
         result = vec4(c, 1.0);
         return;
     }
+    if (side.x != 0.0) dx.z = 2.0 * side.x * surfaceDepthChange(z, side.x * dx.xy * 0.5);
+    if (side.y != 0.0) dy.z = 2.0 * side.y * surfaceDepthChange(z, side.y * dy.xy * 0.5);
     vec3 n = normalize(cross(dy, dx));
     if (n.z > 0.0) n = -n;
 """
