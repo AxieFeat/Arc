@@ -13,64 +13,75 @@ import com.ditchoom.buffer.PlatformBuffer
  */
 abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBufferDevice(context), AutoCloseable {
 
-    private data class Binding(val id: Int, val offset: Long)
-    private data class Key(val layout: VertexLayout, val bindings: List<Binding>, val index: Int)
-
-    private val arrays = linkedMapOf<Key, Int>()
+    private val arrays = linkedMapOf<VertexArrayKey, Int>()
     private val buffers = mutableSetOf<ImmediateBuffer>()
+    private var spareLookup: VertexArrayKey.Lookup? = null
 
     final override fun allocate(description: BufferDescription): GraphicsBuffer {
         return ImmediateBuffer(description).also { buffers.add(it) }
     }
 
     fun draw(draw: GeometryDraw) {
-        val bindings = buildList {
-            for (vertex in draw.mesh.vertices) {
+        // A custom buffer getter can reenter this device on the same thread.
+        // Never let an inner draw overwrite the outer lookup while its bindings are being prepared.
+        val lookup = spareLookup ?: VertexArrayKey.Lookup()
+        spareLookup = null
+        try {
+            val index = (draw.mesh.indices?.range?.buffer as? ImmediateBuffer)?.id ?: 0
+            lookup.start(draw.layout, index)
+            val vertices = draw.mesh.vertices
+            for (slot in vertices.indices) {
+                val vertex = vertices[slot]
                 if (vertex is VertexBufferView) {
-                    add(Binding((vertex.range.buffer as ImmediateBuffer).id, vertex.range.offset))
+                    lookup.add((vertex.range.buffer as ImmediateBuffer).id, vertex.range.offset)
                 } else {
-                    add(Binding(legacyId(vertex), 0L))
+                    lookup.add(legacyId(vertex), 0L)
                 }
             }
-
             draw.instances?.let {
-                val offset = it.range.offset + draw.firstInstance.toLong() * it.format.nextOffset
-                add(Binding((it.range.buffer as ImmediateBuffer).id, offset))
+                val range = it.range
+                val offset = range.offset + draw.firstInstance.toLong() * it.format.nextOffset
+                lookup.add((range.buffer as ImmediateBuffer).id, offset)
             }
-        }
-        val index = (draw.mesh.indices?.range?.buffer as? ImmediateBuffer)?.id ?: 0
-        val key = Key(draw.layout, bindings, index)
-        val array = arrays[key]
-        if (array != null) {
-            bindArray(array)
-        } else {
-            if (arrays.size == MAX_ARRAYS) deleteArray(arrays.remove(arrays.keys.first())!!)
-            val created = createArray(index)
-            try {
-                bindings.forEachIndexed { i, binding ->
-                    val stream = draw.layout.streams[i]
-                    val divisor = if (stream.rate == VertexInputRate.INSTANCE) 1 else 0
-                    bindStream(binding.id)
-                    for (input in stream.attributes) {
-                        attribute(input, stream.stride, binding.offset + input.offset, divisor)
-                    }
-                }
-                arrays[key] = created
-                statistics.recordGeometryCacheMiss()
-            } catch (failure: Throwable) {
-                deleteArray(created)
-                throw failure
-            }
+            val array = arrays[lookup.key]
+            // A host can bind another VAO between Arc draws; a cache hit still binds our actual array.
+            if (array != null) bindArray(array) else buildArray(draw.layout, lookup.freeze())
+        } finally {
+            spareLookup = lookup
         }
         issue(draw)
         statistics.recordDraw(draw.count)
+    }
+
+    private fun buildArray(layout: VertexLayout, key: VertexArrayKey) {
+        if (arrays.size == MAX_ARRAYS) {
+            val oldest = arrays.iterator()
+            deleteArray(oldest.next().value)
+            oldest.remove()
+        }
+        val created = createArray(key.index)
+        try {
+            for (slot in 0 until key.size) {
+                val stream = layout.streams[slot]
+                val divisor = if (stream.rate == VertexInputRate.INSTANCE) 1 else 0
+                bindStream(key.buffer(slot))
+                for (input in stream.attributes) {
+                    attribute(input, stream.stride, key.offset(slot) + input.offset, divisor)
+                }
+            }
+            arrays[key] = created
+            statistics.recordGeometryCacheMiss()
+        } catch (failure: Throwable) {
+            deleteArray(created)
+            throw failure
+        }
     }
 
     fun invalidate(id: Int) {
         val iterator = arrays.iterator()
         while (iterator.hasNext()) {
             val (key, array) = iterator.next()
-            if (key.index == id || key.bindings.any { it.id == id }) {
+            if (key.references(id)) {
                 deleteArray(array)
                 iterator.remove()
             }
@@ -80,6 +91,7 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
     final override fun close() {
         arrays.values.forEach(::deleteArray)
         arrays.clear()
+        spareLookup = null
         buffers.toList().forEach { it.cleanup() }
     }
 
