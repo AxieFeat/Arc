@@ -2,6 +2,7 @@ package arc.asset
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -20,6 +21,9 @@ class AssetStackTest {
         assertFalse(stack.assets is MutableSet<*>)
         assertFalse(stack.iterator() is MutableIterator<*>)
         assertEquals(listOf(first, second), stack.toList())
+        val iterator = stack.iterator()
+        repeat(2) { iterator.next() }
+        assertFailsWith<NoSuchElementException> { iterator.next() }
     }
 
     @Test
