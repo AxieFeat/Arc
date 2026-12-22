@@ -56,7 +56,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
-    fun checksLongBoundariesBeforeNarrowing() {
+    fun checksBoundsBeforeNarrowing() {
         // A virtual allocation exercises address arithmetic without allocating gigabytes.
         val source = RecordingBuffer(Long.MAX_VALUE)
         val range = BufferRange(source)
@@ -74,7 +74,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
-    fun suppliesBorrowedTextureBytesToTheCorrectOverload() {
+    fun selectsTextureBytesOverload() {
         val image = byteArrayOf(1, 2, 3, 4)
         val rejected = IllegalArgumentException("Upload failed")
         val loader = object : TextureLoader {
@@ -101,7 +101,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
-    fun restoresNestedTargetAndViewport() {
+    fun restoresNestedViewport() {
         val context = PassContext()
         val previous = context.viewport
         val inner = PixelRect(1, 2, 3, 4)
@@ -124,7 +124,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
-    fun closesPassIfBindingOrDrawingFails() {
+    fun closesPassOnFailure() {
         val context = PassContext()
         val previous = context.viewport
         val expected = IllegalStateException("Drawing failed")
@@ -144,7 +144,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
-    fun appendsInstancesWithTheSameRulesAsACompleteLayout() {
+    fun validatesAppendedLayout() {
         val mesh = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
         val instance = VertexFormat.builder()
             .add(VertexFormatElement.NORMAL)
@@ -170,7 +170,7 @@ internal class CoreGraphicsContractsTest : GeometryFixture() {
     }
 
     @Test
-    fun requiresAnAdjacentInBoundsPaddingByteForFourComponentFetch() {
+    fun requiresVertexPadding() {
         val format = VertexFormat.builder().add(VertexFormatElement.NORMAL).add(VertexFormatElement.PADDING).build()
         val nonAdjacent = object : VertexFormat by format {
             override val nextOffset = 5

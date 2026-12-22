@@ -24,7 +24,7 @@ internal class PackedVertexWriterTest {
     }
 
     @Test
-    fun keepsLayoutWhenTheOriginalFormatIsReused() {
+    fun reusedFormatKeepsLayout() {
         for (factory in factories) {
             val source = positionColor()
             factory.create(DrawerMode.TRIANGLES, source, 8).use { writer ->
@@ -54,7 +54,7 @@ internal class PackedVertexWriterTest {
     }
 
     @Test
-    fun zerosExplicitPaddingAndGapsBetweenReorderedAttributes() {
+    fun zerosPaddingAndAttributeGaps() {
         val base = VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
             .add(VertexFormatElement.NORMAL)
@@ -86,7 +86,7 @@ internal class PackedVertexWriterTest {
     }
 
     @Test
-    fun rejectsInvalidOffsetsAndInsufficientCapacityBeforeWriting() {
+    fun validatesBeforeWriting() {
         val base = positionColor()
         for (factory in factories) {
             for (offset in listOf(-1, 13, Int.MAX_VALUE)) {
@@ -114,7 +114,7 @@ internal class PackedVertexWriterTest {
     }
 
     @Test
-    fun matchesEncodingsByPhysicalShapeRatherThanDebugName() {
+    fun encodesByPhysicalShape() {
         val position = VertexFormatElement.of("Point", 0, VertexType.FLOAT, VertexUsage.POSITION, 3)
         val color = VertexFormatElement.of("Tint", 0, VertexType.UBYTE, VertexUsage.COLOR, 4)
         val format = VertexFormat.builder().add(position).add(color).build()
@@ -132,7 +132,7 @@ internal class PackedVertexWriterTest {
     }
 
     @Test
-    fun writesOverlayCoordinatesAsTwoSignedLittleEndianShorts() {
+    fun writesSignedOverlayShorts() {
         val format = VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
             .add(VertexFormatElement.UV)
