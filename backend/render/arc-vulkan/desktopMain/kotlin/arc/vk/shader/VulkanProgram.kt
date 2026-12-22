@@ -167,13 +167,14 @@ internal class VulkanProgram(
         state: VulkanState,
         statistics: GraphicsStatistics? = null
     ): Long {
+        val fixedState = state.pipelineState()
         // Consecutive draws usually differ only in their buffers, textures and uniforms.
         lastKey?.let {
             val sameInput = it.mode == mode && it.vertices == vertices
-            if (sameInput && it.pass === pass && it.state == state) return lastPipeline
+            if (sameInput && it.pass === pass && it.state == fixedState) return lastPipeline
         }
 
-        val key = VulkanPipelineKey(pass, vertices, mode, state.pipelineState())
+        val key = VulkanPipelineKey(pass, vertices, mode, fixedState)
         lastPipeline = pipelines.getOrPut(key) {
             val active = inputs?.let { locations ->
                 val attributes = vertices.attributes.filter { it.location in locations }
