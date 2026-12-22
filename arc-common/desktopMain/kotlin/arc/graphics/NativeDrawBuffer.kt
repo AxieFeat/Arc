@@ -29,6 +29,10 @@ internal class NativeDrawBuffer private constructor(
         MemoryUtil.memPutInt(baseAddress + offset, value)
     }
 
+    override fun putShort(offset: Int, value: Short) {
+        MemoryUtil.memPutShort(baseAddress + offset, value)
+    }
+
     override fun putByte(offset: Int, value: Byte) {
         MemoryUtil.memPutByte(baseAddress + offset, value)
     }

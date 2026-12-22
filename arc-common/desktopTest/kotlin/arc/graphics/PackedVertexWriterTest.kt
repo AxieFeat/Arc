@@ -131,6 +131,27 @@ internal class PackedVertexWriterTest {
         }
     }
 
+    @Test
+    fun writesOverlayCoordinatesAsTwoSignedLittleEndianShorts() {
+        val format = VertexFormat.builder()
+            .add(VertexFormatElement.POSITION)
+            .add(VertexFormatElement.UV)
+            .add(VertexFormatElement.OVERLAY)
+            .build()
+        for (factory in factories) {
+            factory.create(DrawerMode.TRIANGLES, format, 12).use { writer ->
+                writer.addVertex(0f, 0f, 0f)
+                assertFailsWith<IllegalStateException> { writer.setOverlay(1, 2) }
+                writer.setTexture(0f, 1f).setOverlay(Short.MIN_VALUE, Short.MAX_VALUE)
+                writer.addVertex(1f, 2f, 3f).setTexture(1f, 0f).setOverlay(0x1234, -2)
+                val packed = writer.finish()
+                assertEquals(48, packed.remaining())
+                assertContentEquals(byteArrayOf(0, -128, -1, 127), ByteArray(4) { packed[20 + it] })
+                assertContentEquals(byteArrayOf(0x34, 0x12, -2, -1), ByteArray(4) { packed[44 + it] })
+            }
+        }
+    }
+
     private fun positionColor(): VertexFormat = VertexFormat.builder()
         .add(VertexFormatElement.POSITION)
         .add(VertexFormatElement.COLOR)

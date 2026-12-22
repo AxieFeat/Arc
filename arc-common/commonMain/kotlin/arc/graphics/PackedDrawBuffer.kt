@@ -72,6 +72,14 @@ internal open class PackedDrawBuffer(
         return this
     }
 
+    override fun setOverlay(u: Short, v: Short): PackedDrawBuffer {
+        val offset = beginElement(PackedAttribute.OVERLAY)
+        putShort(offset, u)
+        putShort(offset + Short.SIZE_BYTES, v)
+
+        return this
+    }
+
     override fun setTranslation(x: Float, y: Float, z: Float): PackedDrawBuffer {
         checkOpen()
         this.xOffset = x

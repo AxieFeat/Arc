@@ -136,6 +136,10 @@ internal abstract class PackedVertexWriter(
         storage[offset] = value
     }
 
+    protected open fun putShort(offset: Int, value: Short) {
+        storage[offset] = value
+    }
+
     protected open fun putByte(offset: Int, value: Byte) {
         storage[offset] = value
     }

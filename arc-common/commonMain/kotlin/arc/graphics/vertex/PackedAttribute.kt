@@ -11,6 +11,7 @@ internal enum class PackedAttribute(
     POSITION(VertexUsage.POSITION, VertexType.FLOAT, 3),
     COLOR(VertexUsage.COLOR, VertexType.UBYTE, 4),
     UV(VertexUsage.UV, VertexType.FLOAT, 2),
+    OVERLAY(VertexUsage.UV, VertexType.SHORT, 2, index = 1),
     NORMAL(VertexUsage.NORMAL, VertexType.BYTE, 3);
 
     fun matches(element: VertexFormatElement): Boolean =
