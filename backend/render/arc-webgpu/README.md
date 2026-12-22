@@ -24,4 +24,14 @@ HTML image uploads use `naturalWidth`/`naturalHeight`, video elements use the in
 
 Both browser backends stage CPU RGBA8 and vertex streams into independent typed arrays. Large meshes (at least 32,768 float words on a little-endian host) use a bounded, 16 KiB Wasm scratch block; each chunk is copied out before the scratch is reused. The Wasm runtime can retain grown linear-memory pages. Smaller streams do not need linear-memory growth for this conversion. If the runtime cannot allocate scratch, large meshes use the same four-word path. Raw float words, including signed zero and NaN payloads, are preserved.
 
-Run `./gradlew :arc-webgpu:wasmJsBrowserTest` for the Kotlin/Wasm contracts. The browser test checks real compute-to-raster pixels against CPU colors and counts color-staging allocations; the Linux headless launcher uses SwiftShader. Recording-device tests also check device limits, frame boundaries, exact submitted constant words and canvas ownership.
+Run `./gradlew :arc-webgpu:wasmJsBrowserTest` for the Kotlin/Wasm contracts. The browser test checks real compute-to-raster pixels against CPU colors and counts color-staging allocations. Recording-device tests also check device limits, frame boundaries, exact submitted constant words and canvas ownership.
+
+This module launches Chrome with `--headless --enable-gpu`, keeping the browser's normal adapter selection. Karma's stock ChromeHeadless launcher appends `--disable-gpu`: Chrome can still report an adapter, then abort a real canvas readback in `GPUBuffer.mapAsync`. The Arc launcher also uses an ephemeral debugging port; it does not change other modules or skip GPU assertions.
+
+On a **headless Linux runner without a usable native presentation driver**, opt in to Chromium's bundled SwiftShader:
+
+```sh
+ARC_WEBGPU_SOFTWARE=1 ./gradlew :arc-webgpu:wasmJsBrowserTest
+```
+
+Set the same environment variable to the string `1` in a CI job or another shell. Only this Linux test launcher selects both ANGLE and Vulkan SwiftShader when explicitly enabled. The draw, compute and pixel-readback checks remain the same.
