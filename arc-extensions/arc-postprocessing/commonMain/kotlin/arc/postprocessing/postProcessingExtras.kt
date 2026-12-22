@@ -35,7 +35,14 @@ private const val PROBES = """
 private const val DEPTH = """
     float z = texture(source1, uv).r;
     vec3 p = vec3(uv, z) * 2.0 - 1.0;
-    vec3 n = normalize(cross(dFdy(p), dFdx(p)));
+    // Take derivatives across the whole quad, even when it straddles the clear-depth silhouette.
+    vec3 dx = dFdx(p);
+    vec3 dy = dFdy(p);
+    if (!(z < 1.0)) {
+        result = vec4(c, 1.0);
+        return;
+    }
+    vec3 n = normalize(cross(dy, dx));
     if (n.z > 0.0) n = -n;
 """
 
@@ -44,21 +51,20 @@ internal const val AMBIENT = """
     vec2 envUV = vec2(atan(R.z, R.x) * 0.159155 + 0.5, asin(clamp(R.y, -1.0, 1.0)) * 0.31831 + 0.5);
     float probe = 1.0 - smoothstep(0.0, probeRadius, length(p - probeCenter));
     float light = 1.0 - smoothstep(0.0, lightRadius, length(p - lightCenter));
-    vec3 env = mix(texture(source2, envUV).rgb, texture(source3, envUV).rgb, probe);
-    vec3 baked = texture(source4, uv).rgb;
-    if (z < 1.0) c += c * (baked + light * irradiance) + 0.16 * env;
+    // Fullscreen binds non-mipmapped samplers. Use level zero explicitly in the covered-fragment branch.
+    vec3 env = mix(textureLod(source2, envUV, 0.0).rgb, textureLod(source3, envUV, 0.0).rgb, probe);
+    vec3 baked = textureLod(source4, uv, 0.0).rgb;
+    c += c * (baked + light * irradiance) + 0.16 * env;
 """
 
 internal const val REFLECTION = AMBIENT + """
-    if (z < 1.0) {
-        for (int i = 1; i <= 32; ++i) {
-            vec3 q = vec3(uv, z) + R * (float(i) / 48.0);
-            if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) break;
-            float diff = q.z - texture(source1, q.xy).r;
-            if (diff >= 0.0 && diff < 0.025 && length(q.xy - uv) > 0.01) {
-                c += 0.16 * (texture(source0, q.xy).rgb - env);
-                break;
-            }
+    for (int i = 1; i <= 32; ++i) {
+        vec3 q = vec3(uv, z) + R * (float(i) / 48.0);
+        if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) break;
+        float diff = q.z - textureLod(source1, q.xy, 0.0).r;
+        if (diff >= 0.0 && diff < 0.025 && length(q.xy - uv) > 0.01) {
+            c += 0.16 * (textureLod(source0, q.xy, 0.0).rgb - env);
+            break;
         }
     }
 """
@@ -68,10 +74,10 @@ internal const val SSAO = """
     for (int i = 0; i < 16; ++i) {
         float a = float(i) * 2.399963;
         vec2 offset = stepUV * vec2(cos(a), sin(a)) * (2.0 + float(i));
-        vec3 d = vec3(offset, texture(source1, uv + offset).r - z) * 2.0;
+        vec3 d = vec3(offset, textureLod(source1, uv + offset, 0.0).r - z) * 2.0;
         occlusion += max(0.0, dot(n, normalize(d)) - 0.05) * (1.0 - smoothstep(0.0, 1.0, length(d)));
     }
-    if (z < 1.0) c *= 1.0 - occlusion / 16.0;
+    c *= 1.0 - occlusion / 16.0;
 """
 
 internal const val GTAO = """
@@ -82,8 +88,8 @@ internal const val GTAO = """
         vec2 horizon = vec2(-1.0);
         for (int j = 1; j <= 6; ++j) {
             vec2 d = axis * stepUV * float(j * 3);
-            vec3 v = vec3(d, texture(source1, uv + d).r - z);
-            vec3 w = vec3(-d, texture(source1, uv - d).r - z);
+            vec3 v = vec3(d, textureLod(source1, uv + d, 0.0).r - z);
+            vec3 w = vec3(-d, textureLod(source1, uv - d, 0.0).r - z);
             vec2 falloff = smoothstep(vec2(0.0), vec2(0.6), vec2(length(v), length(w)));
             horizon = max(horizon, mix(vec2(-normalize(v).z, -normalize(w).z), vec2(-1.0), falloff));
         }
@@ -93,7 +99,7 @@ internal const val GTAO = """
         vec2 area = cos(tilt) + 2.0 * arc * sin(tilt) - cos(2.0 * arc - tilt);
         visibility += clamp((area.x + area.y) * 0.25, 0.0, 1.0);
     }
-    if (z < 1.0) c *= visibility * 0.25;
+    c *= visibility * 0.25;
 """
 
 internal const val BLOOM = """
