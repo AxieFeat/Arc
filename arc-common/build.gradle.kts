@@ -17,6 +17,9 @@ kotlin {
 
             implementation(libs.kotlinx.coroutines)
         }
+        wasmJsTest.dependencies {
+            implementation(kotlin("test"))
+        }
         desktopTest.dependencies {
             implementation(kotlin("test"))
             implementation("org.junit.jupiter:junit-jupiter:5.13.4")

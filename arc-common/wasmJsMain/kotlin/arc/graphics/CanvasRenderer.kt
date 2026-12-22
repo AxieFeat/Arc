@@ -16,20 +16,9 @@ interface CanvasRenderer : AutoCloseable {
 }
 
 /**
- * Upload a contiguous typed array once, outside the render loop.
+ * Pack the float32 words into an independent JavaScript Float32Array, preserving their raw bits.
+ * No returned view aliases Kotlin arrays or temporary Wasm linear memory.
  *
  * @return JavaScript typed array containing a copy of the values.
  */
-fun FloatArray.toJsFloats(): JsAny {
-    val data = floats(size)
-    for (i in indices) {
-        setFloat(data, i, this[i])
-    }
-    return data
-}
-
-@Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
-private fun floats(size: Int): JsAny = js("new Float32Array(size)")
-
-@Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
-private fun setFloat(data: JsAny, i: Int, value: Float): Unit = js("{ data[i] = value; }")
+fun FloatArray.toJsFloats(): JsAny = toCanvasFloatWords()

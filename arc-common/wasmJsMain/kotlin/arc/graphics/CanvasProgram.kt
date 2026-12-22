@@ -38,13 +38,7 @@ class CanvasProgram @Suppress("LongParameterList") private constructor(
     ) : this(vertices, colors, image, vertex, fragment, compute, colors.size)
 
     /** Pack the supplied CPU colors into a new JavaScript Uint32Array; this does not run the compute shader. */
-    fun packedColors(): JsAny {
-        val data = integers(colors.size)
-        for (i in colors.indices) {
-            setInt(data, i, colors[i])
-        }
-        return data
-    }
+    fun packedColors(): JsAny = colors.toJsColorWords()
 
     companion object {
 
@@ -77,9 +71,3 @@ class CanvasProgram @Suppress("LongParameterList") private constructor(
         }
     }
 }
-
-@Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
-private fun integers(size: Int): JsAny = js("new Uint32Array(size)")
-
-@Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
-private fun setInt(data: JsAny, i: Int, value: Int): Unit = js("{ data[i] = value; }")
