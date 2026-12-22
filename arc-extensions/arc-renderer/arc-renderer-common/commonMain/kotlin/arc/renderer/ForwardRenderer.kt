@@ -103,7 +103,7 @@ class ForwardRenderer(
 
         val limits = context.device.capabilities.geometry
         val location = if (end - first > 1 && instancing && limits.instancing) {
-            command.mesh.layout.batchLocation(instanceFormat, limits, end - first)
+            command.mesh.layout.batchLocation(instanceFormat, limits, end - first, limits.minVertexStrideAlignment)
         } else -1
         val batch = location >= 0
         val texture = material.texture
