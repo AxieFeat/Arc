@@ -1,7 +1,10 @@
 #pragma once
+#include "rgbaRows.hpp"
 #include <jni.h>
 
 namespace {
+    struct PendingPixelRead { };
+
     thread_local std::unique_ptr<Device> current;
 
     Device& gpu() {
@@ -86,9 +89,22 @@ JNI_CALL(jbyteArray, read, jint id, jint offset, jint size) {
 } FAILURE(nullptr)
 
 JNI_CALL(void, texture, jint id, jint width, jint height, jboolean depth, jbyteArray pixels) {
-    auto data = bytes(env, pixels);
-    require(!pixels || data.size() == size_t(width) * height * 4, "Invalid texture size");
-    gpu().texture(id, width, height, depth, data);
+    require(width > 0 && height > 0, "Invalid texture dimensions");
+    if (!pixels) {
+        gpu().texture(id, width, height, depth, {});
+        return;
+    }
+    const auto bytes = std::uint64_t(width) * height * 4;
+    require(bytes == std::uint64_t(env->GetArrayLength(pixels)), "Invalid texture size");
+    const auto upload = [&](BYTE* destination, UINT pitch) {
+        writeRgbaRows(destination, pitch, std::size_t(width) * 4, height, [&](std::size_t offset, std::size_t size, BYTE* target) {
+            env->GetByteArrayRegion(pixels, jsize(offset), jsize(size), reinterpret_cast<jbyte*>(target));
+            if (env->ExceptionCheck()) throw PendingPixelRead{};
+        });
+    };
+    gpu().texture(id, width, height, depth, std::cref(upload));
+} catch (const PendingPixelRead&) {
+    // The JVM already has the original exception; do not replace it or record a partial upload.
 } FAILURE()
 
 JNI_CALL(void, draw, jintArray command, jintArray layout, jfloatArray constants) {

@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 #include <array>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -16,6 +17,7 @@
 
 using Microsoft::WRL::ComPtr;
 using Bytes = std::vector<unsigned char>;
+using PixelUpload = std::function<void(BYTE*, UINT)>;
 
 inline void require(bool valid, const char* message) {
     if (!valid) throw std::invalid_argument(message);
