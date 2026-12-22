@@ -77,8 +77,11 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
         GL20.glUseProgram(program)
         GL30.glBindVertexArray(vertexArray)
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, arrayBuffer)
-        // Element binding belongs to a VAO. In a core context VAO zero has no element binding to change.
-        if (vertexArray != 0 || elementBuffer != 0) GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBuffer)
+        // Do not write to an empty VAO zero on a strict core driver. Some core drivers and
+        // compatibility contexts do expose a mutable default element binding; do not leak it.
+        if (vertexArray != 0 || elementBuffer != 0 || GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING) != 0) {
+            GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBuffer)
+        }
         uniformBindings.restore(
             bindBase = { slot, buffer -> GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, slot, buffer) },
             bindRange = { slot, buffer, start, size -> GL30.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, slot, buffer, start, size) },
