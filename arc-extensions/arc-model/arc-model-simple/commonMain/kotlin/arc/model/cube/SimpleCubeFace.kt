@@ -29,7 +29,7 @@ internal data class SimpleCubeFace(
         }
 
         override fun rotation(rotation: Float): CubeFace.Builder {
-            this.rotation = rotation
+            this.rotation = FaceUvRotation.fromDegrees(rotation).degrees.toFloat()
 
             return this
         }

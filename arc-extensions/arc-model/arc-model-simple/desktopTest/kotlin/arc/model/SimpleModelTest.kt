@@ -1,6 +1,8 @@
 package arc.model
 
 import arc.ArcObjectProvider
+import arc.model.cube.CubeFace
+import arc.model.cube.FaceUvRotation
 import arc.model.cube.SimpleCube
 import arc.model.cube.SimpleCubeFace
 import arc.model.texture.SimpleModelTexture
@@ -34,6 +36,25 @@ class SimpleModelTest {
         assertEquals(cube.from, cube.aabb.min)
         assertEquals(cube.to, cube.aabb.max)
         assertEquals(Vector3F(2f, 0f, 3f), cube.aabb.center)
+    }
+
+    @Test
+    fun normalizesFaceTextureAngles() {
+        val builder = CubeFace.builder()
+        val maximumQuarterTurns = 16
+        for (quarter in -maximumQuarterTurns..maximumQuarterTurns) {
+            val expected = FaceUvRotation.entries[quarter.mod(4)]
+            val authored = quarter * 90f
+            assertEquals(expected, FaceUvRotation.fromDegrees(authored))
+            assertEquals(expected.degrees.toFloat(), builder.rotation(authored).build().rotation)
+        }
+        builder.rotation(FaceUvRotation.CLOCKWISE_90)
+        val halfQuarter = 45f
+        val belowQuarter = 89.99f
+        for (invalid in listOf(halfQuarter, belowQuarter, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertFailsWith<IllegalArgumentException> { builder.rotation(invalid) }
+            assertEquals(90f, builder.build().rotation)
+        }
     }
 
     @Test

@@ -29,7 +29,8 @@ interface CubeFace {
     val uvMax: Vector2I
 
     /**
-     * Rotation of texture.
+     * Clockwise texture rotation in degrees in the authored rectangle. The simple provider supports whole quarter turns;
+     * its builder normalizes them to 0, 90, 180 or 270 and rejects nonfinite or non-quarter values.
      */
     val rotation: Float
 
@@ -48,6 +49,14 @@ interface CubeFace {
         fun setUvMax(u: Int, v: Int): Builder = setUvMax(Vector2I(u, v))
 
         fun rotation(rotation: Float): Builder
+
+        /**
+         * Set one of the four UV orientations without sampling outside the authored rectangle.
+         *
+         * @param rotation Clockwise turn relative to the original texture.
+         * @return This builder.
+         */
+        fun rotation(rotation: FaceUvRotation): Builder = rotation(rotation.degrees.toFloat())
 
         fun setCull(cullable: Boolean): Builder
     }
