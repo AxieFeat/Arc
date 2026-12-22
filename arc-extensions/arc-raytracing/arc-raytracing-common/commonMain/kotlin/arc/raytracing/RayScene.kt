@@ -12,7 +12,20 @@ abstract class RayScene(private val limit: Int) : RayTracingScene {
     private var topology = true
     private var dirty = true
     private var closed = false
-    val instances: Collection<RayTracingInstance> get() = entries.values
+
+    /** Live read-only view. Membership changes must use [add] and [remove]. */
+    val instances: Collection<RayTracingInstance> = object : AbstractCollection<RayTracingInstance>() {
+
+        override val size get() = entries.size
+
+        override fun iterator(): Iterator<RayTracingInstance> {
+            val source = entries.values.iterator()
+            return object : Iterator<RayTracingInstance> {
+                override fun hasNext() = source.hasNext()
+                override fun next() = source.next()
+            }
+        }
+    }
 
     protected abstract fun revision(geometry: RayTracingGeometry): Long
     protected abstract fun record(refit: Boolean)
@@ -29,8 +42,11 @@ abstract class RayScene(private val limit: Int) : RayTracingScene {
         override var transform = transform
             set(value) {
                 check(!closed && entries[id] === this)
-                if (field != value) dirty = true
-                field = value
+                if (field != value) {
+                    value.requireRayTransform()
+                    dirty = true
+                    field = value
+                }
             }
         override var mask = mask
             set(value) {
@@ -44,6 +60,7 @@ abstract class RayScene(private val limit: Int) : RayTracingScene {
     override fun add(geometry: RayTracingGeometry, transform: Matrix4, id: Int, mask: Int): RayTracingInstance {
         check(!closed)
         require(id in 0..0xffffff && mask in 0..255 && id !in entries && entries.size < limit)
+        transform.requireRayTransform()
         revision(geometry)
         val instance = Instance(geometry, id, transform, mask)
         topology = true
@@ -89,4 +106,17 @@ abstract class RayScene(private val limit: Int) : RayTracingScene {
         entries.clear()
         destroy()
     }
+}
+
+/** Native acceleration structures store the upper 3x4 of an invertible affine transform. */
+private fun Matrix4.requireRayTransform() {
+    require(v30 == 0f && v31 == 0f && v32 == 0f && v33 == 1f) { "Expected an affine instance transform" }
+    for (index in 0 until 16) {
+        require(getAtIndex(index).isFinite()) { "Non-finite instance transform" }
+    }
+    // Evaluate the 3x3 determinant in Double to avoid overflow/underflow for finite Float scales.
+    val determinant = v00.toDouble() * (v11.toDouble() * v22 - v12.toDouble() * v21) -
+            v01.toDouble() * (v10.toDouble() * v22 - v12.toDouble() * v20) +
+            v02.toDouble() * (v10.toDouble() * v21 - v11.toDouble() * v20)
+    require(determinant != 0.0) { "Singular instance transform" }
 }

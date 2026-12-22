@@ -16,7 +16,7 @@ class RayHistory {
         private set
 
     fun begin(key: Key, cut: Boolean = false): Int {
-        require(key.width > 0 && key.height > 0 && key.scale > 0f)
+        require(key.width > 0 && key.height > 0 && key.scale > 0f && key.scale.isFinite())
         if (previous != key || cut) {
             samples = 0
             frames = 0

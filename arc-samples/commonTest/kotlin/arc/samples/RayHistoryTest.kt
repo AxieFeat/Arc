@@ -46,6 +46,8 @@ class RayHistoryTest {
         assertEquals(1, history.begin(key))
         history.commit(63)
         assertEquals(64, history.begin(key))
+        assertFailsWith<IllegalArgumentException> { history.begin(key.copy(scale = Float.POSITIVE_INFINITY)) }
+        assertEquals(64, history.begin(key))
         for (next in listOf(key.copy(generation = 2), key.copy(width = 321), key.copy(revision = 1), key.copy(scale = 2f))) {
             assertEquals(0, history.begin(next))
             history.commit(1)
