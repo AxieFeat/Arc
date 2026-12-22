@@ -39,7 +39,8 @@ internal class KorlibsFrustum : Frustum {
         minX: Float, minY: Float, minZ: Float,
         maxX: Float, maxY: Float, maxZ: Float
     ): FrustumIntersection {
-        if (!validClassification || !finiteRange(minX, maxX) || !finiteRange(minY, maxY) || !finiteRange(minZ, maxZ)) {
+        if (!validClassification) return FrustumIntersection.INTERSECTING
+        if (!finiteRange(minX, maxX) || !finiteRange(minY, maxY) || !finiteRange(minZ, maxZ)) {
             return FrustumIntersection.INTERSECTING
         }
         var inside = true
