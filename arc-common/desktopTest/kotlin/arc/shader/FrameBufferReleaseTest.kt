@@ -1,17 +1,13 @@
 package arc.shader
 
-import arc.Arc
 import arc.ArcObjectProvider
 import arc.graphics.DrawBuffer
 import arc.graphics.Drawer
-import arc.graphics.DrawerMode
 import arc.graphics.RenderContext
 import arc.graphics.RenderTarget
 import arc.graphics.TextureSampler
-import arc.graphics.vertex.VertexBuffer
-import arc.graphics.vertex.VertexFormat
+import arc.graphics.vertex.VertexArrayBuffer
 import arc.texture.Texture
-import arc.util.provider.register
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,47 +27,62 @@ class FrameBufferReleaseTest {
     }
 
     @Test
+    fun reusesArrayForEveryBlit() {
+        val fixture = FrameFixture()
+        val frame = SimpleFrameBuffer(fixture.context, 8, 8, false)
+        try {
+            frame.render(0, 0)
+            assertEquals(0, fixture.uploads)
+            repeat(3) { frame.render() }
+            assertEquals(1, fixture.uploads)
+            assertEquals(3, fixture.draws)
+        } finally {
+            frame.cleanup()
+        }
+    }
+
+    @Test
     fun retriesAfterWriterCloseFails() {
         val fixture = FrameFixture()
-        fixture.withWriter {
-            val frame = SimpleFrameBuffer(fixture.context, 8, 8, false)
-            val failure = IllegalStateException(WRITER)
-            fixture.failures[WRITER] = failure
-            assertSame(failure, assertFailsWith<IllegalStateException> { frame.render() })
-            assertEquals(listOf(WRITER, GEOMETRY), fixture.releases)
+        val frame = SimpleFrameBuffer(fixture.context, 8, 8, false)
+        val failure = IllegalStateException(WRITER)
+        fixture.failures[WRITER] = failure
+        assertSame(failure, assertFailsWith<IllegalStateException> { frame.render() })
+        assertEquals(listOf(WRITER, GEOMETRY), fixture.releases)
 
-            fixture.failures.clear()
-            frame.render()
-            frame.cleanup()
-            assertEquals(listOf(WRITER, GEOMETRY, WRITER, GEOMETRY, SAMPLER, TARGET), fixture.releases)
-        }
+        fixture.failures.clear()
+        frame.render()
+        frame.cleanup()
+        assertEquals(listOf(WRITER, GEOMETRY, WRITER, GEOMETRY, SAMPLER, TARGET), fixture.releases)
     }
 
     @Test
     fun releasesEveryOwnedResource() {
         val fixture = FrameFixture()
-        fixture.withWriter {
-            val frame = SimpleFrameBuffer(fixture.context, 8, 8, false)
-            frame.render()
-            val geometry = IllegalStateException(GEOMETRY)
-            val sampler = IllegalArgumentException(SAMPLER)
-            val target = IllegalArgumentException(TARGET)
-            fixture.failures[GEOMETRY] = geometry
-            fixture.failures[SAMPLER] = sampler
-            fixture.failures[TARGET] = target
+        val frame = SimpleFrameBuffer(fixture.context, 8, 8, false)
+        frame.render()
+        val geometry = IllegalStateException(GEOMETRY)
+        val sampler = IllegalArgumentException(SAMPLER)
+        val target = IllegalArgumentException(TARGET)
+        fixture.failures[GEOMETRY] = geometry
+        fixture.failures[SAMPLER] = sampler
+        fixture.failures[TARGET] = target
 
-            val failure = assertFailsWith<IllegalStateException> { frame.cleanup() }
-            assertSame(geometry, failure)
-            assertEquals(listOf(sampler, target), failure.suppressedExceptions)
-            frame.cleanup()
-            assertFailsWith<IllegalStateException> { frame.clear() }
-            assertEquals(listOf(WRITER, GEOMETRY, SAMPLER, TARGET), fixture.releases)
-        }
+        val failure = assertFailsWith<IllegalStateException> { frame.cleanup() }
+        assertSame(geometry, failure)
+        assertEquals(listOf(sampler, target), failure.suppressedExceptions)
+        frame.cleanup()
+        assertFailsWith<IllegalStateException> { frame.clear() }
+        assertEquals(listOf(WRITER, GEOMETRY, SAMPLER, TARGET), fixture.releases)
     }
 }
 
 private class FrameFixture {
 
+    var uploads = 0
+        private set
+    var draws = 0
+        private set
     val releases = mutableListOf<String>()
     val failures = mutableMapOf<String, Throwable>()
 
@@ -86,7 +97,7 @@ private class FrameFixture {
         }
     }
 
-    private val geometry = proxy<VertexBuffer> { _, method ->
+    private val geometry = proxy<VertexArrayBuffer> { _, method ->
         check(method == CLEANUP || method == "close")
         release(GEOMETRY)
     }
@@ -96,7 +107,37 @@ private class FrameFixture {
         release(SAMPLER)
     }
 
-    private val drawer = proxy<Drawer> { _, method -> check(method == "draw") }
+    private val writer = proxy<DrawBuffer> { receiver, method ->
+        when (method) {
+            "addVertex", "setTexture" -> {
+                receiver
+            }
+            "buildArray" -> {
+                uploads++
+                geometry
+            }
+            "close" -> {
+                release(WRITER)
+            }
+            else -> {
+                error("Unexpected writer call: $method")
+            }
+        }
+    }
+
+    private val drawer = proxy<Drawer> { _, method ->
+        when (method) {
+            "begin" -> {
+                writer
+            }
+            "draw" -> {
+                draws++
+            }
+            else -> {
+                error("Unexpected drawer call: $method")
+            }
+        }
+    }
 
     val context = proxy<RenderContext> { _, method ->
         when (method) {
@@ -110,27 +151,9 @@ private class FrameFixture {
         }
     }
 
-    fun withWriter(block: () -> Unit) {
+    init {
         ArcObjectProvider.install()
         ArcObjectProvider.bootstrap()
-        val previous = Arc.single<DrawBuffer.Factory>()
-        val factory = object : DrawBuffer.Factory {
-
-            override fun create(mode: DrawerMode, format: VertexFormat, bufferSize: Int): DrawBuffer = proxy { receiver, method ->
-                when (method) {
-                    "addVertex", "setTexture" -> receiver
-                    "build" -> geometry
-                    "close" -> release(WRITER)
-                    else -> error("Unexpected writer call: $method")
-                }
-            }
-        }
-        ArcObjectProvider.register<DrawBuffer.Factory>(factory)
-        try {
-            block()
-        } finally {
-            ArcObjectProvider.register(previous)
-        }
     }
 
     private fun release(resource: String) {

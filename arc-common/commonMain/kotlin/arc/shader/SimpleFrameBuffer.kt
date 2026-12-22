@@ -1,10 +1,9 @@
 package arc.shader
 
-import arc.graphics.DrawBuffer
 import arc.graphics.DrawerMode
 import arc.graphics.RenderContext
 import arc.graphics.TextureSampling
-import arc.graphics.buildAndClose
+import arc.graphics.buildArrayAndClose
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 
@@ -22,7 +21,7 @@ class SimpleFrameBuffer(
     private val sampler = lazy { context.createSampler(TextureSampling.LINEAR) }
     private val geometry = lazy {
         val format = VertexFormat.builder().add(VertexFormatElement.POSITION).add(VertexFormatElement.UV).build()
-        DrawBuffer.of(DrawerMode.TRIANGLES, format, 30).buildAndClose {
+        context.drawer.begin(DrawerMode.TRIANGLES, format, QUAD_WORDS).buildArrayAndClose {
             addVertex(-1f, 1f, 0f).setTexture(0f, 1f)
             addVertex(-1f, -1f, 0f).setTexture(0f, 0f)
             addVertex(1f, -1f, 0f).setTexture(1f, 0f)
@@ -67,7 +66,7 @@ class SimpleFrameBuffer(
         checkOpen()
         require(width >= 0 && height >= 0)
         if (width == 0 || height == 0) return
-        context.beginScopedPass(setOf(0)).use {
+        context.beginScopedPass(FRAME_TEXTURE_UNITS).use {
             context.bindTarget(null)
             context.setViewport(0, 0, width, height)
             context.bindTexture(target.colorTexture)
@@ -108,3 +107,7 @@ class SimpleFrameBuffer(
         }
     }
 }
+
+// Six POSITION + UV vertices; DrawBuffer capacity is measured in four-byte words.
+private const val QUAD_WORDS = 30
+private val FRAME_TEXTURE_UNITS = setOf(0)
