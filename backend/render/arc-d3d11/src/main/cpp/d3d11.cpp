@@ -1,6 +1,8 @@
 #include "dxgi.hpp"
 #include "bufferCopy.hpp"
 #include "constantUpload.hpp"
+#include "layoutCache.hpp"
+#include <variant>
 #include "rawBufferViews.hpp"
 #include <bit>
 #include <d3d11_4.h>
@@ -25,7 +27,7 @@ namespace {
         ComPtr<ID3DBlob> code;
         ComPtr<ID3D11VertexShader> vertex;
         ComPtr<ID3D11PixelShader> pixel;
-        std::map<Bytes, ComPtr<ID3D11InputLayout>> layouts;
+        d3d::LayoutCache<std::monostate, ComPtr<ID3D11InputLayout>> layouts;
     };
 
     struct State {
@@ -338,13 +340,13 @@ struct Device : Surface {
         context->RSSetViewports(1, &viewport);
         context->RSSetScissorRects(1, &scissor);
 
-        const auto first = reinterpret_cast<const BYTE*>(layout.data());
-        auto& format = p.layouts[Bytes(first, first + layout.size() * sizeof(Attribute))];
-        if (!format) {
+        auto& format = p.layouts.resolve({{}, std::as_bytes(layout)}, [&] {
             auto input = elements<D3D11_INPUT_ELEMENT_DESC>(layout);
+            ComPtr<ID3D11InputLayout> value;
             DX(device->CreateInputLayout(input.data(), UINT(input.size()), p.code->GetBufferPointer(),
-                p.code->GetBufferSize(), &format));
-        }
+                p.code->GetBufferSize(), &value));
+            return value;
+        });
         context->IASetInputLayout(format.Get());
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY(d.topology));
         ID3D11Buffer* vertices[] = {buffers.at(d.vertex).resource.Get(), d.secondVertex ? buffers.at(d.secondVertex).resource.Get() : nullptr};
