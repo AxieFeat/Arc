@@ -40,7 +40,12 @@ class PostProcessing(
         val dependencies = if (depth != null) setOf(input, depth) else setOf(input)
         val fragment = shader(body, depth != null, probes)
         transient(name, output)
-        pass(name, dependencies, name) {
+        val units = when {
+            probes -> setOf(0, 1, 2, 3, 4)
+            depth != null -> setOf(0, 1)
+            else -> setOf(0)
+        }
+        pass(name, dependencies, name, textureUnits = units) {
             val color = get(input).colorTexture
             if (probes) {
                 val probe = environment.reflection

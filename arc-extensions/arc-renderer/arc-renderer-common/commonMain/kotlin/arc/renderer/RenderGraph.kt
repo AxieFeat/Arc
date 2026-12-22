@@ -50,13 +50,13 @@ class RenderGraph(private val context: RenderContext, private val setup: RenderG
         val current = checkNotNull(plan)
         features.forEach { (feature, enabled) -> if (enabled) feature.prepare(frame) }
         for (pass in current.passes) {
-            context.beginScopedPass().use {
+            context.beginScopedPass(pass.textureUnits).use {
                 val target = current.resources.getValue(pass.output)
                 if (pass.output !in current.external) {
                     context.bindTarget(target)
                     context.setViewport(0, 0, target?.width ?: frame.width, target?.height ?: frame.height)
                 }
-                pass.execute(PassScope(context, frame, pass.reads, current.resources))
+                pass.execute(PassScope(context, frame, pass, current))
             }
         }
     }
