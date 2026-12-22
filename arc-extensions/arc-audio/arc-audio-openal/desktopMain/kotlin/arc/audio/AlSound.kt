@@ -28,10 +28,6 @@ import java.nio.ShortBuffer
 
 internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
 
-    constructor(pcm: ShortBuffer, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
-
-    constructor(pcm: ShortArray, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
-
     private var buffer = 0
     private var source = 0
     private var onEnd: (Sound.() -> Unit)? = null
@@ -117,6 +113,10 @@ internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
             }
         }
     }
+
+    constructor(pcm: ShortBuffer, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
+
+    constructor(pcm: ShortArray, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
 
     private fun checkError() {
         val error = alGetError()
