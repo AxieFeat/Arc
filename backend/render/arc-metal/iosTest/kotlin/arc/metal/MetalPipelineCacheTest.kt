@@ -9,7 +9,7 @@ import kotlin.test.assertSame
 internal class MetalPipelineCacheTest {
 
     @Test
-    fun pipelinesFollowAttachmentFormatsAndSamplesNotDrawableSize() {
+    fun pipelinesFollowTargetFormats() {
         val builds = mutableListOf<MetalTargetFormats>()
         val cache = MetalPipelineCache { _, _, targets ->
             builds.add(targets)
@@ -30,7 +30,7 @@ internal class MetalPipelineCacheTest {
     }
 
     @Test
-    fun failureDoesNotCacheAPlaceholderAndExternalStatesStayUsable() {
+    fun failedBuildKeepsCacheUsable() {
         var fail = true
         val cache = MetalPipelineCache { _, _, _ ->
             check(!fail) { "compile" }

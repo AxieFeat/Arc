@@ -15,7 +15,7 @@ import kotlin.test.assertFailsWith
 internal class MetalTargetDescriptorTest {
 
     @Test
-    fun descriptorMatchesEachDepthAndStencilAttachmentAndSampleCount() {
+    fun descriptorMatchesAttachments() {
         val descriptor = MTLRenderPipelineDescriptor()
         val selections = listOf(
             MTLPixelFormatInvalid to MTLPixelFormatInvalid,
@@ -34,7 +34,7 @@ internal class MetalTargetDescriptorTest {
     }
 
     @Test
-    fun invalidTargetIsRejectedBeforePipelineCompilation() {
+    fun rejectsInvalidTargetEarly() {
         assertFailsWith<IllegalArgumentException> { metalViewFormats(MTLPixelFormatInvalid, MTLPixelFormatInvalid, 1u) }
         assertFailsWith<IllegalArgumentException> { metalViewFormats(MTLPixelFormatBGRA8Unorm, MTLPixelFormatInvalid, 0u) }
         assertFailsWith<UnsupportedOperationException> { metalViewFormats(MTLPixelFormatBGRA8Unorm, MTLPixelFormatBGRA8Unorm, 1u) }
