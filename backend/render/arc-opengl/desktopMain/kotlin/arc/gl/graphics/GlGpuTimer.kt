@@ -4,6 +4,11 @@ import arc.graphics.GpuTimer
 import org.lwjgl.opengl.GL.getCapabilities
 import org.lwjgl.opengl.GL33C as GL
 import org.lwjgl.opengl.GL44C
+import org.lwjgl.system.MemoryStack
+import org.lwjgl.system.MemoryUtil.memGetInt
+import org.lwjgl.system.MemoryUtil.memGetLong
+import org.lwjgl.system.MemoryUtil.memPutInt
+import org.lwjgl.system.MemoryUtil.memPutLong
 
 /** Uses timestamp counters rather than begin/end query targets, so independent timers can overlap. */
 internal class GlGpuTimer(
@@ -38,13 +43,17 @@ internal class GlGpuTimer(
     override fun poll(): Long? {
         checkOpen()
         if (!slots.hasPending) return null
-        // When a query buffer is bound, the address argument means a GPU buffer offset, not a CPU pointer.
-        val previous = if (queryBuffers) GL.glGetInteger(GL44C.GL_QUERY_BUFFER_BINDING) else 0
-        if (previous != 0) GL.glBindBuffer(GL44C.GL_QUERY_BUFFER, 0)
-        return try {
-            slots.poll(::available, ::value)
-        } finally {
-            if (previous != 0) GL.glBindBuffer(GL44C.GL_QUERY_BUFFER, previous)
+        return MemoryStack.stackPush().use { stack ->
+            // The four native getters are sequential. One aligned scalar avoids per-call NIO views.
+            val scratch = stack.nmalloc(Long.SIZE_BYTES, Long.SIZE_BYTES)
+            val previous = queryBuffer(scratch)
+            // While a query buffer is bound, the result address means a GPU offset rather than a CPU pointer.
+            if (previous != 0) GL.glBindBuffer(GL44C.GL_QUERY_BUFFER, 0)
+            try {
+                slots.poll({ available(it, scratch) }, { value(it, scratch) })
+            } finally {
+                if (previous != 0) GL.glBindBuffer(GL44C.GL_QUERY_BUFFER, previous)
+            }
         }
     }
 
@@ -60,9 +69,25 @@ internal class GlGpuTimer(
         GL.glQueryCounter(ids[index], GL.GL_TIMESTAMP)
     }
 
-    private fun available(index: Int): Boolean = GL.glGetQueryObjecti(ids[index], GL.GL_QUERY_RESULT_AVAILABLE) != GL.GL_FALSE
+    private fun queryBuffer(scratch: Long): Int {
+        if (!queryBuffers) return 0
+        // Preserve the scalar getter's zero default if a native query fails without writing its result.
+        memPutInt(scratch, 0)
+        GL.nglGetIntegerv(GL44C.GL_QUERY_BUFFER_BINDING, scratch)
+        return memGetInt(scratch)
+    }
 
-    private fun value(index: Int): Long = GL.glGetQueryObjectui64(ids[index], GL.GL_QUERY_RESULT)
+    private fun available(index: Int, scratch: Long): Boolean {
+        memPutInt(scratch, GL.GL_FALSE)
+        GL.nglGetQueryObjectiv(ids[index], GL.GL_QUERY_RESULT_AVAILABLE, scratch)
+        return memGetInt(scratch) != GL.GL_FALSE
+    }
+
+    private fun value(index: Int, scratch: Long): Long {
+        memPutLong(scratch, 0L)
+        GL.nglGetQueryObjectui64v(ids[index], GL.GL_QUERY_RESULT, scratch)
+        return memGetLong(scratch)
+    }
 
     private fun checkOpen() {
         check(!closed) { "GPU timer is closed" }

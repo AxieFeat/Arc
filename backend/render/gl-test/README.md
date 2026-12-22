@@ -45,3 +45,5 @@ Desktop OpenGL exposes `device.capabilities.timestamps` only with core 3.3 or AR
 Close the timer on its creating render thread. Releasing the active device also closes its outstanding timers. OpenGL ES timestamp capability is unchanged; desktop results do not imply support for ES disjoint timer queries.
 
 The [OpenGL 4.1 core specification, §6.1.7](https://registry.khronos.org/OpenGL/specs/gl/glspec41.core.pdf#page=345) guarantees that when the end timestamp is available, all earlier timestamp queries are available. Arc therefore tests just the end of the oldest pair before reading either counter.
+
+Use `JAVA_TOOL_OPTIONS=-Darc.tests.timerAllocations=true` with the EGL command to check warmed JVM heap allocation for completed results. The probe retains each nullable duration, so one boxed number per sample is allowed; native query reads should not construct additional NIO views. It takes the lowest of five 1,024-interval batches after nine warm-up batches and only waits for completion outside the measured region. Optionally add `-XX:-DoEscapeAnalysis` on HotSpot to expose temporary objects that a monomorphic microbenchmark could otherwise eliminate.
