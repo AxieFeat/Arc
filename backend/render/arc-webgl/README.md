@@ -1,6 +1,6 @@
 # WebGL2 canvas frames
 
-Use `webGL(canvas, program)` when Arc owns drawing state. Each frame binds Arc's program, vertex array and unit-zero texture once. The normal draw path does not query WebGL state. An empty draw does not update uniforms or submit a draw.
+Use `webGL(canvas, program)` when Arc owns drawing state. Each frame binds Arc's program, vertex array and unit-zero texture once. The normal draw path does not query WebGL state. An empty draw does not update uniforms or submit a draw. Consecutive draws with identical `scene` values share one uniform write per frame; changing any component updates it before the next draw.
 
 Pass `WebGlStateMode.SHARED` when returning the canvas to a host renderer:
 
