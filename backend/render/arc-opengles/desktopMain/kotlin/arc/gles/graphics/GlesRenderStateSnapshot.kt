@@ -21,6 +21,8 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
     private val sampleMasks = if (hasSampleMask) {
         IntArray(GLES20.glGetInteger(GLES31.GL_MAX_SAMPLE_MASK_WORDS)) { GLES30.glGetIntegeri(GLES31.GL_SAMPLE_MASK_VALUE, it) }
     } else null
+    private val offsetFactor = GLES20.glGetFloat(GLES20.GL_POLYGON_OFFSET_FACTOR)
+    private val offsetUnits = GLES20.glGetFloat(GLES20.GL_POLYGON_OFFSET_UNITS)
     private val enabled = BooleanArray(CAPABILITIES.size) { GLES20.glIsEnabled(CAPABILITIES[it]) }
     private val program = GLES20.glGetInteger(GLES30.GL_CURRENT_PROGRAM)
     private val vertexArray = GLES20.glGetInteger(GLES30.GL_VERTEX_ARRAY_BINDING)
@@ -98,6 +100,7 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         enabled.forEachIndexed { index, flag -> glesToggle(CAPABILITIES[index], flag) }
         if (hasSampleMask) glesToggle(GLES31.GL_SAMPLE_MASK, sampleMaskEnabled)
         GLES20.glSampleCoverage(sampleCoverage, sampleInvert)
+        GLES20.glPolygonOffset(offsetFactor, offsetUnits)
         sampleMasks?.forEachIndexed { index, value -> GLES31.glSampleMaski(index, value) }
 
         GLES30.glBlendFuncSeparate(blendSource, blendDestination, blendSourceAlpha, blendDestinationAlpha)
