@@ -11,7 +11,7 @@ interface RayTracingScene : AutoCloseable {
      * Place an instance in the scene.
      *
      * @param geometry Geometry prepared on the same device.
-     * @param transform Instance transform in world space.
+     * @param transform Finite invertible affine instance transform in world space.
      * @param id Instance identifier returned by intersections.
      * @param mask Visibility bits matched against the ray mask.
      *
