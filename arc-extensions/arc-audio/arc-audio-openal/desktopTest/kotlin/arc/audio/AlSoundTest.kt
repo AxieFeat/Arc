@@ -81,6 +81,35 @@ class AlSoundTest {
     }
 
     @Test
+    fun reportsDecoderSupportBeforeAnyPlayback() {
+        assertTrue(SoundLoader.WAV.isSupported)
+        assertTrue(SoundLoader.OGG.isSupported)
+        for (format in listOf(SoundFormat.MP3, SoundFormat.FLAC)) {
+            val unsupported = SoundLoader.of(format)
+            assertFalse(unsupported.isSupported)
+            assertEquals(format, unsupported.format)
+            assertFailsWith<UnsupportedOperationException> { unsupported.load(ByteArray(0)) }
+        }
+        assertTrue(engine.playing.isEmpty())
+    }
+
+    @Suppress("MagicNumber") // Sample widths exercised by the JDK PCM converter.
+    @Test
+    fun convertsUnsigned8BitAndSigned24BitPcm() {
+        for (bits in listOf(8, 24)) {
+            for (channels in 1..2) {
+                val wav = silence(bits, channels)
+                SoundLoader.WAV.load(wav).use { sound ->
+                    sound.play(volume = 0f, loop = true)
+                    assertTrue(sound in engine.playing)
+                }
+                assertFailsWith<IllegalArgumentException> { SoundLoader.WAV.load(wav.copyOf(wav.size - 1)) }
+            }
+        }
+        assertTrue(engine.playing.isEmpty())
+    }
+
+    @Test
     fun rejectsTruncatedDataWithoutLeavingAnActiveSource() {
         val wav = silence()
         assertFailsWith<IllegalArgumentException> { SoundLoader.WAV.load(wav.copyOf(wav.size - 1)) }
@@ -88,14 +117,20 @@ class AlSoundTest {
         assertTrue(engine.playing.isEmpty())
     }
 
-    @Suppress("MagicNumber") // The fixture uses the standard 44-byte PCM header and one mono channel.
-    private fun silence(): ByteArray {
-        val data = ByteBuffer.allocate(44 + 1600).order(ByteOrder.LITTLE_ENDIAN)
+    @Suppress("MagicNumber") // The fixture uses the standard 44-byte PCM header and 100 ms of silence at 8 kHz.
+    private fun silence(bits: Int = 16, channels: Int = 1): ByteArray {
+        val frameSize = bits / Byte.SIZE_BITS * channels
+        val byteCount = 800 * frameSize
+        val data = ByteBuffer.allocate(44 + byteCount).order(ByteOrder.LITTLE_ENDIAN)
         data.put("RIFF".toByteArray()).putInt(data.capacity() - 8)
         data.put("WAVEfmt ".toByteArray()).putInt(16)
-        data.putShort(1).putShort(1).putInt(8000).putInt(16000)
-        data.putShort(2).putShort(16)
-        data.put("data".toByteArray()).putInt(1600)
+        data.putShort(1).putShort(channels.toShort()).putInt(8000).putInt(8000 * frameSize)
+        data.putShort(frameSize.toShort()).putShort(bits.toShort())
+        data.put("data".toByteArray()).putInt(byteCount)
+        if (bits == Byte.SIZE_BITS) {
+            // Unsigned PCM silence is at the midpoint, not zero.
+            repeat(byteCount) { data.put(128.toByte()) }
+        }
 
         return data.array()
     }

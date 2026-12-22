@@ -18,11 +18,18 @@ interface SoundLoader {
     val format: SoundFormat
 
     /**
+     * Whether this backend supplies a decoder for [format]. A supported format may still
+     * reject invalid data or unsupported encodings and channel counts.
+     */
+    val isSupported: Boolean get() = true
+
+    /**
      * Load sound from bytes.
      *
      * @param bytes Bytes of sound.
      *
-     * @return Instance of [Sound].
+     * @return An owned sound. Close it to release backend resources.
+     * @throws UnsupportedOperationException If this backend does not supply the decoder.
      */
     fun load(bytes: ByteArray): Sound
 
@@ -31,7 +38,8 @@ interface SoundLoader {
      *
      * @param asset Asset with bytes of sound.
      *
-     * @return Instance of [Sound].
+     * @return An owned sound. Close it to release backend resources.
+     * @throws UnsupportedOperationException If this backend does not supply the decoder.
      */
     fun load(asset: AssetLike): Sound = load(asset.bytes)
 
