@@ -14,6 +14,7 @@ internal object GlfwRuntime {
 
     private val handlers = ArrayDeque<() -> Unit>()
     private var delivering = false
+    private var owner: Thread? = null
     private var users = 0
     private var previous: GLFWErrorCallback? = null
     private var callback: GLFWErrorCallback? = null
@@ -31,18 +32,26 @@ internal object GlfwRuntime {
                 if (callback != null) restoreCallback() else error.close()
                 throw failure
             }
+            owner = Thread.currentThread()
+        } else {
+            checkThread()
         }
         users++
     }
 
+    fun checkThread() {
+        check(owner === Thread.currentThread()) { "GLFW belongs to the window thread" }
+    }
+
     fun release() {
-        check(users > 0) { "GLFW is not initialized" }
+        checkThread()
         if (--users != 0) return
 
         handlers.clear()
         try {
             glfwTerminate()
         } finally {
+            owner = null
             restoreCallback()
         }
     }

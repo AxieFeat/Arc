@@ -56,12 +56,8 @@ class EglGlesWindow(
         return true
     }
 
-    override fun close() {
-        try {
-            context.close()
-        } finally {
-            super.close()
-        }
+    override fun detachContext() {
+        context.close()
     }
 
     override fun swapBuffers() = context.swapBuffers()
