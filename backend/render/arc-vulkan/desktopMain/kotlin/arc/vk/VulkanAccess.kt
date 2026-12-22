@@ -26,6 +26,10 @@ class VulkanAccess(owner: GraphicsDevice, version: Int) {
     private val gpu = context.gpu
     val handle get() = gpu.handle
     val physical get() = gpu.physical.handle
+
+    /** Unique submission serial for the current frame's transient descriptor pools. */
+    val recordingSerial get() = gpu.serial
+
     /**
      * Borrow the command buffer for immediate external recording. Reacquire it after using Arc draw commands.
      * Native recording can replace graphics bindings, so the next Arc draw must re-emit its state.

@@ -39,6 +39,7 @@ internal class VkRayProgram(
     private var layout = VK.VK_NULL_HANDLE
     private var handle = VK.VK_NULL_HANDLE
     private var closed = false
+    private val bindings = RayDescriptorCache()
     override var table: RayTable? = null
         private set
 
@@ -75,17 +76,7 @@ internal class VkRayProgram(
         val command = driver.command
         val (width, height) = driver.extent(target)
         MemoryStack.stackPush().use { stack ->
-            val set = driver.descriptorSet(stack, descriptors)
-            val writes = VkWriteDescriptorSet.calloc(types.size, stack)
-            for (i in types.indices) {
-                writes[i].`sType$Default`().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i])
-            }
-            val top = VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).`sType$Default`()
-                .pAccelerationStructures(stack.longs(scene.structure.handle))
-            writes[0].pNext(top)
-            writes[1].pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(driver.storage(target)).imageLayout(VK.VK_IMAGE_LAYOUT_GENERAL))
-            writes[2].pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(driver.storage(storage)).range(storage.size))
-            VK.vkUpdateDescriptorSets(device, writes, null)
+            val set = descriptorSet(stack, scene, target, storage)
             owner.barrier(stack, command)
             VK.vkCmdBindPipeline(command, point, handle)
             VK.vkCmdBindDescriptorSets(command, point, layout, 0, stack.longs(set), null)
@@ -98,6 +89,31 @@ internal class VkRayProgram(
             owner.barrier(stack, command)
             driver.publish(target)
         }
+    }
+
+    private fun descriptorSet(stack: MemoryStack, scene: VkScene, target: StorageImage, storage: GraphicsBuffer): Long {
+        val serial = driver.recordingSerial
+        val topHandle = scene.structure.handle
+        // Still prepare every resource: image layout, buffer renaming and initialized ranges can change between dispatches.
+        val image = driver.storage(target)
+        val buffer = driver.storage(storage)
+        val cached = bindings.find(serial, topHandle, image, buffer, storage.size)
+        if (cached != VK.VK_NULL_HANDLE) return cached
+
+        bindings.prepare(serial, topHandle, image, buffer, storage.size)
+        val set = driver.descriptorSet(stack, descriptors)
+        val writes = VkWriteDescriptorSet.calloc(types.size, stack)
+        for (i in types.indices) {
+            writes[i].`sType$Default`().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i])
+        }
+        val top = VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).`sType$Default`()
+            .pAccelerationStructures(stack.longs(topHandle))
+        writes[0].pNext(top)
+        writes[1].pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(image).imageLayout(VK.VK_IMAGE_LAYOUT_GENERAL))
+        writes[2].pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer).range(storage.size))
+        VK.vkUpdateDescriptorSets(device, writes, null)
+        bindings.publish(set)
+        return set
     }
 
     override fun close() {
