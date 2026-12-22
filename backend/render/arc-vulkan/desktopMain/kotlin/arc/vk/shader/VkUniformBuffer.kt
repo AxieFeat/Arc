@@ -16,8 +16,6 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
     })
     private var writer: UniformWriteStaging? = null
     private var storage: VulkanBuffer? = null
-    private var first = 0
-    private var end = size
     private var lastUse = 0L
 
     override val canRelease get() = writer?.writing != true
@@ -30,43 +28,45 @@ internal class VkUniformBuffer(override val size: Int) : VkResource(), UniformBu
         checkOpen()
         writer?.checkIdle()
         require(data.remaining() <= size) { "Uniform update exceeds capacity $size" }
-        val source = data.nioView()
-        if (source.hasRemaining()) {
-            this.data.put(0, source, source.position(), source.remaining())
-            markDirty(0, source.remaining())
-        }
+        staging().copy(data.nioView())
     }
 
     override fun update(size: Int, data: PlatformBuffer.() -> Unit) = update(0, size, data)
 
     override fun update(offset: Int, size: Int, data: PlatformBuffer.() -> Unit) {
         checkOpen()
-        val staging = writer ?: UniformWriteStaging().also { writer = it }
-        val written = staging.write(this.data, offset, size, data)
-        if (written > 0) markDirty(offset, written)
+        staging().write(offset, size, data)
     }
 
-    private fun markDirty(offset: Int, bytes: Int) {
-        first = minOf(first, offset)
-        end = maxOf(end, offset + bytes)
-    }
+    private fun staging(): UniformWriteStaging = writer ?: UniformWriteStaging(data).also { writer = it }
 
     fun useHandle(): Long {
         checkOpen()
-        if (first < end) {
-            val old = storage
+        val changes = writer
+        val old = storage
+        if (old == null || changes?.dirty == true) {
             if (old == null || lastUse > device.completed) {
-                storage = VulkanBuffer(device, size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
-                if (old != null) device.defer(old::cleanup)
-                first = 0
-                end = size
+                publishFull(old)
+            } else {
+                val start = checkNotNull(changes).first
+                old.write(data.slice(start, changes.end - start), offset = start)
             }
-            storage!!.write(data.slice(first, end - first), offset = first)
-            first = size
-            end = 0
+            changes?.markPublished()
         }
         lastUse = device.serial
-        return storage!!.handle
+        return checkNotNull(storage).handle
+    }
+
+    private fun publishFull(old: VulkanBuffer?) {
+        val replacement = VulkanBuffer(device, size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
+        try {
+            replacement.write(data)
+        } catch (failure: Throwable) {
+            replacement.cleanup()
+            throw failure
+        }
+        storage = replacement
+        if (old != null) device.defer(old::cleanup)
     }
 
     override fun bind() {

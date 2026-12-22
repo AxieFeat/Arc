@@ -18,7 +18,12 @@ internal object VulkanUniformChecks {
         void main() { color = tint; }
     """
 
-    fun verifyWriterRollback(application: Application) {
+    fun verify(application: Application) {
+        verifyWriterRollback(application)
+        VulkanUniformBlockChecks.verify(application)
+    }
+
+    private fun verifyWriterRollback(application: Application) {
         val context = application.renderContext
         DriverLifetime().use { lifetime ->
             val shader = lifetime.acquire { VulkanDrawChecks.compile(VERTEX, FRAGMENT) }

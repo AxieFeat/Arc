@@ -90,7 +90,7 @@ class VulkanRenderTest {
         VulkanNamedUniformChecks.verifyDynamic(application)
         VulkanPushChecks.verifyPush(application)
         VulkanGeometryChecks.verifyStreamBindings(application)
-        VulkanUniformChecks.verifyWriterRollback(application)
+        VulkanUniformChecks.verify(application)
         VulkanDrawChecks.renderFrames(application)
         VulkanStateChecks.verifyScreenshot(application, directory)
         VulkanStateChecks.testState(application, directory)
