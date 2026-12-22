@@ -36,7 +36,9 @@ fun main() {
 
     val thread = Thread.currentThread().threadId()
     val expected = base.withInstances(instance)
-    check(expected.streams.map { stream -> stream.attributes.map { it.location } } == listOf(listOf(0, 1, 2), listOf(3, 4, 5, 6, 7)))
+    val vertexLocations = (0 until 3).toList()
+    val instanceLocations = (3 until 8).toList()
+    check(expected.streams.map { stream -> stream.attributes.map { it.location } } == listOf(vertexLocations, instanceLocations))
 
     repeat(4) { round ->
         val before = allocations.getThreadAllocatedBytes(thread)

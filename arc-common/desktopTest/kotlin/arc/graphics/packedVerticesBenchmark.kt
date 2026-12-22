@@ -7,6 +7,7 @@ import java.lang.management.ManagementFactory
 
 private const val VERTICES = 8_192
 private const val BATCHES = 100
+private const val ROUNDS = 5
 
 /**
  * Measures packing reusable CPU storage, not uploading or drawing. Pass `common` or `native` and
@@ -33,7 +34,7 @@ fun main(args: Array<String>) {
     timer.isThreadCpuTimeEnabled = true
     val bytes = VERTICES * format.nextOffset
     factory.create(DrawerMode.TRIANGLES, format, bytes / Float.SIZE_BYTES).use { writer ->
-        repeat(5) { round ->
+        repeat(ROUNDS) { round ->
             val before = timer.currentThreadCpuTime
             repeat(BATCHES) { batch ->
                 writer.clear()
@@ -41,7 +42,7 @@ fun main(args: Array<String>) {
                     val x = index.toFloat()
                     writer.addVertex(x, batch.toFloat(), -x)
                         .setTexture(0f, 1f)
-                        .setColor(index, batch, 0, 0xff)
+                        .setColor(index, batch, 0, alpha = 0xff)
                         .setNormal(0f, 1f, 0f)
                 }
                 val packed = writer.finish()
