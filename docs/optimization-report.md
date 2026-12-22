@@ -635,3 +635,29 @@ strict audit over 1,144 Kotlin files with zero findings.
 All software-driver measurements above describe these explicit workloads;
 physical desktop/mobile/Apple GPU performance and remaining platform-specific
 compatibility must be tested on their own hardware.
+
+The allocation-free pixel clipping path returns an existing immutable
+rectangle only when all four result coordinates/extents match. In a real
+Vulkan fixture with 840 draws and 31 clears, temporary intersection
+objects fell from 817 to three, without changing any of the 503 native
+scissor commands. A separate 64-draw/24-pass probe saved 2,048 heap bytes;
+4 common intersection tests and 48 native Vulkan tests passed, including
+extreme coordinates, clipping, emptiness and exact pixel readbacks.
+
+WebGPU device loss is tracked when the real `GPUDevice.lost` promise
+settles, even when the canvas configuration still returns the dead
+GPUDevice. In browser regressions both idle and mid-frame loss now prevent
+post-loss attempts to draw, allocate uniforms, end a pass or submit.
+Replacing a renderer neither reports the old error nor affects the live
+replacement's red readback. The 45-test real Chromium suite passed with
+unchanged live-device call counts and pixel hashes.
+
+ForwardRenderer chooses automatic instance shader locations from the
+mesh's immutable vertex layout, not a mutable source buffer format. A
+valid explicit-location collision falls back to two scalar draws; a
+nonoverlapping explicit location and trailing-padding snapshot still
+batch into one draw. On GL, GLES and Vulkan this removed 27,216 divergent
+pixels and a Vulkan missing-input diagnostic; 12 native comparisons
+matched scalar draws exactly. All 18 original S14 PNGs remained identical.
+The automatic stream must fit available bindings, attribute locations,
+stride alignment and byte limits before batching is attempted.
