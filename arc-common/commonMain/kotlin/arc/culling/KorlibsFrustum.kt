@@ -11,6 +11,8 @@ internal class KorlibsFrustum : Frustum {
     // Six inward-facing clip planes, four coefficients each. Normalization is unnecessary for AABB tests.
     private val planes = FloatArray(24)
     private val matrixColumns = FloatArray(16)
+    private val classificationPlanes = DoubleArray(24)
+    private var validClassification = false
 
     override fun isBoxInFrustum(aabb: AABB): Boolean = isBoxInFrustum(
         aabb.min.x, aabb.min.y, aabb.min.z,
@@ -33,8 +35,34 @@ internal class KorlibsFrustum : Frustum {
         return true
     }
 
+    override fun classifyBox(
+        minX: Float, minY: Float, minZ: Float,
+        maxX: Float, maxY: Float, maxZ: Float
+    ): FrustumIntersection {
+        if (!validClassification || !finiteBounds(minX, minY, minZ, maxX, maxY, maxZ)) return FrustumIntersection.INTERSECTING
+        var inside = true
+        for (i in classificationPlanes.indices step 4) {
+            val x = classificationPlanes[i]
+            val y = classificationPlanes[i + 1]
+            val z = classificationPlanes[i + 2]
+            val offset = classificationPlanes[i + 3]
+            val xMin = x * minX
+            val xMax = x * maxX
+            val yMin = y * minY
+            val yMax = y * maxY
+            val zMin = z * minZ
+            val zMax = z * maxZ
+            val farthest = maxOf(xMin, xMax) + maxOf(yMin, yMax) + maxOf(zMin, zMax) + offset
+            if (farthest < 0.0) return FrustumIntersection.OUTSIDE
+            val nearest = minOf(xMin, xMax) + minOf(yMin, yMax) + minOf(zMin, zMax) + offset
+            if (nearest < 0.0) inside = false
+        }
+        return if (inside) FrustumIntersection.INSIDE else FrustumIntersection.INTERSECTING
+    }
+
     override fun update(matrix: Matrix4) {
         matrix.copyToColumns(matrixColumns)
+        validClassification = matrixColumns.all { it.isFinite() } && matrixColumns.any { it != 0f }
         for (axis in 0..2) {
             for (column in 0..3) {
                 val offset = column * COLUMN_SIZE
@@ -42,7 +70,17 @@ internal class KorlibsFrustum : Frustum {
                 val value = matrixColumns[offset + axis]
                 planes[axis * 8 + column] = clip + value
                 planes[axis * 8 + 4 + column] = clip - value
+                classificationPlanes[axis * 8 + column] = clip.toDouble() + value
+                classificationPlanes[axis * 8 + 4 + column] = clip.toDouble() - value
             }
         }
     }
 }
+
+
+private fun finiteBounds(
+    minX: Float, minY: Float, minZ: Float,
+    maxX: Float, maxY: Float, maxZ: Float
+): Boolean = minX.isFinite() && minY.isFinite() && minZ.isFinite() &&
+    maxX.isFinite() && maxY.isFinite() && maxZ.isFinite() &&
+    minX <= maxX && minY <= maxY && minZ <= maxZ
