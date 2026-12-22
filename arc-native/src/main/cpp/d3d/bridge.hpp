@@ -114,6 +114,15 @@ JNI_CALL(jbyteArray, read, jint id, jint offset, jint size) {
     });
 } catch (const PendingArrayRead&) { return nullptr; } FAILURE(nullptr)
 
+JNI_CALL(void, readInto, jint id, jint offset, jbyteArray output, jint destinationOffset, jint size) {
+    require(output && offset >= 0 && size >= 0 && destinationOffset >= 0 &&
+        destinationOffset <= env->GetArrayLength(output) - size, "Invalid destination or source range");
+    if (size == 0) return;
+    gpu().read(id, offset, size, [&](const BYTE* source, UINT length) {
+        writeBytes(env, output, destinationOffset, length, source);
+    });
+} catch (const PendingArrayRead&) { } FAILURE()
+
 JNI_CALL(void, texture, jint id, jint width, jint height, jboolean depth, jbyteArray pixels) {
     require(width > 0 && height > 0, "Invalid texture dimensions");
     if (!pixels) {
