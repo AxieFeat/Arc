@@ -281,12 +281,12 @@ struct Rays : Commands {
             });
         });
         auto address = top.resource->GetGPUVirtualAddress();
-        list->SetComputeRootSignature(rayRoot.Get());
-        list->SetComputeRootShaderResourceView(0, address);
-        list->SetComputeRoot32BitConstants(1, UINT(data.size()), data.data(), 0);
-        list->SetComputeRootDescriptorTable(2, gpuDescriptor(table));
+        computeSignature(rayRoot.Get());
+        bindings.compute.bindResource(0, address, [&] { list->SetComputeRootShaderResourceView(0, address); });
+        computeConstants(1, data);
+        computeTable(2, table);
         if (shader.query) {
-            list->SetPipelineState(shader.query.Get());
+            setPipeline(shader.query.Get());
             list->Dispatch(queryGroups(target.storageWidth), queryGroups(target.storageHeight), 1);
         } else {
             const auto start = shader.table->GetGPUVirtualAddress();
@@ -297,7 +297,7 @@ struct Rays : Commands {
             desc.Width = target.storageWidth;
             desc.Height = target.storageHeight;
             desc.Depth = 1;
-            rayList->SetPipelineState1(shader.pipeline.Get());
+            bindings.pipeline.bind({shader.pipeline.Get(), true}, [&] { rayList->SetPipelineState1(shader.pipeline.Get()); });
             rayList->DispatchRays(&desc);
         }
         synchronize();
