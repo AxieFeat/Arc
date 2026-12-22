@@ -14,5 +14,9 @@ kotlin {
             api(projects.arcCommon)
             implementation(libs.kotlinx.coroutines)
         }
+        wasmJsTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutinesTest)
+        }
     }
 }
