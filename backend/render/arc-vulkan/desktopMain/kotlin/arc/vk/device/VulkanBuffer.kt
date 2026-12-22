@@ -71,17 +71,19 @@ internal class VulkanBuffer(
     }
 
     fun write(data: ByteBuffer, bytes: Int = data.remaining(), offset: Int = 0) {
-        require(offset >= 0 && bytes <= size - offset && bytes <= data.remaining())
+        require(bytes in 0..data.remaining() && offset >= 0 && offset <= size - bytes) { "Invalid mapped buffer write" }
+        if (bytes == 0) return
         mapped.put(offset, data, data.position(), bytes)
-        vmaFlushAllocation(device.allocator, allocation, offset.toLong(), bytes.toLong())
+        vkCheck(vmaFlushAllocation(device.allocator, allocation, offset.toLong(), bytes.toLong()), "Flush mapped buffer write")
     }
 
     fun flush(bytes: Int) {
-        vmaFlushAllocation(device.allocator, allocation, 0, bytes.toLong())
+        require(bytes in 0..size) { "Flush exceeds mapped buffer capacity" }
+        if (bytes > 0) vkCheck(vmaFlushAllocation(device.allocator, allocation, 0, bytes.toLong()), "Flush mapped buffer")
     }
 
     fun invalidate() {
-        vmaInvalidateAllocation(device.allocator, allocation, 0, size.toLong())
+        vkCheck(vmaInvalidateAllocation(device.allocator, allocation, 0, size.toLong()), "Invalidate mapped buffer")
     }
 
     override fun cleanup() {
