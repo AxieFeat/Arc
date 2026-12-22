@@ -53,3 +53,14 @@ works with the existing camera clip-volume convention and treats nonfinite or
 inverted box coordinates conservatively. Legacy custom Frustum implementations
 can continue implementing only binary visibility; potentially visible boxes
 then classify as INTERSECTING.
+
+Run `./gradlew :arc-samples:benchmarkFrustumHierarchy` for the CPU-only
+hierarchical fixture. It covers a 49×49 grid with eight occupied sections per
+column (19,208 sections). Both paths selected exactly 5,884 sections. The
+hierarchical path performed 2,401 parent classifications and 1,104 fallback
+section tests instead of 19,208 section tests. On Linux/JDK 21, the median
+of five warmed 100-iteration rounds was 197,311 ns for binary tests and
+79,970 ns for the hierarchy (2.47× in this fixture). Parent classifications
+cost more than binary tests individually; sparsely populated or heavily
+intersecting hierarchies may not benefit. These CPU results do not measure
+terrain generation, mesh drawing or FPS.

@@ -512,3 +512,12 @@ tasks.register<JavaExec>("benchmarkShadowMaps") {
     mainClass.set("arc.samples.ShadowAllocationBenchmarkKt")
     jvmArgs("-Xms192m", "-Xmx192m", "-Xbatch", "-XX:ActiveProcessorCount=2")
 }
+
+tasks.register<JavaExec>("benchmarkFrustumHierarchy") {
+    group = "verification"
+    description = "Compare CPU binary section tests with hierarchical frustum containment"
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, inputRuntime)
+    mainClass.set("arc.samples.FrustumHierarchyBenchmarkKt")
+    jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
+}
