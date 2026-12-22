@@ -94,3 +94,17 @@ The CI sequence has successfully executed Detekt, the real Windows native DLL bu
 - Virtual display resources now use transactional acquisition and exactly-once cleanup; six vertices occupy 120 bytes instead of 1,024 allocated bytes. Scalar double ray/intersection calculations preserve finite tiny/large scale and affine shear. Eleven CPU checks and two real Mesa GL/GLES render-and-sample checks passed; all 64 RGBA pixels per backend matched, prior framebuffer/program restored, closed operations reject.
 
 Hosted Detekt, the actual Windows native bridge build and Maven staging succeeded at the earlier integration tip 6da12c2. Both arc-core-desktop and arc-common-desktop from the exact published snapshot were independently downloaded and checked for archive integrity. This does not yet prove the entire external publication has finished. The full wrapper recovered a missing JSpecify test compiler dependency in both GL suites; the explicit pinned dependency fixes the actual compile error without changing test code.
+
+Terrain neighbor refresh now inspects only the relevant face or edge of each
+section, checks top and bottom levels independently, and skips middle levels
+once same-section occupancy is established. For a section with eight loaded
+neighbors, the maximum candidate positions visited fall from 32,768 to 1,088;
+the set of dirty sections is represented as a primitive bitmask and rebuilt
+in ascending order. Two regression tests compared 960 direction/occupancy
+cases against an exhaustive scan and explicitly checked diagonal corners.
+Run `./gradlew :demos:terrain:benchmarkBoundaries` for the CPU-only fixture:
+128 synthetic 4,096-cell sections, eight directions, identical mask sum 2,398.
+The warmed five-round medians were 5,145,180 ns for an exhaustive index-based
+scan and 102,874 ns for the restricted scan. This fixture uses occupancy
+markers rather than real block models, and excludes neighbor meshing, uploads,
+GPU rendering and frame rate.

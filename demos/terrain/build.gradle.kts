@@ -50,3 +50,11 @@ tasks.register<JavaExec>("runDemo") {
     systemProperty("arc.demo.profileGeneration", providers.gradleProperty("arc.demo.profileGeneration").getOrElse("false"))
     providers.gradleProperty("arc.demo.frames").orNull?.let { systemProperty("arc.demo.frames", it) }
 }
+
+tasks.register<JavaExec>("benchmarkBoundaries") {
+    group = "verification"
+    description = "Measure CPU column-boundary occupancy scans"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("arc.demo.world.chunk.BoundaryMaskBenchmarkKt")
+    jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
+}
