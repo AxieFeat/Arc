@@ -35,7 +35,7 @@ internal data class SimpleCubeFace(
         }
 
         override fun setCull(cullable: Boolean): CubeFace.Builder {
-            isCullable = true
+            isCullable = cullable
 
             return this
         }

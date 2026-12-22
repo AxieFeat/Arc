@@ -78,7 +78,7 @@ class World : AutoCloseable {
         chunk.setBlock(x and 15, y, z and 15, model)
     }
 
-    fun setBlockAndUpdateChunk(x: Int, y: Int, z: Int, model: Model? = generator.model()) {
+    fun setBlockAndUpdateChunk(x: Int, y: Int, z: Int, model: Model? = generator.terrain) {
         if (y !in 0..255) return
 
         val chunkX = x shr 4

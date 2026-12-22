@@ -1,17 +1,29 @@
 package arc.demo.world
 
-import arc.demo.world.chunk.Chunk
-import arc.model.Face
-import arc.model.Model
-import arc.model.cube.Cube
-import arc.model.cube.CubeFace
 import arc.demo.world.block.Blocks
+import arc.demo.world.block.VoxelModel
+import arc.demo.world.chunk.Chunk
+import arc.model.cube
+import arc.model.faces
+import arc.model.model
 import de.articdive.jnoise.core.api.functions.Interpolation
 import de.articdive.jnoise.generators.noisegen.perlin.PerlinNoiseGenerator
 
 internal class TerrainGenerator {
 
     private val noise = PerlinNoiseGenerator.newBuilder().setInterpolation(Interpolation.COSINE).build()
+
+    // Build the terrain tile once. Each cell only takes a translated placement of this template.
+    val terrain = VoxelModel.snapshot(model(Blocks.texture) {
+        cube {
+            setFrom(0f, 0f, 0f)
+            setTo(1f, 1f, 1f)
+            faces {
+                setUvMin(0, 0)
+                setUvMax(16, 16)
+            }
+        }
+    })
 
     fun populate(chunk: Chunk) {
         val scale = 0.05
@@ -26,7 +38,7 @@ internal class TerrainGenerator {
                     .coerceIn(1, maxHeight)
 
                 for (y in 0 until height) {
-                    chunk.setBlock(localX, y, localZ, model())
+                    chunk.setBlock(localX, y, localZ, terrain)
                 }
             }
         }
@@ -36,28 +48,5 @@ internal class TerrainGenerator {
         val value = noise.evaluateNoise(x, y)
 
         return (value + 1.0) / 2.0
-    }
-
-    fun model() = Model.builder()
-        .addCube(
-            Cube.builder()
-                .setFrom(0f, 0f, 0f)
-                .setTo(1f, 1f, 1f)
-                .addFace(Face.NORTH, defaultFace())
-                .addFace(Face.SOUTH, defaultFace())
-                .addFace(Face.WEST, defaultFace())
-                .addFace(Face.EAST, defaultFace())
-                .addFace(Face.UP, defaultFace())
-                .addFace(Face.DOWN, defaultFace())
-                .build()
-        )
-        .setTexture(Blocks.texture)
-        .build()
-
-    private fun defaultFace(): CubeFace {
-        return CubeFace.builder()
-            .setUvMin(0, 0)
-            .setUvMax(16, 16)
-            .build()
     }
 }

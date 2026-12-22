@@ -6,6 +6,7 @@ import arc.demo.font.FontLoader
 import arc.demo.input.ScreenshotBind
 import arc.demo.shader.ShaderContainer
 import arc.demo.shader.VertexFormatContainer
+import arc.demo.world.TerrainGenerationBenchmark
 import arc.demo.world.World
 import arc.demo.world.verifyBoundary
 import arc.files.classpath
@@ -169,6 +170,10 @@ object TerrainScreen : Screen("terrain") {
     }
 
     fun verifyBoundary() = world.verifyBoundary()
+
+    internal fun profileGeneration() {
+        TerrainGenerationBenchmark.run(world)
+    }
 
     override fun release() {
         player.close()

@@ -3,6 +3,7 @@ package arc.demo.world.chunk
 import arc.demo.VoxelGame
 import arc.demo.world.WorldModelDispatcher
 import arc.demo.world.block.Block
+import arc.demo.world.block.placedAt
 import arc.math.AABB
 import arc.model.Model
 import korlibs.math.geom.Vector3F
@@ -38,13 +39,12 @@ class ChunkSection(
             val worldY = sectionY * 16 + y
             val worldZ = chunk.z * 16 + z
 
-            model.translate(worldX.toFloat(), worldY.toFloat(), worldZ.toFloat())
             blocks[index] = Block(
                 this,
                 worldX,
                 worldY,
                 worldZ,
-                model,
+                model.placedAt(worldX, worldY, worldZ),
                 AABB.of(
                     Vector3F(worldX.toFloat(), worldY.toFloat(), worldZ.toFloat()),
                     Vector3F(worldX.toFloat() + 1f, worldY.toFloat() + 1f, worldZ.toFloat() + 1f)

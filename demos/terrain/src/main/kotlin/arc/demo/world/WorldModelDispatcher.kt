@@ -1,6 +1,7 @@
 package arc.demo.world
 
 import arc.demo.world.block.Block
+import arc.demo.world.block.VoxelModel
 import arc.graphics.DrawBuffer
 import arc.graphics.Drawer
 import arc.graphics.DrawerMode
@@ -78,10 +79,19 @@ class WorldModelDispatcher(
                 val z = block.z
                 if (isBlocked(x + dx.toInt(), y + dy.toInt(), z + dz.toInt())) continue
 
-                for (cube in block.model.cubes) {
+                val placement = block.model as? VoxelModel
+                val model = placement?.geometry ?: block.model
+                val offsetX = placement?.offsetX ?: 0f
+                val offsetY = placement?.offsetY ?: 0f
+                val offsetZ = placement?.offsetZ ?: 0f
+                for (cube in model.cubes) {
                     val region = cube.faces[face] ?: continue
-                    val (x1, y1, z1) = cube.from
-                    val (x2, y2, z2) = cube.to
+                    val x1 = cube.from.x + offsetX
+                    val y1 = cube.from.y + offsetY
+                    val z1 = cube.from.z + offsetZ
+                    val x2 = cube.to.x + offsetX
+                    val y2 = cube.to.y + offsetY
+                    val z2 = cube.to.z + offsetZ
                     val uMin = region.uvMin.x.toFloat() / texture.width
                     val vMin = region.uvMin.y.toFloat() / texture.height
                     val uMax = region.uvMax.x.toFloat() / texture.width
@@ -90,7 +100,7 @@ class WorldModelDispatcher(
                     visibleFaces++
 
                     // Repeating a whole tile is safe. Atlas regions and AO gradients need their own corners.
-                    val full = block.model.cubes.size == 1 && x1 == x.toFloat() && y1 == y.toFloat() && z1 == z.toFloat() &&
+                    val full = model.cubes.size == 1 && x1 == x.toFloat() && y1 == y.toFloat() && z1 == z.toFloat() &&
                             x2 == x + 1f && y2 == y + 1f && z2 == z + 1f
                     val repeats = uMin == 0f && vMin == 0f && uMax == 1f && vMax == 1f
                     if (full && repeats && cube.lightLevel.toInt() == 0 && ao.all { it == 0f }) {
@@ -143,7 +153,8 @@ class WorldModelDispatcher(
         for (block in cubes) {
             if (block == null) continue
             val atlas = world.atlas(block.model)
-            faces[atlas] = faces.getOrElse(atlas) { 0 } + block.model.cubes.sumOf { it.faces.size }
+            val geometry = (block.model as? VoxelModel)?.geometry ?: block.model
+            faces[atlas] = faces.getOrElse(atlas) { 0 } + geometry.cubes.sumOf { it.faces.size }
         }
         for (removed in geometry.keys - faces.keys) {
             geometry.remove(removed)?.close()
