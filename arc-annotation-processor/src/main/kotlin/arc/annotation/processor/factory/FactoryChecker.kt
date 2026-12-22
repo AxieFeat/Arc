@@ -15,17 +15,16 @@ object FactoryChecker : ContextualVisitor() {
 
     @OptIn(KspExperimental::class)
     override fun visitClassDeclaration(classDeclaration: KSClassDeclaration, data: VisitorContext) {
-        val parent = classDeclaration.parentDeclaration
-        if (parent == null || parent !is KSClassDeclaration) fail(classDeclaration, "Must be a member type")
-        if (classDeclaration.classKind != ClassKind.INTERFACE) fail(classDeclaration, "Must be an interface")
-        if (!classDeclaration.isAnnotationPresent(ApiStatus.Internal::class) &&
-            !classDeclaration.isAnnotationPresent(InternalApi::class)
-        ) fail(classDeclaration, "Must be marked with @ApiStatus.Internal or @InternalApi")
-        if (classDeclaration.getDeclaredProperties().count() != 0) fail(classDeclaration, "Must not have properties")
-        if (classDeclaration.getDeclaredFunctions().count() == 0) fail(classDeclaration, "Must have at least one factory function")
-    }
+        fun report(message: String) {
+            data.logger.error("Type factory ${classDeclaration.simpleName.asString()} $message.", classDeclaration)
+        }
 
-    private fun fail(type: KSClassDeclaration, message: String) {
-        error("Type factory ${type.simpleName.asString()} is invalid! $message!")
+        if (classDeclaration.parentDeclaration !is KSClassDeclaration) report("must be a member type")
+        if (classDeclaration.classKind != ClassKind.INTERFACE) report("must be an interface")
+        if (!classDeclaration.isAnnotationPresent(InternalApi::class) && !classDeclaration.isAnnotationPresent(ApiStatus.Internal::class)) {
+            report("must be marked with @InternalApi or @ApiStatus.Internal")
+        }
+        if (classDeclaration.getDeclaredProperties().any()) report("must not declare properties")
+        if (classDeclaration.getDeclaredFunctions().none()) report("must declare at least one factory function")
     }
 }

@@ -37,6 +37,8 @@ annotations = { group = "org.jetbrains", name = "annotations", version.ref = "an
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 fastutil = { group = "it.unimi.dsi", name = "fastutil", version.ref = "fastutil" }
 ksp = { group = "com.google.devtools.ksp", name = "symbol-processing-api", version.ref = "ksp" }
+kspAnalysis = { group = "com.google.devtools.ksp", name = "symbol-processing-aa-embeddable", version.ref = "ksp" }
+kspConfig = { group = "com.google.devtools.ksp", name = "symbol-processing-common-deps", version.ref = "ksp" }
 oshi = { group = "com.github.oshi", name = "oshi-core", version.ref = "oshi" }
 jspecify = { group = "org.jspecify", name = "jspecify", version.ref = "jspecify" }
 commonsIo = { group = "commons-io", name = "commons-io", version.ref = "commons-io" }
