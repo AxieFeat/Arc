@@ -1,6 +1,7 @@
 package arc
 
 import arc.OS.execSafe
+import arc.device.describeHardware
 import arc.files.SimpleLocationSpace
 import arc.files.LocationSpace
 import arc.graphics.PngSink
@@ -86,7 +87,7 @@ abstract class AbstractApplication : Application {
     protected fun printStartedMessage() {
         logger.info { "Application started" }
         logger.info { "Selected platform: ${backend.device.os}" }
-        logger.info { "CPU | GPU: [ ${backend.device.cpu.name.trim()} | ${backend.device.usedGpu.name.trim()}] ]" }
+        logger.debug { backend.device.describeHardware() }
         logger.info { "Render backend: ${backend.name.uppercase()} [${backend.version}]" }
         logger.info { "Window backend: ${window.backend.name.uppercase()} [${window.backend.version}]" }
         initTime?.let { time ->
