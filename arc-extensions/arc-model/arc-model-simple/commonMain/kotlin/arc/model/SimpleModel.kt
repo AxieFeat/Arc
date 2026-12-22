@@ -4,7 +4,6 @@ import arc.model.animation.Animation
 import arc.model.cube.Cube
 import arc.model.group.ElementGroup
 import arc.model.texture.ModelTexture
-import kotlin.math.abs
 
 internal data class SimpleModel(
     override val cubes: List<Cube> = emptyList(),
@@ -13,71 +12,18 @@ internal data class SimpleModel(
     override val texture: ModelTexture
 ) : Model {
 
-    override fun hasNearFace(cube: Cube, face: Face): Boolean {
-        if (cube.rotation.lengthSquared != 0f) return false
+    override fun hasNearFace(cube: Cube, face: Face): Boolean = hasNearFace(cube, face, cubes)
 
-        val from = cube.from
-        val to = cube.to
-
-        for (other in cubes) {
-            if (other === cube || other.rotation.lengthSquared != 0f) continue
-
-            val oFrom = other.from
-            val oTo = other.to
-
-            when (face) {
-                Face.NORTH -> {
-                    if (abs(from.z - oTo.z) <= EPSILON &&
-                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
-                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.SOUTH -> {
-                    if (abs(to.z - oFrom.z) <= EPSILON &&
-                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
-                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.WEST -> {
-                    if (abs(from.x - oTo.x) <= EPSILON &&
-                        coveredBy(from.z, to.z, oFrom.z, oTo.z) &&
-                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.EAST -> {
-                    if (abs(to.x - oFrom.x) <= EPSILON &&
-                        coveredBy(from.z, to.z, oFrom.z, oTo.z) &&
-                        coveredBy(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.DOWN -> {
-                    if (abs(from.y - oTo.y) <= EPSILON &&
-                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
-                        coveredBy(from.z, to.z, oFrom.z, oTo.z)
-                    ) return true
-                }
-
-                Face.UP -> {
-                    if (abs(to.y - oFrom.y) <= EPSILON &&
-                        coveredBy(from.x, to.x, oFrom.x, oTo.x) &&
-                        coveredBy(from.z, to.z, oFrom.z, oTo.z)
-                    ) return true
-                }
+    override fun cullFaces() {
+        for (section in cullingSections(cubes, groups)) {
+            for (cube in section) {
+                cube.removeFaceIf { (face, settings) -> settings.isCullable && hasNearFace(cube, face, section) }
             }
         }
-
-        return false
-    }
-
-    private fun coveredBy(aMin: Float, aMax: Float, bMin: Float, bMax: Float): Boolean {
-        return aMin >= bMin - EPSILON && aMax <= bMax + EPSILON
     }
 
     override fun greedy() {
+        // Geometry merging is not implemented by this provider.
     }
 
     override fun reset() {
@@ -130,10 +76,5 @@ internal data class SimpleModel(
 
             return SimpleModel(cubes.toList(), groups.toList(), animations.toList(), image)
         }
-    }
-
-    private companion object {
-
-        const val EPSILON = 0.001f
     }
 }
