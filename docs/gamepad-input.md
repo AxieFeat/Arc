@@ -63,3 +63,25 @@ The single-axis helper applies a signed threshold to stick channels and keeps
 triggers nonnegative. Nonfinite raw samples are neutral; the configured dead
 zone must be in [0, 1). Filtering never modifies raw input or another player's
 connection.
+
+For reusable callback declarations, bind a control scope to the assigned
+connection object itself:
+
+```kotlin
+import arc.input.gamepad.controls
+
+val playerControls = pad.controls {
+    onPress(GamepadButton.SOUTH) { jump() }
+    onAxis(GamepadAxis.RIGHT_TRIGGER, deadZone = 0.05f) { accelerate(it) }
+    onStick(GamepadStick.LEFT, deadZone = 0.18f) { move(it) }
+}
+
+// After polling all gamepads once per frame:
+playerControls.dispatch()
+```
+
+The scope owns no native registrations and invokes only its specified
+connection. Call it once per sampled frame. Analog callbacks receive zero
+after disconnect, button callbacks do not synthesize edges, and a replacement
+controller never inherits the scope. Discarding the scope stops dispatch, and
+callback exceptions propagate normally.
