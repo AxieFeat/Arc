@@ -2,7 +2,7 @@
 
 #include <optional>
 
-// A command-list setter is remembered only after it has actually been recorded.
+// Driver state is remembered only after its setter succeeds.
 template<class Value>
 class LastBinding {
     std::optional<Value> previous;
