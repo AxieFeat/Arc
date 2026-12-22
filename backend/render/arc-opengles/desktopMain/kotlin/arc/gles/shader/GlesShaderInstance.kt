@@ -52,8 +52,7 @@ internal class GlesShaderInstance(
     }
 
     override fun bind() {
-        requireCurrentContext()
-        check(id != 0) { "Shader is not compiled or is closed" }
+        requireLiveProgram()
         uniformBlocks.bind()
         GLES20.glUseProgram(id)
         GlesRenderContext.shader = this
@@ -128,19 +127,22 @@ internal class GlesShaderInstance(
     }
 
     override fun uploadUniformBuffer(name: String, buffer: UniformBuffer) {
-        requireCurrentContext()
-        check(id != 0) { "Shader is not compiled or is closed" }
+        requireLiveProgram()
         require(buffer is GlesUniformBuffer) { "Uniform buffer belongs to a different backend" }
         check(buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
         uniformBlocks.upload(id, name, buffer)
     }
 
     private inline fun uniform(name: String, value: Int.() -> Unit) {
-        requireCurrentContext()
-        check(id != 0) { "Shader is not compiled or is closed" }
+        requireLiveProgram()
         val location: Int = uniformLocations.getOrPut(name) { GLES20.glGetUniformLocation(id, name) }
 
         if (location != -1) value.invoke(location)
+    }
+
+    private fun requireLiveProgram() {
+        requireCurrentContext()
+        check(id != 0) { "Shader is not compiled or is closed" }
     }
 
     private fun createShader(shaderCode: String, shaderType: Int): Int {
