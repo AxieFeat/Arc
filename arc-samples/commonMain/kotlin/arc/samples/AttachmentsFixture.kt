@@ -1,11 +1,12 @@
 package arc.samples
 
 import arc.graphics.Attachment
+import arc.graphics.CubeMapFace
 import arc.graphics.PixelFormat
 import arc.graphics.RenderTexture
-import arc.graphics.Subresource
 import arc.graphics.TextureCapabilities
 import arc.graphics.TextureDescription
+import arc.graphics.cubeFace
 import arc.renderer.Fullscreen
 
 internal fun GeometrySample.attachments() {
@@ -25,10 +26,10 @@ private class AttachmentsFixture(private val sample: GeometrySample) {
 
     private val config = request.supportedBy(profile)
     private val views = sample.own(RenderTexture(sample.device, TextureDescription(config, levels = 2, layers = 2, cube = true)))
-    private val target = views[Subresource(1, 1, 3)]
+    private val target = views.cubeFace(CubeMapFace.NEGATIVE_Y, mip = 1, layer = 1)
 
     init {
-        check(target.width == 64 && target !== views[Subresource(1, 1, 4)])
+        check(target.width == 64 && target !== views.cubeFace(CubeMapFace.POSITIVE_Z, mip = 1, layer = 1))
     }
 
     private val fullscreen = sample.own(Fullscreen(sample.context, sample.embedded))
