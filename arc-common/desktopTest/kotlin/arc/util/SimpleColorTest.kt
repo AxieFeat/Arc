@@ -15,7 +15,7 @@ class SimpleColorTest {
     }
 
     @Test
-    fun interpolationPreservesEndpointsAndBlendsAlphaInEitherDirection() {
+    fun blendsAlphaInBothDirections() {
         val opaque = SimpleColor(0, 0, 0, 1.0)
         val transparent = SimpleColor(255, 255, 255, 0.0)
         val midpoint = SimpleColor(128, 128, 128, 0.5)
@@ -29,11 +29,11 @@ class SimpleColorTest {
     }
 
     @Test
-    fun multiplicationScalesAlphaBeforeSaturating() {
+    fun scalesAlphaBeforeClamping() {
         val color = SimpleColor(80, 120, 200, 0.25)
 
-        assertEquals(SimpleColor(160, 240, 255, 0.5), color * 2.0)
-        assertEquals(SimpleColor(255, 255, 255, 1.0), color * 8.0)
+        assertEquals(SimpleColor(red = 160, green = 240, blue = 255, alpha = 0.5), color * 2.0)
+        assertEquals(SimpleColor(red = 255, green = 255, blue = 255, alpha = 1.0), color * 8.0)
         assertEquals(SimpleColor(0, 0, 0, 0.0), color * -1.0)
     }
 }
