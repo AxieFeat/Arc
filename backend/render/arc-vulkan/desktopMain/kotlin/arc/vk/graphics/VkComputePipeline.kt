@@ -95,6 +95,7 @@ internal class VkComputePipeline(
             VK.vkCmdBindDescriptorSets(command, VK.VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, stack.longs(set), null)
             if (words > 0) {
                 val values = stack.mallocInt(words).put(constants).flip()
+                context.encoder.invalidatePushConstants()
                 VK.vkCmdPushConstants(command, layout, VK.VK_SHADER_STAGE_COMPUTE_BIT, 0, values)
             }
             VK.vkCmdDispatch(command, groupsX, groupsY, groupsZ)

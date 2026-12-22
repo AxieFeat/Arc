@@ -32,8 +32,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     private var lookup = FrameDescriptorCache.Key(0, 2)
 
     fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
-        val command = context.frame.command
-        if (program.source.push) checkNotNull(program.values).push(command, program.layout, program.stages)
+        if (program.source.push) context.encoder.pushConstants(program)
         if (program.descriptors == VK10.VK_NULL_HANDLE) return
 
         val samplers = program.units.size
