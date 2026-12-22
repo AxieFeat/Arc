@@ -8,8 +8,9 @@ import kotlin.math.abs
 internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
 
     private val entries = glyphs.map(::Region)
-    private val characters = mutableMapOf<Char, Region>()
-    private val codepoints = mutableMapOf<Int, Region>()
+    private val characters: BitmapGlyphIndex<Region>
+    private val codepoints: BitmapGlyphIndex<Region>
+    private val ascii: Array<Region?>
     private val names = mutableMapOf<String, Region>()
 
     val width: Int
@@ -26,8 +27,6 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
             widest = maxOf(widest, region.width)
             if (region.width > 0) tallest = maxOf(tallest, region.height)
             // Preserve the original first-match behavior when a font contains aliases.
-            characters.putIfAbsent(region.glyph.char, region)
-            codepoints.putIfAbsent(region.glyph.codepoint, region)
             names.putIfAbsent(region.glyph.name, region)
         }
         lineHeight = tallest
@@ -55,17 +54,32 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
         width = bestWidth
         height = bestHeight
         pack(sorted, width, place = true)
+
+        characters = BitmapGlyphIndex(entries) { it.glyph.char.code }
+        codepoints = BitmapGlyphIndex(entries) { it.glyph.codepoint }
+        // Fixed small fast path for HUD labels; the combined lookup keeps character-before-codepoint precedence.
+        val asciiCount = if (entries.isEmpty()) 0 else ASCII_COUNT
+        ascii = Array(asciiCount) { code -> characters[code] ?: codepoints[code] }
     }
 
-    operator fun get(char: Char): Region? = characters[char]
+    operator fun get(char: Char): Region? = characters[char.code]
     operator fun get(name: String): Region? = names[name]
     operator fun get(codepoint: Int): Region? = codepoints[codepoint]
 
     inline fun layoutText(text: String, place: (Region, Long, Long) -> Unit): BitmapTextMetrics {
-        return layoutBitmapText(text, lineHeight, { codepoint ->
-            val byChar = if (codepoint <= Char.MAX_VALUE.code) get(codepoint.toChar()) else null
-            byChar ?: get(codepoint)
-        }, { region -> if (region.height == 0) 0 else region.width }, place)
+        return layoutBitmapText(
+            text,
+            lineHeight,
+            { codepoint -> textRegion(codepoint) },
+            { region -> if (region.height == 0) 0 else region.width },
+            place
+        )
+    }
+
+    private fun textRegion(codepoint: Int): Region? {
+        if (codepoint < ascii.size) return ascii[codepoint]
+        val byChar = if (codepoint <= Char.MAX_VALUE.code) characters[codepoint] else null
+        return byChar ?: codepoints[codepoint]
     }
 
     /** Writes opaque white pixels into a single, zero-initialized RGBA upload buffer; the position stays at zero. */
@@ -109,6 +123,7 @@ internal class BitmapGlyphAtlas(glyphs: List<Glyph>) {
     private companion object {
 
         const val MAX_SIDE = 8192
+        const val ASCII_COUNT = 128
 
         fun powerOfTwo(value: Int): Int = if (value <= 1) 1 else Integer.highestOneBit(value - 1) * 2
 
