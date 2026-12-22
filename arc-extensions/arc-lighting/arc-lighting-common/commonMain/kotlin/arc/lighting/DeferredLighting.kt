@@ -55,7 +55,10 @@ class DeferredLighting(private val context: RenderContext, embedded: Boolean = f
     ) {
         screen.draw(fragment, source.colorTexture, source.colorTexture(1), source.colorTexture(2), checkNotNull(source.depthTexture)) {
             context.setDepth(DepthState(true, true, CompareFunction.ALWAYS))
-            val block = lights ?: lifetime.acquire { ForwardLights(context.device, this) }.also { lights = it }
+            val block = lights ?: ForwardLights(context.device, this).also {
+                lifetime.defer(it::close)
+                lights = it
+            }
             block.upload(scene)
             setUniform("eye", eye)
             setUniform("inverseCamera", camera.inverted())

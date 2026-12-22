@@ -1,5 +1,6 @@
 package arc.renderer
 
+import arc.DriverLifetime
 import arc.asset.asRuntimeAsset
 import arc.graphics.DrawerMode
 import arc.graphics.RenderContext
@@ -15,7 +16,7 @@ fun program(vertex: String, fragment: String, embedded: Boolean): ShaderInstance
         shader.compileShaders()
         return shader
     } catch (failure: Throwable) {
-        shader.cleanup()
+        runCatching { shader.cleanup() }.exceptionOrNull()?.let { failure.addSuppressed(it) }
         throw failure
     }
 }
@@ -29,22 +30,29 @@ private fun source(embedded: Boolean, code: String) = code.trimIndent().let {
  */
 class Fullscreen(private val context: RenderContext, private val embedded: Boolean = false) : AutoCloseable {
 
+    private val lifetime = DriverLifetime()
     private val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
-    private val triangle = context.drawer.begin(DrawerMode.TRIANGLES, format).use {
-        it.addVertex(-1f, -1f, 0f)
-        it.addVertex(3f, -1f, 0f)
-        it.addVertex(-1f, 3f, 0f)
-        it.buildArray()
+    private val triangle = lifetime.acquire {
+        context.drawer.begin(DrawerMode.TRIANGLES, format).use {
+            it.addVertex(-1f, -1f, 0f)
+            it.addVertex(3f, -1f, 0f)
+            it.addVertex(-1f, 3f, 0f)
+            it.buildArray()
+        }
     }
-    private val nearest = context.device.createSampler(TextureSampling.NEAREST)
+    private val nearest = lifetime.acquire { context.device.createSampler(TextureSampling.NEAREST) }
     private val programs = mutableMapOf<String, ShaderInstance>()
+    private var closed = false
 
     fun draw(fragment: String, vararg textures: Texture, uniforms: ShaderInstance.() -> Unit = {}) {
         drawTextures(fragment, textures, uniforms)
     }
 
     fun drawTextures(fragment: String, textures: Array<out Texture>, uniforms: ShaderInstance.() -> Unit) {
-        val shader = programs.getOrPut(fragment) { program(VERTEX, fragment, embedded) }
+        check(!closed) { "Fullscreen renderer is closed" }
+        val shader = programs.getOrPut(fragment) {
+            program(VERTEX, fragment, embedded).also { lifetime.defer(it::close) }
+        }
         context.beginScopedPass(textures.indices.toSet()).use {
             context.disableCull()
             context.disableDepthTest()
@@ -62,10 +70,10 @@ class Fullscreen(private val context: RenderContext, private val embedded: Boole
     }
 
     override fun close() {
-        programs.values.forEach { it.cleanup() }
+        if (closed) return
+        closed = true
         programs.clear()
-        nearest.cleanup()
-        triangle.cleanup()
+        lifetime.close()
     }
 
     companion object {

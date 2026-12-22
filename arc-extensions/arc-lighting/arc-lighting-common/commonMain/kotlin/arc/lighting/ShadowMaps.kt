@@ -1,5 +1,6 @@
 package arc.lighting
 
+import arc.DriverLifetime
 import arc.graphics.Attachment
 import arc.graphics.CullMode
 import arc.graphics.RenderContext
@@ -24,12 +25,15 @@ class ShadowMaps(
 ) : AutoCloseable {
 
     private val size = config.resolution
-    private val views = RenderTexture(context.device, TextureDescription(Attachment(size, size), layers = config.maps, cube = true))
-    private val caster = program(CASTER_VERTEX, CASTER_FRAGMENT, embedded)
-    private val opaque = context.createRgbaTexture(1, 1, byteArrayOf(-1, -1, -1, -1))
     private val matrices = arrayOfNulls<Matrix4>(config.maps)
     private val revisions = arrayOfNulls<Long>(config.maps)
     private val resolve = shadowReceiver(config)
+    private val lifetime = DriverLifetime()
+    private val views = lifetime.acquire {
+        RenderTexture(context.device, TextureDescription(Attachment(size, size), layers = config.maps, cube = true))
+    }
+    private val caster = lifetime.acquire { program(CASTER_VERTEX, CASTER_FRAGMENT, embedded) }
+    private val opaque = lifetime.acquire { context.createRgbaTexture(1, 1, byteArrayOf(-1, -1, -1, -1)) }
     var updates = 0
         private set
 
@@ -108,9 +112,7 @@ class ShadowMaps(
     }
 
     override fun close() {
-        opaque.cleanup()
-        caster.cleanup()
-        views.close()
+        lifetime.close()
     }
 
     companion object {
