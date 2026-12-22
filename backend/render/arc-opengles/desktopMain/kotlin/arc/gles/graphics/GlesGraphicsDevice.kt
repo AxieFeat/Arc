@@ -10,14 +10,18 @@ import arc.graphics.ImmediateGraphicsDevice
 import arc.graphics.ImmediateTransfers
 import arc.graphics.SamplerDescription
 import arc.graphics.TextureSampling
+import arc.graphics.vertex.IndexBuffer
 import arc.graphics.vertex.IndexType
 import arc.graphics.vertex.VertexAttribute
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexType
+import org.lwjgl.opengles.EXTBaseInstance
+import org.lwjgl.opengles.GLES.getCapabilities
 import org.lwjgl.opengles.GLES30 as GL
 
 internal class GlesGraphicsDevice : ImmediateGraphicsDevice(GlesRenderContext) {
 
+    override val nativeBaseInstance = getCapabilities().GL_EXT_base_instance
     override val transfers = ImmediateTransfers(GlesTransfers, GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER)
 
     override fun allocateTexture(width: Int, height: Int, rgba: ByteArray) =
@@ -80,15 +84,27 @@ internal class GlesGraphicsDevice : ImmediateGraphicsDevice(GlesRenderContext) {
             DrawerMode.LINES -> GL.GL_LINES
             DrawerMode.LINE_STRIP -> GL.GL_LINE_STRIP
         }
-        val indices = draw.mesh.indices
         val size = draw.section.count
+        val base = if (nativeBaseInstance) draw.firstInstance else 0
+        val indices = draw.mesh.indices
         if (indices == null) {
-            if (draw.instances == null) GL.glDrawArrays(mode, draw.section.first, size)
-            else GL.glDrawArraysInstanced(mode, draw.section.first, size, draw.count)
+            when {
+                base != 0 -> EXTBaseInstance.glDrawArraysInstancedBaseInstanceEXT(mode, draw.section.first, size, draw.count, base)
+                draw.instances != null -> GL.glDrawArraysInstanced(mode, draw.section.first, size, draw.count)
+                else -> GL.glDrawArrays(mode, draw.section.first, size)
+            }
         } else {
-            val type = if (indices.type == IndexType.UINT16) GL.GL_UNSIGNED_SHORT else GL.GL_UNSIGNED_INT
-            if (draw.instances == null) GL.glDrawElements(mode, size, type, draw.indexOffset)
-            else GL.glDrawElementsInstanced(mode, size, type, draw.indexOffset, draw.count)
+            issueIndexed(draw, indices, mode, base)
+        }
+    }
+
+    private fun issueIndexed(draw: GeometryDraw, indices: IndexBuffer, mode: Int, base: Int) {
+        val size = draw.section.count
+        val type = if (indices.type == IndexType.UINT16) GL.GL_UNSIGNED_SHORT else GL.GL_UNSIGNED_INT
+        when {
+            base != 0 -> EXTBaseInstance.glDrawElementsInstancedBaseInstanceEXT(mode, size, type, draw.indexOffset, draw.count, base)
+            draw.instances != null -> GL.glDrawElementsInstanced(mode, size, type, draw.indexOffset, draw.count)
+            else -> GL.glDrawElements(mode, size, type, draw.indexOffset)
         }
     }
 

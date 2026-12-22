@@ -13,6 +13,8 @@ internal typealias TextureUpload = arc.gl.texture.TextureUtil
 
 internal const val EMBEDDED = false
 
+internal val hasBaseInstance: Boolean get() = GL.getCapabilities().let { it.OpenGL42 || it.GL_ARB_base_instance }
+
 internal fun installCapabilities() {
     GL.createCapabilities()
 }

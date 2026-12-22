@@ -13,6 +13,8 @@ internal typealias TextureUpload = arc.gles.texture.TextureUtil
 
 internal const val EMBEDDED = true
 
+internal val hasBaseInstance: Boolean get() = GLES.getCapabilities().GL_EXT_base_instance
+
 internal fun installCapabilities() {
     GLES.createCapabilities()
 }

@@ -10,11 +10,13 @@ import arc.graphics.ImmediateGraphicsDevice
 import arc.graphics.ImmediateTransfers
 import arc.graphics.SamplerDescription
 import arc.graphics.TextureSampling
+import arc.graphics.vertex.IndexBuffer
 import arc.graphics.vertex.IndexType
 import arc.graphics.vertex.VertexAttribute
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexType
 import org.lwjgl.opengl.GL33C as GL
+import org.lwjgl.opengl.GL42C
 import org.lwjgl.opengl.GL45C
 
 internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
@@ -23,6 +25,7 @@ internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
     private val namedTransfers = org.lwjgl.opengl.GL.getCapabilities().let { capabilities ->
         if (capabilities.OpenGL45 || capabilities.GL_ARB_direct_state_access) GlNamedTransfers else null
     }
+    override val nativeBaseInstance = org.lwjgl.opengl.GL.getCapabilities().let { it.OpenGL42 || it.GL_ARB_base_instance }
     override val transfers = ImmediateTransfers(GlTransfers, GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER, namedTransfers)
 
     override fun createGpuTimer(capacity: Int): GlGpuTimer {
@@ -100,20 +103,34 @@ internal class GlGraphicsDevice : ImmediateGraphicsDevice(GlRenderContext) {
             DrawerMode.LINES -> GL.GL_LINES
             DrawerMode.LINE_STRIP -> GL.GL_LINE_STRIP
         }
-        val indices = draw.mesh.indices
         val size = draw.section.count
+        val base = if (nativeBaseInstance) draw.firstInstance else 0
+        val indices = draw.mesh.indices
         if (indices == null) {
-            if (draw.instances == null) GL.glDrawArrays(mode, draw.section.first, size)
-            else GL.glDrawArraysInstanced(mode, draw.section.first, size, draw.count)
-        } else {
-            val type = if (indices.type == IndexType.UINT16) GL.GL_UNSIGNED_SHORT else GL.GL_UNSIGNED_INT
-            if (indices.baseVertex != 0) {
-                GL.glDrawElementsInstancedBaseVertex(mode, size, type, draw.indexOffset, draw.count, indices.baseVertex)
-            } else if (draw.instances == null) {
-                GL.glDrawElements(mode, size, type, draw.indexOffset)
-            } else {
-                GL.glDrawElementsInstanced(mode, size, type, draw.indexOffset, draw.count)
+            when {
+                base != 0 -> GL42C.glDrawArraysInstancedBaseInstance(mode, draw.section.first, size, draw.count, base)
+                draw.instances != null -> GL.glDrawArraysInstanced(mode, draw.section.first, size, draw.count)
+                else -> GL.glDrawArrays(mode, draw.section.first, size)
             }
+        } else {
+            issueIndexed(draw, indices, mode, base)
+        }
+    }
+
+    private fun issueIndexed(draw: GeometryDraw, indices: IndexBuffer, mode: Int, base: Int) {
+        val size = draw.section.count
+        val type = if (indices.type == IndexType.UINT16) GL.GL_UNSIGNED_SHORT else GL.GL_UNSIGNED_INT
+        val offset = draw.indexOffset
+        val bias = indices.baseVertex
+        if (base != 0 && bias != 0) {
+            GL42C.glDrawElementsInstancedBaseVertexBaseInstance(mode, size, type, offset, draw.count, bias, base)
+            return
+        }
+        when {
+            base != 0 -> GL42C.glDrawElementsInstancedBaseInstance(mode, size, type, offset, draw.count, base)
+            bias != 0 -> GL.glDrawElementsInstancedBaseVertex(mode, size, type, offset, draw.count, bias)
+            draw.instances != null -> GL.glDrawElementsInstanced(mode, size, type, offset, draw.count)
+            else -> GL.glDrawElements(mode, size, type, offset)
         }
     }
 

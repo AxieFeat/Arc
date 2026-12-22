@@ -17,6 +17,9 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
     private val buffers = mutableSetOf<ImmediateBuffer>()
     private var spareLookup: VertexArrayKey.Lookup? = null
 
+    /** True when [issue] supplies the first instance to the native draw instead of shifting its attribute pointers. */
+    protected open val nativeBaseInstance: Boolean get() = false
+
     final override fun allocate(description: BufferDescription): GraphicsBuffer {
         return ImmediateBuffer(description).also { buffers.add(it) }
     }
@@ -40,7 +43,7 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
             }
             draw.instances?.let {
                 val range = it.range
-                val offset = range.offset + draw.firstInstance.toLong() * it.format.nextOffset
+                val offset = if (nativeBaseInstance) range.offset else range.offset + draw.firstInstance.toLong() * it.format.nextOffset
                 lookup.add((range.buffer as ImmediateBuffer).id, offset)
             }
             val array = arrays[lookup.key]
