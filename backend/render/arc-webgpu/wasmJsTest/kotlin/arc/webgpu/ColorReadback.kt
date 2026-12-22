@@ -10,6 +10,8 @@ internal external interface ColorReadback : JsAny {
 
     val image: JsAny
 
+    val device: JsAny
+
     fun checkColors(): Promise<JsAny>
 }
 
@@ -30,7 +32,7 @@ internal fun colorReadback(width: Int): ColorReadback = js("""{
         getConfiguration:() => target.getConfiguration?.(), unconfigure:() => target.unconfigure()
     };
     return {
-        canvas:{getContext:() => context}, image,
+        canvas:{getContext:() => context}, image, get device() {return device;},
         async checkColors() {
             const row = Math.ceil(width * 4 / 256) * 256;
             const staging = device.createBuffer({size:row, usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ});

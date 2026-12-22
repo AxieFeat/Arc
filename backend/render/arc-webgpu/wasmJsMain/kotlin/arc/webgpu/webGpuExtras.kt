@@ -17,12 +17,13 @@ private fun nativeRuntime(bindings: CanvasBindings, own: JsAny, frames: JsAny, p
 
 /**
  * Device selection is asynchronous. Cancellation also retires a late device.
+ * Observed device loss discards the open frame before calling the handler. Recreate the renderer to draw again.
  * Replacing a renderer on the same canvas transfers presentation ownership: closing the old renderer
  * releases its own device without unconfiguring the replacement.
  *
  * @param canvas Browser canvas that owns the drawing surface.
  * @param program Shader program for the canvas renderer.
- * @param lost Handler receiving the device loss reason.
+ * @param lost Handler receiving the device loss reason or an uncaptured error message from the current device.
  *
  * @return Renderer bound to the WebGPU canvas.
  */

@@ -1,6 +1,6 @@
 # WebGPU canvas frames
 
-Await `webGPU(canvas, program, lost)`, then bracket each group of `triangles` calls with `begin()` and `end()`. The renderer rejects nested frames and commands outside a frame. Empty vertex or instance ranges record no draw, allocate no uniform slot and do not write scene data. Closing an open frame discards it instead of submitting it.
+Await `webGPU(canvas, program, lost)`, then bracket each group of `triangles` calls with `begin()` and `end()`. The renderer rejects nested frames and commands outside a frame. Empty vertex or instance ranges record no draw, allocate no uniform slot and do not write scene data. Closing an open frame discards it instead of submitting it. When the browser reports device loss, Arc discards the open frame before calling `lost`. Further begin, draw and end calls fail without issuing GPU commands, even if the canvas still reports the lost device. Recreate the renderer on a new device to resume drawing.
 
 Use `CanvasProgram(vertices, colors, image, vertex, fragment)` to upload CPU-supplied packed RGBA8 colors. If a WebGPU kernel generates the entire instance stream, pass a count instead:
 
