@@ -1,5 +1,6 @@
 package arc.gl.graphics
 
+import arc.graphics.IndexedBufferBindings
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL12
 import org.lwjgl.opengl.GL13
@@ -36,13 +37,12 @@ internal class GlRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
     private val arrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING)
     private val elementBuffer = GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING)
     private val uniformBuffer = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING)
-    private val uniformBindings = Array(GL11.glGetInteger(GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS)) { index ->
-        longArrayOf(
-            GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, index).toLong(),
-            GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_START, index),
-            GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_SIZE, index)
-        )
-    }
+    private val uniformBindings = IndexedBufferBindings.capture(
+        GL11.glGetInteger(GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS),
+        name = { GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, it) },
+        start = { GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_START, it) },
+        size = { GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_SIZE, it) },
+    )
     private val pixelPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING)
     private val pixelUnpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
     private val drawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
@@ -99,10 +99,10 @@ internal class GlRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, arrayBuffer)
         // Element binding belongs to a VAO. In a core context VAO zero has no element binding to change.
         if (vertexArray != 0 || elementBuffer != 0) GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elementBuffer)
-        uniformBindings.forEachIndexed { index, range ->
-            if (range[0] != 0L && range[2] > 0) GL30.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, index, range[0].toInt(), range[1], range[2])
-            else GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, index, range[0].toInt())
-        }
+        uniformBindings.restore(
+            bindBase = { slot, buffer -> GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, slot, buffer) },
+            bindRange = { slot, buffer, start, size -> GL30.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, slot, buffer, start, size) },
+        )
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uniformBuffer)
         GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pixelPackBuffer)
         GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, pixelUnpackBuffer)
