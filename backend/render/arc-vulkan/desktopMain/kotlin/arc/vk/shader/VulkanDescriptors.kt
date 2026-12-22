@@ -33,7 +33,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
 
     fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
         val command = context.frame.command
-        if (program.source.push) VK10.vkCmdPushConstants(command, program.layout, program.stages, 0, program.values!!)
+        if (program.source.push) checkNotNull(program.values).push(command, program.layout, program.stages)
         if (program.descriptors == VK10.VK_NULL_HANDLE) return
 
         val samplers = program.units.size
@@ -65,9 +65,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             key[2 + (samplers + blocks + i) * 2] = buffer.size
         }
 
-        val offsets = if (program.source.dynamic) {
-            stack.ints(writeUniforms(program, key))
-        } else null
+        val offset = if (program.source.dynamic) writeUniforms(program, key) else -1
 
         val set = sets[lookup] ?: run {
             val allocated = allocate(stack, program.descriptors)
@@ -77,16 +75,14 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
             allocated
         }
 
-        VK10.vkCmdBindDescriptorSets(command, VK10.VK_PIPELINE_BIND_POINT_GRAPHICS, program.layout, 0, stack.longs(set), offsets)
+        context.encoder.bindDescriptors(stack, program.layout, set, offset)
     }
 
     private fun writeUniforms(program: VulkanProgram, key: LongArray): Int {
-        val size = program.source.size
-        val start = uniforms.reserve(size)
-        val page = uniforms.current
-        page.mapped.put(start, program.values!!, 0, size)
-        key[key.lastIndex - 1] = page.handle
-        key[key.lastIndex] = size.toLong()
+        val values = checkNotNull(program.values)
+        val start = values.stage(uniforms, device.serial)
+        key[key.lastIndex - 1] = values.bufferHandle
+        key[key.lastIndex] = program.source.size.toLong()
         return start
     }
 

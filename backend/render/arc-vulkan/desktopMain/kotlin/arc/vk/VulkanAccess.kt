@@ -26,7 +26,11 @@ class VulkanAccess(owner: GraphicsDevice, version: Int) {
     private val gpu = context.gpu
     val handle get() = gpu.handle
     val physical get() = gpu.physical.handle
-    val command get() = context.transferFrame.command
+    /**
+     * Borrow the command buffer for immediate external recording. Reacquire it after using Arc draw commands.
+     * Native recording can replace graphics bindings, so the next Arc draw must re-emit its state.
+     */
+    val command get() = context.transferFrame.command.also { context.encoder.reset() }
 
     init {
         require(version == 1 && owner.capabilities.accelerationStructures)

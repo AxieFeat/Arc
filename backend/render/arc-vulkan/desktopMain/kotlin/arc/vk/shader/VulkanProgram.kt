@@ -39,7 +39,7 @@ internal class VulkanProgram(
         private set
 
     val stages = VK10.VK_SHADER_STAGE_VERTEX_BIT or VK10.VK_SHADER_STAGE_FRAGMENT_BIT
-    val values: ByteBuffer? = if (source.size == 0) null else MemoryUtil.memCalloc(source.size)
+    val values = if (source.size == 0) null else VulkanUniformValues(source.size)
     val blocks = arrayOfNulls<VkUniformBuffer>(source.blocks.size)
     val units = IntArray(source.samplers.size)
     val storage = arrayOfNulls<VkGraphicsBuffer>(source.buffers.size)
@@ -193,6 +193,6 @@ internal class VulkanProgram(
         VK10.vkDestroyDescriptorSetLayout(device.handle, descriptors, null)
         VK10.vkDestroyShaderModule(device.handle, vertex, null)
         VK10.vkDestroyShaderModule(device.handle, fragment, null)
-        MemoryUtil.memFree(values)
+        values?.cleanup()
     }
 }

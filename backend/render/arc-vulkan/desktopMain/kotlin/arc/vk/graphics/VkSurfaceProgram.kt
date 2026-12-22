@@ -138,7 +138,7 @@ internal class VkSurfaceProgram(stages: SurfaceStages, data: SurfaceData) : VkRe
             if (!prepared) prepare(stack, bindings)
             context.encoder.procedural(stack, lastPipeline) {
                 val command = context.frame.command
-                VK.vkCmdBindDescriptorSets(command, VK.VK_PIPELINE_BIND_POINT_GRAPHICS, table.layout, 0, stack.longs(bindings), null)
+                context.encoder.bindDescriptors(stack, table.layout, bindings)
                 if (mesh) Mesh.vkCmdDrawMeshTasksEXT(command, count, 1, 1) else VK.vkCmdDraw(command, count * 3, 1, 0, 0)
                 context.device.statistics.recordDraw(1)
             }

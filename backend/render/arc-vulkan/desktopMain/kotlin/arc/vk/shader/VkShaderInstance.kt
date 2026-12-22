@@ -91,7 +91,7 @@ internal class VkShaderInstance(
         val current = program
         val member = current.source.members[name] ?: return
         require(member.type == type || type == "int" && member.type == "bool") { "Uniform $name expects ${member.type}" }
-        current.values!!.write(member.offset)
+        checkNotNull(current.values).edit { write(member.offset) }
     }
 
     override fun setUniform(name: String, value: Boolean) {
