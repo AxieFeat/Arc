@@ -12,6 +12,7 @@ import arc.vk.graphics.vertex.VkVertexBuffer
 import arc.vk.graphics.vertex.VulkanGeometryBindings
 import arc.vk.graphics.vertex.VulkanVertexLayout
 import arc.vk.shader.VulkanProgram
+import arc.vk.shader.VulkanUniformValues
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.VK10
 import org.lwjgl.vulkan.VK12
@@ -30,6 +31,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     private var descriptorSet = VK10.VK_NULL_HANDLE
     private var descriptorLayout = VK10.VK_NULL_HANDLE
     private var dynamicOffset = -1
+    private var pushed: VulkanUniformValues? = null
     private val geometry = VulkanGeometryBindings()
     private var viewport: PixelRect? = null
     private var scissor: PixelRect? = null
@@ -40,6 +42,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     fun reset() {
         pipeline = VK10.VK_NULL_HANDLE
         descriptorSet = VK10.VK_NULL_HANDLE
+        invalidatePushConstants()
         geometry.reset()
         viewport = null
         scissor = null
@@ -161,6 +164,20 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             VK10.vkCmdBindPipeline(command, VK10.VK_PIPELINE_BIND_POINT_GRAPHICS, next)
             pipeline = next
         }
+    }
+
+    fun pushConstants(program: VulkanProgram) {
+        val values = checkNotNull(program.values)
+        if (pushed === values && !values.words.dirty) return
+
+        // Values are program-owned, so identical native layout ranges do not alias different shader contents.
+        values.push(command, program.layout, program.stages)
+        pushed = values
+    }
+
+    /** Do not assume compatible push ranges across externally recorded or compute commands. */
+    fun invalidatePushConstants() {
+        pushed = null
     }
 
     fun bindDescriptors(stack: MemoryStack, layout: Long, set: Long, offset: Int = -1) {

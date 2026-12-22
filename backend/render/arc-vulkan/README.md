@@ -69,6 +69,13 @@ Use one declaration per named uniform. Supported types are `bool`, `int`, `float
 to the device limit. Use named `std140` uniform blocks for structured data. Arc assigns descriptor bindings.
 Macro-generated declarations and arbitrary Vulkan descriptor layouts are outside this GLSL subset.
 
+Submitting the same named values repeatedly reuses the already recorded graphics push constants or the
+current frame's immutable dynamic-buffer slice. Comparison uses raw component bits: signed zero and
+NaN payloads are not collapsed. Earlier draws keep their original values. A new command buffer, a
+different program with push constants, raw command access or an intervening compute push forces a
+fresh graphics push when needed. Reacquire `VulkanAccess.command` for each immediate external recording
+block; never keep it across Arc draws.
+
 When a compute kernel reads the same initialized storage image through both a sampler and a storage binding,
 both descriptors use the same image layout. Binding order does not matter. This does not synchronize reads and
 writes between invocations of the kernel; use separate source and destination images for ping-pong updates.
@@ -109,3 +116,12 @@ VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
 ```
 
 This checks GPU API usage and rendering correctness. A software driver's timings are not representative of hardware performance.
+
+
+The named-uniform fixture repeats all eight numeric setter overloads over 132 draws, checks 33 sampled
+colors across three submissions, and crosses the device's push-constant limit. On Mesa lavapipe the
+same workload issued 33 rather than 132 dynamic uniform uploads (16,368 rather than 65,472 bytes) and
+33 rather than 132 graphics descriptor binds. A separate small-uniform fixture interleaves program
+switches, actual raw graphics pushes when interop is available, and compute writes. On the same host
+the 96 draws required 21 Arc graphics pushes instead of 96, with the same 24 colors and three compute
+readback words. These are counts of recorded driver calls, not GPU timings.

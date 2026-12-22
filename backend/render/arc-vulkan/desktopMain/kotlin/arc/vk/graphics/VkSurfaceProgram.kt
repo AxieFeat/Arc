@@ -115,6 +115,7 @@ internal class VkSurfaceProgram(stages: SurfaceStages, data: SurfaceData) : VkRe
         VK.vkCmdBindDescriptorSets(buffer, point, table.layout, 0, stack.longs(set), null)
         if (parameters != null) {
             val values = stack.mallocInt(parameterWords).put(parameters).flip()
+            if (!separate) context.encoder.invalidatePushConstants()
             VK.vkCmdPushConstants(buffer, table.layout, VK.VK_SHADER_STAGE_COMPUTE_BIT, 0, values)
         }
         VK.vkCmdDispatch(buffer, groups, 1, 1)

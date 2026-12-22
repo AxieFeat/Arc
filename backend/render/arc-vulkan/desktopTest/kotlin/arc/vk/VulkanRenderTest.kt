@@ -36,6 +36,8 @@ class VulkanRenderTest {
         ArcRuntime.configure {
             window(driver)
             graphics(Vulkan)
+            // Negotiate raw driver interop when available; the ordinary rendering checks also run without it.
+            feature("rayQuery") { it.rayQuery }
         }
 
         val application = Application.find()
@@ -56,6 +58,7 @@ class VulkanRenderTest {
             VulkanAttachmentChecks.verifyAttachmentTransitions(context)
             VulkanDescriptorChecks.verifyDynamicDraws(application)
             VulkanNamedUniformChecks.verifyDynamic(application)
+            VulkanPushChecks.verifyPush(application)
             VulkanGeometryChecks.verifyStreamBindings(application)
             VulkanUniformChecks.verifyWriterRollback(application)
             VulkanDrawChecks.renderFrames(application)

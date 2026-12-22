@@ -19,6 +19,7 @@ internal class VulkanUniformValues(private val size: Int) : Cleanable {
 
     fun push(command: VkCommandBuffer, layout: Long, stages: Int) {
         VK10.vkCmdPushConstants(command, layout, stages, 0, data)
+        words.markPublished()
     }
 
     fun stage(pages: UniformPages<VulkanBuffer>, serial: Long): Int {
