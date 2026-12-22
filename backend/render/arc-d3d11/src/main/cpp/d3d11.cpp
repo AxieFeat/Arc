@@ -1,5 +1,6 @@
 #include "dxgi.hpp"
 #include "bufferCopy.hpp"
+#include "constantUpload.hpp"
 #include "rawBufferViews.hpp"
 #include <bit>
 #include <d3d11_4.h>
@@ -50,6 +51,7 @@ struct Device : Surface {
     D3D_FEATURE_LEVEL level{};
     ComPtr<ID3D11SamplerState> sampler[2];
     ComPtr<ID3D11Buffer> constants;
+    d3d11::ConstantUpload<std::tuple_size_v<Constants>> constantsData;
     ComPtr<ID3D11Buffer> copyScratch;
     UINT copyScratchSize = 0;
     std::unordered_map<UINT, Buffer> buffers;
@@ -313,6 +315,15 @@ struct Device : Surface {
         return states.emplace(key, std::move(s)).first->second;
     }
 
+    void uploadConstants(const Constants& data) {
+        constantsData.update(data, [&] {
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+            memcpy(mapped.pData, data.data(), sizeof(data));
+            context->Unmap(constants.Get(), 0);
+        });
+    }
+
     void draw(const Draw& d, std::span<const Attribute> layout, const Constants& data) {
         auto& p = programs.at(d.program);
         auto& target = textures.at(d.target);
@@ -341,10 +352,7 @@ struct Device : Surface {
         context->IASetVertexBuffers(0, 2, vertices, strides, offsets);
         if (d.index) context->IASetIndexBuffer(buffers.at(d.index).resource.Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
 
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-        memcpy(mapped.pData, data.data(), sizeof(data));
-        context->Unmap(constants.Get(), 0);
+        uploadConstants(data);
         context->VSSetShader(p.vertex.Get(), nullptr, 0);
         context->PSSetShader(p.pixel.Get(), nullptr, 0);
         context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
@@ -390,10 +398,7 @@ struct Device : Surface {
         UINT zero[2]{};
         context->IASetVertexBuffers(0, 2, empty, zero, zero);
         context->IASetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
-        D3D11_MAPPED_SUBRESOURCE mapped{};
-        DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-        memcpy(mapped.pData, data.data(), sizeof(data));
-        context->Unmap(constants.Get(), 0);
+        uploadConstants(data);
         context->CSSetShader(kernel, nullptr, 0);
         context->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         context->CSSetUnorderedAccessViews(0, UINT(slots.size()), bindings, nullptr);
