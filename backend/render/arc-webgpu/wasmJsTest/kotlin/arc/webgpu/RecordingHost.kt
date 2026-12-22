@@ -25,6 +25,8 @@ internal external interface RecordingHost : JsAny {
 
     val buffers: Int
 
+    val discardedBuffers: Int
+
     val groups: Int
 
     val writes: Int
@@ -32,6 +34,8 @@ internal external interface RecordingHost : JsAny {
     val binds: Int
 
     val draws: Int
+
+    fun failNextGroup()
 
     fun awaitUploadRelease(): Promise<JsAny>
 
@@ -47,7 +51,7 @@ internal fun recordingHost(): RecordingHost = createHost(recordingIo())
 @Suppress("UnusedParameter") // JavaScript owns the recording device.
 private fun createHost(io: JsAny): RecordingHost = js("""{
     let active, destroyed = 0, unconfigured = 0, submitted = 0;
-    let buffers = 0, groups = 0, writes = 0, binds = 0, draws = 0;
+    let buffers = 0, groups = 0, writes = 0, binds = 0, draws = 0, discarded = 0, failGroup = false;
     const scenes = [], uploads = [], imageSize = [0,0];
     const context = {
         configure(options) { active = options.device; },
@@ -68,14 +72,17 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
             addEventListener(name, callback) { if (name === 'uncapturederror') listeners.push(callback); },
             removeEventListener(name, callback) { const i = listeners.indexOf(callback); if (i >= 0) listeners[i] = null; },
             pushErrorScope:noop, popErrorScope:async () => null,
-            limits:{minUniformBufferOffsetAlignment:256, maxTextureDimension2D:8192},
+            limits:{minUniformBufferOffsetAlignment:256, maxUniformBufferBindingSize:65536, maxBufferSize:268435456, maxTextureDimension2D:8192},
             createBuffer({size, usage}) {
                 if (!(usage & 4)) return {};
                 ++buffers;
-                return {uniform:true, bytes:new ArrayBuffer(size)};
+                return {uniform:true, bytes:new ArrayBuffer(size), destroy() { ++discarded; }};
             },
-            createSampler:make, createShaderModule:make,
-            createBindGroup({entries}) { ++groups; return entries[0].resource; },
+            createSampler:make, createShaderModule:make, createBindGroupLayout:make, createPipelineLayout:make,
+            createBindGroup({entries}) {
+                if (failGroup) { failGroup = false; throw Error('Cannot create bind group'); }
+                ++groups; return entries[0].resource;
+            },
             createTexture:({size}) => ({size,createView:make}),
             createRenderPipelineAsync:async () => ({getBindGroupLayout:make}),
             createCommandEncoder:() => io.encoder(owner, () => ++binds, () => ++draws)
@@ -88,10 +95,11 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
     };
     return {
         canvas:{getContext:() => context}, image:{width:1,height:1},
-        platform:{gpu, buffers:{COPY_DST:1,VERTEX:2,UNIFORM:4}, textures:{COPY_DST:1,TEXTURE_BINDING:2,RENDER_ATTACHMENT:4}},
+        platform:{gpu, stages:{VERTEX:1,FRAGMENT:2}, buffers:{COPY_DST:1,VERTEX:2,UNIFORM:4}, textures:{COPY_DST:1,TEXTURE_BINDING:2,RENDER_ATTACHMENT:4}},
         get imageWidth() { return imageSize[0]; }, get imageHeight() { return imageSize[1]; },
         get listening() { return listeners.filter(Boolean).length; },
         awaitUploadRelease:() => io.released(uploads),
+        failNextGroup() { failGroup = true; }, get discardedBuffers() { return discarded; },
         get buffers() { return buffers; }, get groups() { return groups; }, get writes() { return writes; },
         get binds() { return binds; }, get draws() { return draws; }, sceneWord(index, word) { return scenes[index][word]; },
         emitError(index, message) { listeners[index]?.({error:{message}}); },
@@ -139,7 +147,11 @@ private fun recordingIo(): JsAny = js("""({
                 if (options.colorAttachments[0].view !== owner) throw Error('Wrong device for this canvas');
                 return {
                     setPipeline() {}, setVertexBuffer() {},
-                    setBindGroup(slot, group) { bound(); binding = group; },
+                    setBindGroup(slot, group, offsets, first, count) {
+                        const offset = offsets[first];
+                        if (count !== 1 || offset % 256 || offset + 16 > group.buffer.bytes.byteLength) throw Error('Invalid dynamic uniform offset');
+                        bound(); binding = {buffer:group.buffer, offset};
+                    },
                     draw() { drawn(); recorded.push(binding); }, end() {}
                 };
             },
