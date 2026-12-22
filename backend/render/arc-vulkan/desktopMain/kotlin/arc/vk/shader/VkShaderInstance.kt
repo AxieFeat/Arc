@@ -11,7 +11,6 @@ import arc.shader.UniformBuffer
 import arc.shader.UniformProvider
 import arc.vk.graphics.VkGraphicsBuffer
 import arc.vk.graphics.VkResource
-import java.nio.ByteBuffer
 import korlibs.math.geom.Matrix3
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector2F
@@ -87,11 +86,11 @@ internal class VkShaderInstance(
         current.blocks[binding - current.units.size] = buffer
     }
 
-    private inline fun uniform(name: String, type: String, write: ByteBuffer.(Int) -> Unit) {
+    private inline fun uniform(name: String, type: String, write: NamedUniformWords.(Int) -> Unit) {
         val current = program
         val member = current.source.members[name] ?: return
         require(member.type == type || type == "int" && member.type == "bool") { "Uniform $name expects ${member.type}" }
-        checkNotNull(current.values).edit { write(member.offset) }
+        checkNotNull(current.values).words.write(member.offset)
     }
 
     override fun setUniform(name: String, value: Boolean) {
@@ -105,45 +104,41 @@ internal class VkShaderInstance(
             require(value in context.textureUnits) { "Invalid texture unit $value" }
             current.units[sampler] = value
         } else {
-            uniform(name, "int") { putInt(it, value) }
+            uniform(name, "int") { writeInt(it, value) }
         }
     }
 
     override fun setUniform(name: String, value: Float) {
-        uniform(name, "float") { putFloat(it, value) }
+        uniform(name, "float") { writeFloat(it, value) }
     }
 
     override fun setUniform(name: String, value: Vector2F) {
-        uniform(name, "vec2") { putFloat(it, value.x).putFloat(it + 4, value.y) }
+        uniform(name, "vec2") { writePair(it, value.x, value.y) }
     }
 
     override fun setUniform(name: String, value: Vector3F) {
-        uniform(name, "vec3") { putFloat(it, value.x).putFloat(it + 4, value.y).putFloat(it + 8, value.z) }
+        uniform(name, "vec3") { writeTriple(it, value.x, value.y, value.z) }
     }
 
     override fun setUniform(name: String, value: Vector4F) {
-        uniform(name, "vec4") { column(it, value.x, value.y, value.z, value.w) }
+        uniform(name, "vec4") { writeColumn(it, value.x, value.y, value.z, value.w) }
     }
 
     override fun setUniform(name: String, value: Matrix3) {
         uniform(name, "mat3") {
-            column(it, value.v00, value.v10, value.v20, 0f)
-            column(it + COLUMN_BYTES, value.v01, value.v11, value.v21, 0f)
-            column(it + COLUMN_BYTES * 2, value.v02, value.v12, value.v22, 0f)
+            writeColumn(it, value.v00, value.v10, value.v20, 0f)
+            writeColumn(it + COLUMN_BYTES, value.v01, value.v11, value.v21, 0f)
+            writeColumn(it + COLUMN_BYTES * 2, value.v02, value.v12, value.v22, 0f)
         }
     }
 
     override fun setUniform(name: String, value: Matrix4) {
         uniform(name, "mat4") {
-            column(it, value.v00, value.v10, value.v20, value.v30)
-            column(it + COLUMN_BYTES, value.v01, value.v11, value.v21, value.v31)
-            column(it + COLUMN_BYTES * 2, value.v02, value.v12, value.v22, value.v32)
-            column(it + COLUMN_BYTES * 3, value.v03, value.v13, value.v23, value.v33)
+            writeColumn(it, value.v00, value.v10, value.v20, value.v30)
+            writeColumn(it + COLUMN_BYTES, value.v01, value.v11, value.v21, value.v31)
+            writeColumn(it + COLUMN_BYTES * 2, value.v02, value.v12, value.v22, value.v32)
+            writeColumn(it + COLUMN_BYTES * 3, value.v03, value.v13, value.v23, value.v33)
         }
-    }
-
-    private fun ByteBuffer.column(offset: Int, x: Float, y: Float, z: Float, w: Float) {
-        putFloat(offset, x).putFloat(offset + 4, y).putFloat(offset + 8, z).putFloat(offset + 3 * Float.SIZE_BYTES, w)
     }
 
     override fun destroy() {
