@@ -48,31 +48,7 @@ class VulkanRenderTest {
         val generation = context.resourceGeneration
         try {
             application.window.isHidden = true
-            val format = VertexFormat.builder().add(VertexFormatElement.POSITION).add(VertexFormatElement.COLOR).build()
-            assertEquals(0, format.getElementOffset(VertexUsage.POSITION))
-            assertEquals(VertexFormatElement.POSITION.size, format.getElementOffset(VertexUsage.COLOR))
-            assertThrows(IllegalArgumentException::class.java) { context.bindTexture(null, context.capabilities.maxTextureUnits) }
-
-            VulkanCompilerChecks.verify(application)
-            VulkanProceduralChecks.verify(application)
-            VulkanBufferChecks.copyUpdatedRanges(context)
-            VulkanReadIntoChecks.verify(context)
-            VulkanUploadChecks.verify(context)
-            VulkanImageChecks.verifyComputeImageAliases(context)
-            VulkanComputeChecks.verifyComputeDescriptors(context)
-            VulkanComputeSwitchChecks.verify(context)
-            VulkanAttachmentChecks.verifyAttachmentTransitions(context)
-            VulkanDescriptorChecks.verifyDynamicDraws(application)
-            VulkanDescriptorShapeChecks.verify(application)
-            VulkanNamedUniformChecks.verifyDynamic(application)
-            VulkanPushChecks.verifyPush(application)
-            VulkanGeometryChecks.verifyStreamBindings(application)
-            VulkanUniformChecks.verifyWriterRollback(application)
-            VulkanDrawChecks.renderFrames(application)
-            VulkanStateChecks.verifyScreenshot(application, directory)
-            VulkanStateChecks.testState(application, directory)
-            VulkanSurfaceChecks.verifyWindowInput(application)
-            VulkanSurfaceChecks.verifySurfaceRecovery(application)
+            verifyRendering(application, directory)
         } finally {
             application.close()
         }
@@ -92,5 +68,34 @@ class VulkanRenderTest {
         }
         assertNull(next.validationError)
     }
+    private fun verifyRendering(application: Application, directory: File) {
+        val context = application.renderContext
+        val format = VertexFormat.builder().add(VertexFormatElement.POSITION).add(VertexFormatElement.COLOR).build()
+        assertEquals(0, format.getElementOffset(VertexUsage.POSITION))
+        assertEquals(VertexFormatElement.POSITION.size, format.getElementOffset(VertexUsage.COLOR))
+        assertThrows(IllegalArgumentException::class.java) { context.bindTexture(null, context.capabilities.maxTextureUnits) }
+
+        VulkanCompilerChecks.verify(application)
+        VulkanProceduralChecks.verify(application)
+        VulkanBufferChecks.copyUpdatedRanges(context)
+        VulkanReadIntoChecks.verify(context)
+        VulkanUploadChecks.verify(context)
+        VulkanImageChecks.verifyComputeImageAliases(context)
+        VulkanComputeChecks.verifyComputeDescriptors(context)
+        VulkanComputeSwitchChecks.verify(context)
+        VulkanAttachmentChecks.verifyAttachmentTransitions(context)
+        VulkanDescriptorChecks.verifyDynamicDraws(application)
+        VulkanDescriptorShapeChecks.verify(application)
+        VulkanNamedUniformChecks.verifyDynamic(application)
+        VulkanPushChecks.verifyPush(application)
+        VulkanGeometryChecks.verifyStreamBindings(application)
+        VulkanUniformChecks.verifyWriterRollback(application)
+        VulkanDrawChecks.renderFrames(application)
+        VulkanStateChecks.verifyScreenshot(application, directory)
+        VulkanStateChecks.testState(application, directory)
+        VulkanSurfaceChecks.verifyWindowInput(application)
+        VulkanSurfaceChecks.verifySurfaceRecovery(application)
+    }
+
 
 }
