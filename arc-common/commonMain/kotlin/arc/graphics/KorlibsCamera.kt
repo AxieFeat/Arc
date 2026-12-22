@@ -108,13 +108,21 @@ internal class KorlibsCamera(
 
     private fun buildView(): Matrix4 {
         require(position.x.isFinite() && position.y.isFinite() && position.z.isFinite()) { "Camera position must be finite" }
+        // Rotation inputs have already been validated and bounded. Translation is
+        // the only remaining view term that can overflow for a finite position.
+        val translationX = -right.dot(position)
+        val translationY = -up.dot(position)
+        val translationZ = front.dot(position)
+        require(translationX.isFinite() && translationY.isFinite() && translationZ.isFinite()) {
+            "Camera translation exceeds the finite float range"
+        }
         // Korlibs lookAt constructs orientation only, without the eye translation.
-        return requireFinite(Matrix4.fromRows(
-            right.x, right.y, right.z, -right.dot(position),
-            up.x, up.y, up.z, -up.dot(position),
-            -front.x, -front.y, -front.z, front.dot(position),
+        return Matrix4.fromRows(
+            right.x, right.y, right.z, translationX,
+            up.x, up.y, up.z, translationY,
+            -front.x, -front.y, -front.z, translationZ,
             0f, 0f, 0f, 1f
-        ))
+        )
     }
 
     private fun requireFinite(matrix: Matrix4): Matrix4 {
