@@ -19,6 +19,8 @@ import java.util.concurrent.TimeUnit
 
 internal object AlSoundEngine : SoundEngine {
 
+    private const val POLL_MS = 10L
+
     private val logger = KotlinLogging.logger {}
     private val sounds = mutableSetOf<AlSound>()
     private val active = mutableSetOf<AlSound>()
@@ -88,11 +90,21 @@ internal object AlSoundEngine : SoundEngine {
 
         // User callbacks may start another sound or close the device.
         for (callback in completed) {
-            try {
-                callback()
-            } catch (failure: Exception) {
-                logger.error(failure) { "Sound completion callback failed" }
-            }
+            deliver(callback)
+        }
+    }
+
+    fun queueCompletion(callback: () -> Unit) {
+        // Called with the engine lock held. Preserve monitor-thread delivery if a control operation
+        // notices the native completion first; the callback rechecks its playback token on dispatch.
+        checkNotNull(monitor).execute { deliver(callback) }
+    }
+
+    private fun deliver(callback: () -> Unit) {
+        try {
+            callback()
+        } catch (failure: Exception) {
+            logger.error(failure) { "Sound completion callback failed" }
         }
     }
 
@@ -163,8 +175,6 @@ internal object AlSoundEngine : SoundEngine {
     override fun pause(sound: Sound) {
         sound.pause()
     }
-
-    private const val POLL_MS = 10L
 
     object Provider : SoundEngine.Provider {
 
