@@ -1,65 +1,54 @@
 package arc.profiler.section
 
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
-internal class SimpleTreeSectionResult(
-    override var name: String,
-    override var root: TreeSectionResult? = null,
-    override var startTime: Long,
-    override var endTime: Long = ProfilerClock.nanoTime(),
-    override var child: MutableList<SimpleTreeSectionResult> = mutableListOf(),
+internal class SimpleTreeSectionResult private constructor(
+    section: SectionResult,
+    override val root: TreeSectionResult?,
+    override val usage: Double,
 ) : TreeSectionResult {
 
-    override var usage: Double = calculateUsage(root, duration)
+    constructor(frame: SectionResult) : this(frame, null, PERCENT_SCALE)
 
-    override val duration: Long
-        get() = endTime - startTime
+    override val name = section.name
 
-    fun addResult(child: SimpleTreeSectionResult) {
-        this.child.add(child)
+    override val startTime = section.startTime
+
+    override val endTime = section.endTime
+
+    override val duration = section.duration
+
+    override val child: List<SimpleTreeSectionResult> = if (section.child.isEmpty()) emptyList() else buildList(section.child.size) {
+        for (nested in section.child) {
+            val percent = if (duration == 0L) 0.0 else (nested.duration.toDouble() / duration * PERCENT_SCALE).round()
+            add(SimpleTreeSectionResult(nested, root ?: this@SimpleTreeSectionResult, percent))
+        }
     }
 
-    fun getResult(child: String): SimpleTreeSectionResult? {
-        return this.child.find { it.name == child }
-    }
+    override fun pretty(level: Int): String = buildString { appendSection(this, level) }
 
-    override fun pretty(level: Int): String {
-        val sectionInfo = if(level > 0) {
-            val indent = "  ".repeat(level)
-            "$indent- $name: ${(duration / 1000000.0).round()}ms, ${usage}%"
+    private fun appendSection(output: StringBuilder, level: Int) {
+        if (level > 0) {
+            repeat(level) { output.append("  ") }
+            output.append("- ").append(name)
         } else {
-            "${name.uppercase()}: ${(duration / 1000000.0).round()}ms, ${usage}%"
+            output.append(name.uppercase())
         }
+        output.append(": ").append((duration / NANOS_PER_MILLI).round()).append("ms, ").append(usage).append('%')
 
-        if (child.isEmpty()) {
-            return sectionInfo
+        for (nested in child) {
+            output.append('\n')
+            nested.appendSection(output, level + 1)
         }
-
-        val childInfo = child.joinToString("\n") { it.pretty(level + 1) }
-
-        return "$sectionInfo\n$childInfo"
     }
 
-    override fun toString(): String {
-        return pretty()
-    }
+    override fun toString(): String = pretty()
 
-    companion object {
+    private companion object {
 
-        fun calculateUsage(root: TreeSectionResult?, duration: Long): Double {
-            val parent = root ?: return 100.0
-            val parentDuration = parent.duration
+        const val NANOS_PER_MILLI = 1_000_000.0
+        const val PERCENT_SCALE = 100.0
 
-            if (parentDuration == 0L || duration == 0L) return 0.0
-
-            val percentage = (duration.toDouble() / parentDuration) * 100
-            return percentage.round()
-        }
-
-        private const val PERCENT_SCALE = 100.0
-
-        private fun Double.round(): Double {
-            return (this * PERCENT_SCALE).roundToInt() / PERCENT_SCALE
-        }
+        fun Double.round(): Double = (this * PERCENT_SCALE).roundToLong() / PERCENT_SCALE
     }
 }

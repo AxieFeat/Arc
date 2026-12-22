@@ -2,55 +2,45 @@ package arc.profiler.section
 
 internal class SimpleActiveSection(
     override val name: String,
-    override var startTime: Long = ProfilerClock.nanoTime(),
-    override val child: MutableList<ActiveSection> = mutableListOf()
+    private val nanoTime: () -> Long,
 ) : ActiveSection {
 
-    override var result: SimpleSectionResult? = null
-    private var endTime: Long = 0
+    private val children = mutableListOf<ActiveSection>()
+
+    override val child: List<ActiveSection> get() = children
+
+    override var startTime = nanoTime()
+        private set
+
+    override var result: SectionResult? = null
+        private set
 
     override fun start(name: String): ActiveSection {
-        child.find { it.name == name }.takeIf { it != null }?.let {
-            it.reset()
+        check(result == null) { "Reset a completed section before starting another child" }
 
-            return it
-        }
-
-        val section = SimpleActiveSection(
-            name = name,
-        )
-
-        child.add(section)
-
-        return section
+        // Two calls with the same label are two measurements, not the same active scope.
+        return SimpleActiveSection(name, nanoTime).also(children::add)
     }
 
     override fun end(): SectionResult {
-        require(child.all { it.result != null }) { "Can not end this section! End it children before." }
+        result?.let { return it }
 
-        this.endTime = ProfilerClock.nanoTime()
-
-        return this.result.also {
-            it?.name = this.name
-            it?.child = this.child.mapNotNull { it.result }
-            it?.startTime = this.startTime
-            it?.endTime = this.endTime
-        } ?: run {
-             this.result = SimpleSectionResult(
-                name = name,
-                child = child.mapNotNull { it.result },
-                startTime = startTime,
-                endTime = endTime
-            )
-
-            this.result!!
+        val completed = if (children.isEmpty()) emptyList() else buildList(children.size) {
+            for (section in children) {
+                add(requireNotNull(section.result) { "End child '${section.name}' before '$name'" })
+            }
         }
+
+        return SimpleSectionResult(name, completed, startTime, nanoTime()).also { result = it }
     }
 
     override fun reset() {
-        startTime = ProfilerClock.nanoTime()
-        endTime = ProfilerClock.nanoTime()
-        child.forEach { it.reset() }
+        restart(nanoTime())
+    }
+
+    fun restart(start: Long) {
+        children.clear()
         result = null
+        startTime = start
     }
 }

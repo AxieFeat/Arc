@@ -19,8 +19,8 @@ interface TreeSectionResult : SectionResult {
     val root: TreeSectionResult?
 
     /**
-     * How many percentages this section took when the parent section was ended.
-     * This is the percentage of time compared to the other sections of the parent.
+     * Percentage of the immediate parent's duration. The frame root is 100 percent;
+     * a child of a zero-duration parent is zero percent.
      */
     val usage: Double
 
