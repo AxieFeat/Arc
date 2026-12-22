@@ -1,10 +1,12 @@
 package arc.gltest
 
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import org.lwjgl.system.MemoryStack
 
 /** Exercise block reflection, assignment and shader switches using linked GLSL programs. */
 @EnabledIfEnvironmentVariable(named = "ARC_TEST_EGL", matches = "true")
@@ -73,6 +75,46 @@ class UniformBlocksTest {
             shader.cleanup()
             small.cleanup()
             valid.cleanup()
+        }
+    }
+
+    @Test
+    fun reflectsStd140LightRecords() = withPbuffer {
+        val capacity = 128
+        val stride = 32
+        val shader = NativeShader(
+            shaderProfile + "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }",
+            shaderProfile + """
+                struct Light { vec4 color; vec4 positionRadius; };
+                layout(std140) uniform Lights { Light lights[$capacity]; };
+                uniform int lightIndex;
+                out vec4 result;
+                void main() { result = lights[lightIndex].color + lights[lightIndex].positionRadius; }
+            """.trimIndent(),
+            testShaderSettings,
+        )
+        try {
+            shader.compileShaders()
+            shader.bind()
+            val program = NativeGl.glGetInteger(NativeGl.GL_CURRENT_PROGRAM)
+            val block = NativeGl.glGetUniformBlockIndex(program, "Lights")
+            assertNotEquals(NativeGl.GL_INVALID_INDEX, block)
+            assertEquals(capacity * stride, NativeGl.glGetActiveUniformBlocki(program, block, NativeGl.GL_UNIFORM_BLOCK_DATA_SIZE))
+
+            MemoryStack.stackPush().use { stack ->
+                val names = stack.pointers(stack.UTF8("lights[0].color"), stack.UTF8("lights[0].positionRadius"))
+                val indices = IntArray(2)
+                NativeGl.glGetUniformIndices(program, names, indices)
+                for (index in indices) {
+                    assertNotEquals(NativeGl.GL_INVALID_INDEX, index)
+                }
+                val offsets = IntArray(2)
+                NativeGl.glGetActiveUniformsiv(program, indices, NativeGl.GL_UNIFORM_OFFSET, offsets)
+                assertArrayEquals(intArrayOf(0, 16), offsets)
+            }
+        } finally {
+            NativeGl.glUseProgram(0)
+            shader.cleanup()
         }
     }
 
