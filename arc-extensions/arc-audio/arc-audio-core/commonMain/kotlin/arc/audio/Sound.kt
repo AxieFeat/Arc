@@ -3,7 +3,9 @@ package arc.audio
 import korlibs.math.geom.Vector3F
 
 /**
- * Represents a sound that can be played, stopped, and managed.
+ * An owned sound with playback controls. Close it once it is no longer needed.
+ * Loading a sound on OpenAL retains its samples without reserving a mixer source. Only playing
+ * and paused sounds consume a source; stopping or finishing playback makes it available again.
  */
 interface Sound : AutoCloseable {
 
@@ -42,7 +44,9 @@ interface Sound : AutoCloseable {
     var isLoop: Boolean
 
     /**
-     * Play this sound. If this sound already playing it will be restarted.
+     * Start this sound, resume it if paused, or restart it from the beginning if already playing.
+     * Each call replaces the previous completion callback. On OpenAL a new play may fail when
+     * all mixer sources are in use; the idle sound can be tried again after another source stops.
      *
      * @param volume Volume of sound.
      * @param pitch Pitch of sound.
