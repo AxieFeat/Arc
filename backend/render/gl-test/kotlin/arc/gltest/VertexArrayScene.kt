@@ -24,7 +24,7 @@ internal class VertexArrayScene(val count: Int = 2) : AutoCloseable {
 
     private val shader = NativeShader(
         shaderProfile + "layout(location=0) in vec3 p; layout(location=1) in vec4 tint; out vec4 paint;" +
-                "void main() { gl_Position = vec4(p,1.0); paint = tint; }",
+                "void main() { gl_Position = vec4(p,1.0); paint = vec4(tint.rg, float(gl_InstanceID & 1), 1.0); }",
         shaderProfile + "in vec4 paint; out vec4 color; void main() { color = paint; }",
         testShaderSettings,
     )
@@ -70,11 +70,21 @@ internal class VertexArrayScene(val count: Int = 2) : AutoCloseable {
         NativeContext.drawer.draw(mesh, section, instance, 1, firstInstance)
     }
 
-    fun assertPixel(red: Int, green: Int) {
+    fun submitRange(offset: Int, first: Int = 0, amount: Int = 1, withIndex: Boolean = false) {
+        val records = first + amount
+        val stride = color.nextOffset.toLong()
+        InstanceBuffer.view(BufferRange(colors, offset * stride, records * stride), color, records).use { view ->
+            view.publish(records)
+            NativeContext.drawer.draw(if (withIndex) indexed else triangle, section, view, amount, first)
+        }
+    }
+
+    fun assertPixel(red: Int, green: Int, blue: Int = 0) {
         val pixel = direct(4)
         NativeGl.glReadPixels(4, 4, 1, 1, NativeGl.GL_RGBA, NativeGl.GL_UNSIGNED_BYTE, pixel)
         assertEquals(red, pixel.get(0).toUByte().toInt())
         assertEquals(green, pixel.get(1).toUByte().toInt())
+        assertEquals(blue, pixel.get(2).toUByte().toInt())
     }
 
     fun releaseIndices() {
@@ -93,7 +103,7 @@ internal class VertexArrayScene(val count: Int = 2) : AutoCloseable {
 
     private fun direct(size: Int) = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
 
-    private fun buffer(usage: BufferUsage, bytes: ByteBuffer): GraphicsBuffer {
+    fun buffer(usage: BufferUsage, bytes: ByteBuffer): GraphicsBuffer {
         val buffer = device.createBuffer(BufferDescription(bytes.remaining().toLong(), setOf(usage), MemoryUsage.STATIC))
         buffer.write(DirectJvmBuffer(bytes))
         return buffer

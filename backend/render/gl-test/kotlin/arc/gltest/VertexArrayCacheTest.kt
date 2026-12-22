@@ -28,7 +28,7 @@ class VertexArrayCacheTest {
                 scene.assertPixel(red = 255, green = 0)
                 scene.submit(1)
                 val green = currentArray()
-                assertNotEquals(red, green)
+                assertEquals(hasBaseInstance, red == green)
                 scene.assertPixel(red = 0, green = 255)
                 scene.submit(0, withIndex = true)
                 val indexed = currentArray()
@@ -43,7 +43,7 @@ class VertexArrayCacheTest {
                 assertEquals(red, currentArray())
                 assertEquals(0, NativeGl.glGetInteger(NativeGl.GL_ELEMENT_ARRAY_BUFFER_BINDING))
                 scene.assertPixel(red = 255, green = 0)
-                assertEquals(3L, stats.geometryCacheMisses)
+                assertEquals(if (hasBaseInstance) 2L else 3L, stats.geometryCacheMisses)
                 scene.releaseIndices()
                 assertFalse(NativeGl.glIsVertexArray(indexed))
                 assertTrue(NativeGl.glIsVertexArray(green))
@@ -120,12 +120,12 @@ class VertexArrayCacheTest {
         VertexArrayScene(capacity + 1).use { scene ->
             val stats = scene.device.statistics
             stats.enabled = true
-            for (record in 0..capacity) scene.submit(record)
+            for (record in 0..capacity) scene.submitRange(record)
             assertEquals(capacity + 1L, stats.geometryCacheMisses)
-            scene.submit(capacity)
+            scene.submitRange(capacity)
             scene.assertPixel(red = 255, green = 0)
             assertEquals(capacity + 1L, stats.geometryCacheMisses)
-            scene.submit(0)
+            scene.submitRange(0)
             scene.assertPixel(red = 255, green = 0)
             assertEquals(capacity + 2L, stats.geometryCacheMisses)
             assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())

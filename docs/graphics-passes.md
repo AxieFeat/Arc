@@ -69,6 +69,10 @@ Creating an array on GLES or older GL preserves the host VAO and array-buffer bi
 
 To measure heap allocation during an actual creation and release, use `ARC_TEST_EGL=true`, `EGL_PLATFORM=surfaceless`, and `JAVA_TOOL_OPTIONS="-Darc.tests.vertexUploads=true"` with the desktop test tasks above and `--tests arc.gltest.VertexUploadAllocationTest`. This measures JVM bytes per upload, not GPU instruction count, throughput or frame time.
 
+### Instanced draw ranges
+
+`firstInstance` selects the first record relative to the instance buffer view; the view's own byte offset is still respected. OpenGL 4.2/[ARB base instance](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_base_instance.txt) and GLES with [EXT base instance](https://registry.khronos.org/OpenGL/extensions/EXT/EXT_base_instance.txt) submit that record index with each draw, so changing only `firstInstance` reuses the same VAO. GL 4.1 without the extension and plain GLES 3.0 still work by offsetting the instance attribute pointers. Neither path adds `firstInstance` to GLSL `gl_InstanceID`, which starts at zero for each draw. Pass an explicit shader parameter if a shader needs the absolute record number on every backend; a native base-instance built-in is not portable across the pointer-offset fallback.
+
 Legacy `FrameBuffer.render` now composites to the default target without an implicit color/depth clear, then restores prior state. Callers that depended on a clear must clear explicitly. Its geometry/sampler now belong to the framebuffer instance and release on cleanup; reported attachment dimensions follow resize. New integrations should prefer the scoped `RenderTarget` contract.
 
 ## Reproduction
