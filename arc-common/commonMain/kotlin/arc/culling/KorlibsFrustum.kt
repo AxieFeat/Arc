@@ -39,7 +39,9 @@ internal class KorlibsFrustum : Frustum {
         minX: Float, minY: Float, minZ: Float,
         maxX: Float, maxY: Float, maxZ: Float
     ): FrustumIntersection {
-        if (!validClassification || !finiteBounds(minX, minY, minZ, maxX, maxY, maxZ)) return FrustumIntersection.INTERSECTING
+        if (!validClassification || !finiteRange(minX, maxX) || !finiteRange(minY, maxY) || !finiteRange(minZ, maxZ)) {
+            return FrustumIntersection.INTERSECTING
+        }
         var inside = true
         for (i in classificationPlanes.indices step 4) {
             val x = classificationPlanes[i]
@@ -78,9 +80,4 @@ internal class KorlibsFrustum : Frustum {
 }
 
 
-private fun finiteBounds(
-    minX: Float, minY: Float, minZ: Float,
-    maxX: Float, maxY: Float, maxZ: Float
-): Boolean = minX.isFinite() && minY.isFinite() && minZ.isFinite() &&
-    maxX.isFinite() && maxY.isFinite() && maxZ.isFinite() &&
-    minX <= maxX && minY <= maxY && minZ <= maxZ
+private fun finiteRange(minimum: Float, maximum: Float): Boolean = minimum.isFinite() && maximum.isFinite() && minimum <= maximum
