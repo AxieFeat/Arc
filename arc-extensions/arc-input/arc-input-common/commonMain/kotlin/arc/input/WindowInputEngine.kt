@@ -1,5 +1,6 @@
 package arc.input
 
+import arc.input.gamepad.Gamepads
 import arc.input.keyboard.KeyboardInput
 import arc.input.mouse.MouseInput
 import arc.window.KeyboardEvent
@@ -23,10 +24,19 @@ class WindowInputEngine(
     private var events: WindowEvents? = null
     private var subscription: AutoCloseable? = null
     private var closing: AutoCloseable? = null
+    private var controllers: Gamepads.Session? = null
+    private var controllerSource: Gamepads.Source? = null
 
     private val keys = WindowBindings(KeyCode.ANY_KEY, this, dispatch)
     private val buttons = WindowBindings(KeyCode.ANY_MOUSE, this, dispatch)
     private val pointer = WindowMouse({ events }, buttons)
+
+    override val gamepads: Gamepads
+        get() {
+            controllers?.let { return it }
+            val source = controllerSource ?: (window?.backend as? Gamepads.Source) ?: return Gamepads.NONE
+            return source.openGamepads().also { controllers = it }
+        }
 
     override val mouse: MouseInput get() = pointer
 
@@ -72,6 +82,18 @@ class WindowInputEngine(
         this.events = events
     }
 
+    /**
+     * Hook an event-only transport with an independent, lazily opened controller source.
+     * Unhooking or closing the transport releases the session, not the source itself.
+     *
+     * @param events Ordered window events used for keyboard and mouse input.
+     * @param source Optional host integration for physical gamepads.
+     */
+    fun hook(events: WindowEvents, source: Gamepads.Source) {
+        hook(events)
+        controllerSource = source
+    }
+
     fun unhook() {
         keys.detach()
         buttons.detach()
@@ -82,6 +104,10 @@ class WindowInputEngine(
         events = null
         window = null
         pointer.clear()
+        controllerSource = null
+        val session = controllers
+        controllers = null
+        session?.close()
     }
 
     private fun onEvent(event: WindowEvent): Boolean {

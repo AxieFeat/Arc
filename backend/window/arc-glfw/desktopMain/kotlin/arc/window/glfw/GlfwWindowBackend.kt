@@ -1,9 +1,10 @@
 package arc.window.glfw
 
+import arc.input.gamepad.Gamepads
 import arc.window.WindowBackend
 import org.lwjgl.glfw.GLFW
 
-internal object GlfwWindowBackend : WindowBackend {
+internal object GlfwWindowBackend : WindowBackend, Gamepads.Source {
 
     override val name: String = "glfw"
 
@@ -16,4 +17,6 @@ internal object GlfwWindowBackend : WindowBackend {
 
         return@run "${major.first()}.${minor.first()}.${rev.first()}"
     }
+
+    override fun openGamepads(): Gamepads.Session = GlfwGamepads.open()
 }
