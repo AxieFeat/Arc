@@ -43,6 +43,22 @@ interface Sound : AutoCloseable {
      */
     var isLoop: Boolean
 
+    /** Whether this sound can create separately controlled playbacks of the same sample data. */
+    val supportsIndependentVoices: Boolean get() = false
+
+    /**
+     * Create an idle voice of the same audio without decoding or uploading the samples again.
+     * Each voice has its own playback position, controls and completion callback. A new voice
+     * starts at gain and pitch one, the origin, and with looping disabled, regardless of this voice's state.
+     *
+     * @return An owned sound. Close each voice separately; closing this sound does not invalidate its siblings.
+     * @throws UnsupportedOperationException If this sound does not support independent voices.
+     * @throws IllegalStateException If this sound is already closed or its engine has stopped.
+     */
+    fun createVoice(): Sound {
+        throw UnsupportedOperationException("This sound does not support independent voices")
+    }
+
     /**
      * Start this sound, resume it if paused, or restart it from the beginning if already playing.
      * Each call replaces the previous completion callback. On OpenAL a new play may fail when
