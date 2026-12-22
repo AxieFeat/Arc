@@ -385,3 +385,46 @@ after disconnect and receiver closure after configuration failure.
   opted into all five GL allocation probes: 205/205 passed, zero skipped
   or failed and zero Vulkan validation diagnostics. A new complete
   integration verification is in progress.
+
+## Twelfth integration milestone
+
+- Articulated models also render correctly through the generic
+  `Renderer.draw(model, material, transform)` path. It visits posed meshes
+  and composes caller, model-root and group transforms, retaining static
+  provider compatibility. Real GL/GLES/Vulkan comparisons with independent
+  manual transforms matched every pixel, whereas the old unposed path
+  differed in 20,452 pixels on each backend. Seventeen CPU/integration
+  checks passed; Java bytecode confirmed the static random-access path
+  creates no visitor callback, iterator or matrix.
+- Ordinary legacy GL/GLES VAO construction now captures only affected raw
+  bindings instead of a whole renderer snapshot. In a real triangle
+  fixture, desktop GL LWJGL calls 476→15 (state queries 302→3), and GLES
+  441→15 (284→3). Warm JVM bytes per construct+close 3,448→728 GL and
+  2,864→728 GLES. Exact pixels, host VAO/array/EBO, native failure rollback,
+  resource ownership and immutable user formats checked in real drivers
+  and eight CPU regressions.
+- Vulkan render scopes restore only changed textures/samplers via an
+  O(1) first-touch undo journal rather than cloning complete sparse
+  maps. Across 24 nested/empty/narrow scopes, 64 draws and 16 populated
+  units per repeat, 48 full map copies became zero, 744 entry copies
+  and 744 restorations became 24 actual unit changes. Warm JVM thread
+  allocation 103,136→28,384 bytes; all 192 sampled colors matched.
+  A 2,048-operation snapshot oracle plus actual driver checks cover
+  nesting and unbound values (38/38 Vulkan tests).
+- OpenAL idle sounds reserve decoded buffers but no scarce mixer source.
+  On actual OpenAL Soft null output, the baseline could load only 256
+  of 1,024 tiny idle cues before AL_OUT_OF_MEMORY; the updated engine
+  loaded all 1,024 and played the final cue. Paused playback retains a
+  source; stopping and natural completion release it. Eleven actual
+  tests passed, including original saturation regressions. This tests
+  native lifetime/capacity, not audible playback quality.
+- A reusable camera picking snapshot avoids repeatedly inverting the
+  same view-projection. In the 100,000-ray fixture, allocated heap
+  per pick 280→72 bytes, median measured CPU time 169.05→39.79 ns,
+  with the exact same direction checksums. Reproduction command
+  `./gradlew :arc-samples:benchmarkScreenPicking`.
+
+The fixed full real Gradle source gate at b281f10 succeeded: all Detekt
+modules, strict audit over 1,073 Kotlin files with zero findings, and the
+portable native fixture task. Its immutable 22-suite desktop runtime
+matrix is still in progress at the time of this record.
