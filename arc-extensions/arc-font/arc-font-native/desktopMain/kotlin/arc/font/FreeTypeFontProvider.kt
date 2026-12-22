@@ -109,21 +109,47 @@ internal class FreeTypeFontProvider : FontProvider {
     ) : FontFace {
 
         private var currentSize = -1f
+        private val scalable = FreeType.FT_IS_SCALABLE(face)
+        private var strikeScale = 1f
         private val hbFont: Long
 
         init {
             setSize(16f)
             hbFont = HarfBuzz.hb_ft_font_create_referenced(face.address())
             check(hbFont != 0L) { "Cannot create HarfBuzz font '$id'" }
-            HarfBuzz.hb_ft_font_set_load_flags(hbFont, FreeType.FT_LOAD_NO_HINTING or FreeType.FT_LOAD_NO_BITMAP)
+            val flags = if (scalable) FreeType.FT_LOAD_NO_HINTING or FreeType.FT_LOAD_NO_BITMAP else FreeType.FT_LOAD_DEFAULT
+            HarfBuzz.hb_ft_font_set_load_flags(hbFont, flags)
         }
 
         private fun setSize(size: Float) {
             require(size.isFinite() && size > 0) { "Font size must be positive and finite" }
             if (size == currentSize) return
 
-            checkFreeType(FreeType.FT_Set_Char_Size(face, 0, max(1L, (size * 64.0).roundToLong()), FONT_DPI, FONT_DPI), "set size of '$id'")
+            if (scalable) {
+                checkFreeType(FreeType.FT_Set_Char_Size(face, 0, max(1L, (size * 64.0).roundToLong()), FONT_DPI, FONT_DPI), "set size of '$id'")
+                strikeScale = 1f
+            } else {
+                strikeScale = selectStrike(size)
+            }
             currentSize = size
+        }
+
+        private fun selectStrike(size: Float): Float {
+            val strikes = checkNotNull(face.available_sizes()) { "Font '$id' has no bitmap strikes" }
+            var selected = -1
+            var distance = Float.POSITIVE_INFINITY
+            for (index in 0 until strikes.remaining()) {
+                val pixels = strikes[index].y_ppem() / 64f
+                if (pixels <= 0f) continue
+                val delta = abs(pixels - size)
+                if (delta < distance) {
+                    selected = index
+                    distance = delta
+                }
+            }
+            check(selected >= 0) { "Font '$id' has no usable bitmap strike" }
+            checkFreeType(FreeType.FT_Select_Size(face, selected), "select strike of '$id'")
+            return size / (strikes[selected].y_ppem() / 64f)
         }
 
         private fun prepare(size: Float) {
@@ -143,9 +169,9 @@ internal class FreeTypeFontProvider : FontProvider {
         override fun metrics(size: Float): FontMetrics {
             prepare(size)
             val metrics = checkNotNull(face.size()).metrics()
-            val ascent = max(0f, metrics.ascender() / 64f)
-            val descent = max(0f, -metrics.descender() / 64f)
-            return FontMetrics(ascent, descent, max(0f, metrics.height() / 64f - ascent - descent))
+            val ascent = max(0f, metrics.ascender() / 64f * strikeScale)
+            val descent = max(0f, -metrics.descender() / 64f * strikeScale)
+            return FontMetrics(ascent, descent, max(0f, metrics.height() / 64f * strikeScale - ascent - descent))
         }
 
         override fun shape(text: String, size: Float, direction: FontDirection, language: String): ShapedRun {
@@ -166,7 +192,7 @@ internal class FreeTypeFontProvider : FontProvider {
                 val positions = HarfBuzz.hb_buffer_get_glyph_positions(buffer)
                 if (infos == null || positions == null) return ShapedRun(text, direction, size, metrics, emptyList())
 
-                val glyphs = collectGlyphs(infos, positions, text.length, direction)
+                val glyphs = collectGlyphs(infos, positions, text.length, direction, strikeScale)
 
                 return ShapedRun(text, direction, size, metrics, glyphs)
             } finally {
@@ -177,30 +203,15 @@ internal class FreeTypeFontProvider : FontProvider {
         override fun rasterize(glyphId: Int, size: Float, pixelsPerUnit: Float): RasterGlyph {
             require(glyphId >= 0 && pixelsPerUnit.isFinite() && pixelsPerUnit > 0)
             prepare(size * pixelsPerUnit)
-            checkFreeType(FreeType.FT_Load_Glyph(face, glyphId, FreeType.FT_LOAD_DEFAULT), "load glyph $glyphId from '$id'")
+            val flags = if (FreeType.FT_HAS_COLOR(face)) FreeType.FT_LOAD_DEFAULT or FreeType.FT_LOAD_COLOR else FreeType.FT_LOAD_DEFAULT
+            checkFreeType(FreeType.FT_Load_Glyph(face, glyphId, flags), "load glyph $glyphId from '$id'")
             val slot = checkNotNull(face.glyph())
             checkFreeType(FreeType.FT_Render_Glyph(slot, FreeType.FT_RENDER_MODE_NORMAL), "rasterize glyph $glyphId from '$id'")
 
             val bitmap = slot.bitmap()
-            val width = bitmap.width()
-            val rows = bitmap.rows()
-            val pitch = bitmap.pitch()
-            require(width >= 0 && rows >= 0 && width.toLong() * rows <= MAX_GLYPH_BYTES) { "Glyph bitmap exceeds 16MiB budget" }
-            if (width == 0 || rows == 0) return RasterGlyph(width, rows, slot.bitmap_left(), slot.bitmap_top(), ByteArray(0))
-            check(bitmap.pixel_mode().toInt() == FreeType.FT_PIXEL_MODE_GRAY) { "Unsupported glyph bitmap mode ${bitmap.pixel_mode()}" }
-
-            val stride = abs(pitch.toLong())
-            require(stride >= width && stride * rows <= Int.MAX_VALUE) { "Invalid glyph bitmap pitch" }
-            val source = checkNotNull(bitmap.buffer((stride * rows).toInt()))
-            val pixels = ByteArray(width * rows)
-
-            // Bulk-copy logical rows, excluding padding. Negative pitch stores rows in reverse order.
-            for (y in 0 until rows) {
-                val sourceRow = if (pitch >= 0) y.toLong() * stride else (rows - y - 1) * stride
-                source.get(sourceRow.toInt(), pixels, y * width, width)
-            }
-
-            return RasterGlyph(width, rows, slot.bitmap_left(), slot.bitmap_top(), pixels)
+            val coverage = BitmapCoverage(bitmap.width(), bitmap.rows(), bitmap.pitch(), bitmap.pixel_mode().toInt(), bitmap.num_grays().toInt())
+            val pixels = if (coverage.sourceSize == 0) ByteArray(0) else coverage.read(checkNotNull(bitmap.buffer(coverage.sourceSize)))
+            return coverage.raster(pixels, slot.bitmap_left(), slot.bitmap_top(), strikeScale)
         }
 
         fun release() {
@@ -214,7 +225,6 @@ internal class FreeTypeFontProvider : FontProvider {
 
         private const val RETAINED_TEXT_LIMIT = 4096
         private const val FONT_DPI = 72
-        private const val MAX_GLYPH_BYTES = 16L * 1024 * 1024
     }
 }
 
@@ -227,7 +237,8 @@ private fun collectGlyphs(
     infos: hb_glyph_info_t.Buffer,
     positions: hb_glyph_position_t.Buffer,
     textLength: Int,
-    direction: FontDirection
+    direction: FontDirection,
+    scale: Float
 ): List<ShapedGlyph> {
     val count = infos.remaining()
     val result = ArrayList<ShapedGlyph>(count)
@@ -245,8 +256,8 @@ private fun collectGlyphs(
             val position = positions[index]
             result.add(ShapedGlyph(
                 info.codepoint(), cluster, end,
-                position.x_advance() / 64f, -position.y_advance() / 64f,
-                position.x_offset() / 64f, -position.y_offset() / 64f
+                position.x_advance() / 64f * scale, -position.y_advance() / 64f * scale,
+                position.x_offset() / 64f * scale, -position.y_offset() / 64f * scale
             ))
         }
         upper = cluster
