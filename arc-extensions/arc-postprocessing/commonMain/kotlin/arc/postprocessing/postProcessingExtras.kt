@@ -1,9 +1,9 @@
 package arc.postprocessing
 
-internal fun shader(body: String, depth: Boolean, probes: Boolean) = """
+internal fun shader(body: String, depth: Boolean, probes: Boolean, secondColor: Boolean = false) = """
     #version 410
     uniform sampler2D source0;
-    ${if (depth) "uniform sampler2D source1;" else ""}
+    ${if (depth || secondColor) "uniform sampler2D source1;" else ""}
     ${if (probes) PROBES else ""}
     in vec2 uv;
     out vec4 result;
@@ -108,6 +108,31 @@ internal const val BLOOM = """
         }
     }
     c += glow / sum;
+"""
+
+// exp(-0.22 * i²) for i = 0..3, normalized by the sum of all seven symmetric taps.
+private const val BLOOM_WEIGHTS = """
+    const vec4 weights = vec4(0.2694878891, 0.2162690968, 0.1117789713, 0.0372079873);
+"""
+
+internal const val BLOOM_HORIZONTAL = BLOOM_WEIGHTS + """
+    vec3 glow = max(c - 1.0, vec3(0.0)) * weights.x;
+    for (int i = 1; i <= 3; ++i) {
+        vec2 offset = vec2(stepUV.x * float(2 * i), 0.0);
+        vec3 left = texture(source0, uv - offset).rgb;
+        vec3 right = texture(source0, uv + offset).rgb;
+        glow += (max(left - 1.0, vec3(0.0)) + max(right - 1.0, vec3(0.0))) * weights[i];
+    }
+    c = glow;
+"""
+
+internal const val BLOOM_VERTICAL = BLOOM_WEIGHTS + """
+    vec3 glow = texture(source1, uv).rgb * weights.x;
+    for (int i = 1; i <= 3; ++i) {
+        vec2 offset = vec2(0.0, stepUV.y * float(2 * i));
+        glow += (texture(source1, uv - offset).rgb + texture(source1, uv + offset).rgb) * weights[i];
+    }
+    c += glow;
 """
 
 internal const val ACES = """
