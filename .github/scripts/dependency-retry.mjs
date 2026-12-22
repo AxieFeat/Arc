@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
-// Only download errors from repositories used by the build may retry local publication staging.
+// Only download errors from repositories used by the build may retry local verification.
 const repositories = new Set(['repo.maven.apache.org', 'repo1.maven.org', 'plugins.gradle.org',
     'plugins-artifacts.gradle.org', 'dl.google.com', 'maven.google.com']);
 const backoffSeconds = [15, 45];
