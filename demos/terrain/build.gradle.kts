@@ -47,5 +47,6 @@ tasks.register<JavaExec>("runDemo") {
     }
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
     systemProperty("arc.demo.boundary", providers.gradleProperty("arc.demo.boundary").getOrElse("false"))
+    systemProperty("arc.demo.profileGeneration", providers.gradleProperty("arc.demo.profileGeneration").getOrElse("false"))
     providers.gradleProperty("arc.demo.frames").orNull?.let { systemProperty("arc.demo.frames", it) }
 }
