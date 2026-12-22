@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,9 +16,13 @@ Error resolving plugin [id: 'org.gradle.toolchains.foojay-resolver-convention']
       > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/bom.pom'. Received status code 503 from server: Unavailable
 * Try:`;
 
-function check(t, failures) {
+const graphicsTasks = [':arc-opengl:compileTestKotlinDesktop', ':arc-opengles:compileTestKotlinDesktop'];
+
+function check(t, failures, { plan = 'graphics-tests\n', tasks = graphicsTasks, historical = false } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'arc-source-check-'));
     t.after(() => rmSync(root, { force: true, recursive: true }));
+    mkdirSync(join(root, '.github'));
+    if (plan !== null) writeFileSync(join(root, '.github/source-checks'), plan);
     writeFileSync(join(root, 'sleep'), '#!/bin/sh\necho "$1" >> delays\n', { mode: 0o755 });
     writeFileSync(join(root, 'gradlew'), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -28,10 +32,14 @@ const failure = ${JSON.stringify(failures)}[attempt - 1];
 if (failure) { console.error(failure); process.exit(23); }
 `, { mode: 0o755 });
     const result = spawnSync('bash', [sourceCheck], {
-        cwd: root, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: root, PATH: `${root}:${process.env.PATH}` }
+        cwd: root, encoding: 'utf8', env: {
+            ...process.env, RUNNER_TEMP: root, PATH: `${root}:${process.env.PATH}`, GITHUB_EVENT_NAME: historical ? 'workflow_dispatch' : 'push',
+            ARC_SOURCE_SHA: 'source', GITHUB_WORKFLOW_SHA: historical ? 'workflow' : 'source'
+        }
     });
-    const calls = readFileSync(join(root, 'calls'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    for (const args of calls) assert.deepEqual(args, ['--no-daemon', '--stacktrace', '--console=plain', 'detekt']);
+    const log = join(root, 'calls');
+    const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+    for (const args of calls) assert.deepEqual(args, ['--no-daemon', '--stacktrace', '--console=plain', 'detekt', ...tasks]);
     const delays = existsSync(join(root, 'delays')) ? readFileSync(join(root, 'delays'), 'utf8').trim().split('\n') : [];
     assert.ok(!readdirSync(root).some(file => file.startsWith('arc-source-check.')));
     return { status: result.status, attempts: calls.length, delays };
@@ -47,4 +55,12 @@ test('source and compiler failures preserve their exit status and do not retry',
         const failure = `* What went wrong:\nExecution failed for task ':${task}'.\n> ${error}\n* Try:`;
         assert.deepEqual(check(t, [failure]), { status: 23, attempts: 1, delays: [] });
     }
+});
+
+test('only the source revision can enable portable native fixtures and only historical tags can omit the plan', t => {
+    assert.deepEqual(check(t, [], { plan: 'graphics-tests\nhost-native\n', tasks: [...graphicsTasks, ':checkNative'] }),
+        { status: 0, attempts: 1, delays: [] });
+    assert.deepEqual(check(t, [], { plan: null, tasks: [], historical: true }), { status: 0, attempts: 1, delays: [] });
+    assert.deepEqual(check(t, [], { plan: null }), { status: 2, attempts: 0, delays: [] });
+    for (const plan of ['', 'publish\n']) assert.deepEqual(check(t, [], { plan }), { status: 2, attempts: 0, delays: [] });
 });

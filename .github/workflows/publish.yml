@@ -50,8 +50,9 @@ jobs:
           sparse-checkout: .github/scripts
           sparse-checkout-cone-mode: false
 
-      - name: Detekt
+      - name: Verify source and compiled tests
         env:
+          ARC_SOURCE_SHA: ${{ steps.source.outputs.commit }}
           SCRIPTS: ${{ steps.source.outputs.commit == github.workflow_sha && '.github/scripts' || '.verification-workflow/.github/scripts' }}
         run: |
           node --test "$SCRIPTS/verify-sources.test.mjs"
