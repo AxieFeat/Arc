@@ -168,3 +168,46 @@ attempts and preserving deterministic or mixed failures. Actual Maven Central
 HTTP 429 previously prevented terrain staging before external publishing.
 The external Publish step is not automatically repeated. All fourteen
 publication-coordinate/staging tests passed.
+
+## Eighth integration milestone
+
+- Desktop OpenGL GPU timings use asynchronous timestamp pairs. Real Mesa
+  ran 39/39 GL tests on 4.5, 4.1 with ARB DSA and 4.1 without DSA, plus
+  34 GLES tests (GLES timer capability remains unadvertised). Independent
+  overlapping timers leave the host TIME_ELAPSED query and query-buffer
+  binding intact. A paced 12-interval capture reduces native availability
+  checks 24→12, keeping all 24 timestamps and exact result reads. The
+  profiler continues rendering when its FIFO is full and reports completed,
+  pending and untimed frames rather than asserting. A scoped
+  `timer.measure { ... }` DSL preserves rendering exceptions and always
+  executes work, including a full timer; five CPU checks pass.
+- Immutable vertex layouts precompute the structural hash. Actual Vulkan
+  forest instrumentation at 10,005 layout hash lookups reduced nested
+  stream hashes 10,009→17 and attribute hashes 10,025→37, with all five
+  images identical. Warmed retained-key hash lookup median 45.56→2.92 ns
+  in the two-million-lookup CPU benchmark. Cold explicit append grows
+  eight bytes; the cached command remains 40 bytes. Twenty CPU tests
+  pass, including structurally equal keys and distinct colliding keys.
+- Vulkan busy partial writes reuse staging pages and coalesce touching
+  edits: a 38-write software driver burst allocates three rather than
+  38 staging buffers, emits eight rather than 38 copy commands and 16
+  rather than 76 staging barriers. Measured capacity grows from 185 to
+  196 bytes. 82,590 readback bytes matched across ten snapshots and
+  31/31 driver tests passed with synchronization validation.
+- Direct3D compute dispatch reuses per-pipeline workgroup dimensions:
+  100,000 warmed typed recording dispatches allocate zero JVM bytes
+  instead of 3,200,000. Heap-backed 4 KiB upload slices reuse a bounded
+  render-thread staging buffer: real JNI recorder validated all bytes in
+  10,000 copies, reducing direct allocations 10,000→1 and cumulative
+  allocated memory 40,960,000→4,096 bytes. Direct inputs remain zero-copy;
+  oversized copies do not retain extra memory.
+- SDL controller enumeration does not lose a temporarily unavailable
+  gamepad handle: SDL retries only failed native IDs, without disturbing
+  healthy identities. Seventeen real input checks pass, including two
+  simulated open failures on a real virtual pad with no revision change.
+- Real scoped pass tests also confirm primitive texture and raster state
+  snapshots preserve native GL 4.1 and GLES 3.0 restoration. With 90
+  UBO slots and 192 texture units, warmed GLES full-state capture
+  allocation fell from 68,776 to 5,784 bytes/pass; three declared units
+  from 8,312 to 1,288, and active-unit-only from 7,552 to 1,208.
+  These figures cover CPU snapshot work, not GPU rendering throughput.
