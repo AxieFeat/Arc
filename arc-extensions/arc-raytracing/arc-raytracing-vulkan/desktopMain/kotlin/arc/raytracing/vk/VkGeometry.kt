@@ -34,7 +34,7 @@ internal class VkGeometry(
             val triangles = geometry[0].geometry().triangles().`sType$Default`()
                 .vertexFormat(VK.VK_FORMAT_R32G32B32_SFLOAT)
                 .vertexStride(input.layout.stride.toLong())
-                .maxVertex(input.stream.vertices - input.bias - 1)
+                .maxVertex(input.vertexCount - 1)
             triangles.vertexData().deviceAddress(vertices + input.offset - input.range.offset)
             if (indices == null) {
                 triangles.indexType(AS.VK_INDEX_TYPE_NONE_KHR)
