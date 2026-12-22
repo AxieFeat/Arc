@@ -37,9 +37,27 @@ internal class CanvasBindingsTest {
         val first = device()
         bindings.configure(canvas, first, "rgba8unorm")
         canvas.replaceExternally(device())
+        assertFalse(bindings.owns(canvas, first))
         bindings.release(canvas, first)
         assertFalse(bindings.owns(canvas, first))
         assertEquals(0, canvas.releases)
+    }
+
+    @Test
+    fun olderContextsStillTrackEngineManagedReplacements() {
+        val bindings = canvasBindings()
+        val canvas = context()
+        canvas.hideConfigurationQuery()
+        val first = device()
+        val second = device()
+        bindings.configure(canvas, first, "rgba8unorm")
+        bindings.configure(canvas, second, "rgba8unorm")
+        assertFalse(bindings.owns(canvas, first))
+        assertTrue(bindings.owns(canvas, second))
+        bindings.release(canvas, first)
+        assertEquals(0, canvas.releases)
+        bindings.release(canvas, second)
+        assertEquals(1, canvas.releases)
     }
 }
 
@@ -49,6 +67,7 @@ private fun context(): FakeContext = js("""({
     releases:0,
     configure(configuration) { this.configuration = configuration; },
     getConfiguration() { return this.configuration; },
+    hideConfigurationQuery() { this.getConfiguration = undefined; },
     unconfigure() { this.configuration = null; ++this.releases; },
     replaceExternally(device) { this.configuration = {device}; }
 })""")
@@ -56,6 +75,8 @@ private fun context(): FakeContext = js("""({
 private external interface FakeContext : JsAny {
 
     val releases: Int
+
+    fun hideConfigurationQuery()
 
     fun replaceExternally(device: JsAny)
 }

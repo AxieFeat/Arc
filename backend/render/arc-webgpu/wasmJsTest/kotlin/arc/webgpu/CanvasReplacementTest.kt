@@ -5,6 +5,7 @@ import arc.graphics.CanvasProgram
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 
 internal class CanvasReplacementTest {
 
@@ -38,6 +39,25 @@ internal class CanvasReplacementTest {
         assertEquals(2, host.destroyed)
         assertEquals(1, host.unconfigured)
     }
+
+    @Test
+    fun directHostReconfigurationInvalidatesOpenAndFutureFrames() = runTest {
+        val host = recordingHost()
+        val program = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment")
+        val renderer = createRenderer(host.canvas, program, ::error, host.platform)
+        try {
+            renderer.begin()
+            host.replaceExternally()
+            assertFails { renderer.end() }
+            assertFails { renderer.begin() }
+            host.emitError(0, "superseded device")
+            assertEquals(0, host.submitted)
+        } finally {
+            renderer.close()
+        }
+        assertEquals(1, host.destroyed)
+        assertEquals(0, host.unconfigured)
+    }
 }
 
 private external interface RecordingHost : JsAny {
@@ -55,6 +75,8 @@ private external interface RecordingHost : JsAny {
     val submitted: Int
 
     fun emitError(index: Int, message: String)
+
+    fun replaceExternally()
 }
 
 private fun recordingHost(): RecordingHost = js("""{
@@ -98,6 +120,7 @@ private fun recordingHost(): RecordingHost = js("""{
         canvas:{getContext:() => context}, image:{width:1,height:1},
         platform:{gpu, buffers:{COPY_DST:1,VERTEX:2,UNIFORM:4}, textures:{COPY_DST:1,TEXTURE_BINDING:2,RENDER_ATTACHMENT:4}},
         emitError(index, message) { listeners[index]({error:{message}}); },
+        replaceExternally() { context.configure({device:{}}); },
         get destroyed() { return destroyed; }, get unconfigured() { return unconfigured; }, get submitted() { return submitted; }
     };
 }""")
