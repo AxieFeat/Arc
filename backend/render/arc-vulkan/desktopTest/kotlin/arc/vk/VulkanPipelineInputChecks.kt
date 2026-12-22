@@ -69,6 +69,7 @@ internal object VulkanPipelineInputChecks {
         VulkanVertexUseChecks.verify(application)
         VulkanPortabilityChecks.verify(application)
         verifyNativeFormats()
+        VulkanClipChecks.verify(application)
     }
 
     private fun verifyNativeFormats() {
