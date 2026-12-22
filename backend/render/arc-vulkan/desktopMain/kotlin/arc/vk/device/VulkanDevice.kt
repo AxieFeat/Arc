@@ -1,6 +1,7 @@
 package arc.vk.device
 
 import arc.util.pattern.Cleanable
+import arc.vk.shader.VulkanShaderCompiler
 import arc.vk.util.VkUtils.vkCheck
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.util.vma.Vma.vmaCreateAllocator
@@ -30,6 +31,7 @@ internal class VulkanDevice(val physical: VulkanPhysicalDevice) : Cleanable {
     val present: VkQueue
     val compute: VkQueue?
     val allocator: Long
+    val shaders = VulkanShaderCompiler()
 
     private val owner = Thread.currentThread()
     private val resources = linkedSetOf<Cleanable>()
@@ -159,6 +161,7 @@ internal class VulkanDevice(val physical: VulkanPhysicalDevice) : Cleanable {
         vkDeviceWaitIdle(handle)
         retirement = null
         releaseResources()
+        shaders.cleanup()
         vmaDestroyAllocator(allocator)
         vkDestroyDevice(handle, null)
         closed = true

@@ -60,7 +60,10 @@ for the new `resourceGeneration`. Screenshots read the last presented frame.
 
 ## Shaders and capabilities
 
-The backend compiles Arc's GLSL vertex and fragment shaders to SPIR-V with shaderc.
+The backend compiles Arc's GLSL vertex and fragment shaders to SPIR-V with shaderc. Runtime graphics,
+compute and procedural programs share a compiler for one device lifetime, with separate immutable
+options for the Vulkan 1.1 graphics and Vulkan 1.2 procedural profiles. Generic compute retains
+shaderc's defaults. Loading only precompiled SPIR-V does not initialize shaderc.
 Keep the engine's symmetric clip volume and lower-left viewport origin. The backend converts depth and
 flips the image on presentation. Declare vertex inputs in vertex format order with explicit locations.
 
@@ -150,3 +153,9 @@ Alternating one- and two-sampler graphics programs for 96 draws produces the sam
 and 12 immutable descriptor sets. Each program owns a reusable lookup key: on this fixture, 96
 scratch key/array pairs during drawing become zero, replaced by two keys allocated when the programs
 are created. This count excludes the 12 immutable snapshots, which are still required.
+
+The runtime compilation fixture builds 16 distinct Arc graphics programs. In three fresh JVMs per
+version on the Linux test host, median program creation dropped from 1.88 s to 0.19 s. The same 32
+native modules contained byte-identical SPIR-V (18,400 bytes), and all 16 output colors matched. This
+measures shader loading, not rendering or steady-state FPS. Across the native integration test, 69
+shaderc results were still compiled and released; compiler creations/releases went from 38 to one.
