@@ -13,11 +13,12 @@ interface ContextWindow : Window {
     /**
      * Deliver input before drawing. A resize during delivery can change the drawable state.
      *
-     * @return True if the surface is drawable after event processing.
+     * @return True if the window is still open and its surface is drawable after event processing.
      */
     fun prepareFrame(): Boolean {
+        if (shouldClose()) return false
         if (metrics.drawable) pollEvents() else waitEvents()
-        return metrics.drawable
+        return !shouldClose() && metrics.drawable
     }
 
     fun swapBuffers()

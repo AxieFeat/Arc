@@ -21,6 +21,8 @@ internal class WindowInputState {
     private val blockedKeys = mutableMapOf<Int, Boundary>()
     private val blockedButtons = mutableMapOf<Int, Boundary>()
 
+    private var dragBoundary: Boundary? = null
+
     var focused = true
         private set
 
@@ -32,58 +34,63 @@ internal class WindowInputState {
         if (!focused) return
 
         when (event) {
-            is Contact -> track(event)
+            is Contact -> if (event.ended) {
+                contacts.remove(event.id)
+                blockedContacts.remove(event.id)
+            } else if (event.phase == ContactPhase.DOWN) {
+                contacts.add(event.id)
+            }
+
             is KeyboardEvent -> if (event.action == KeyAction.RELEASE) {
-                keys -= event.physicalCode
-            } else if (event.action == KeyAction.PRESS && event.physicalCode !in blockedKeys) {
-                keys += event.physicalCode
+                keys.remove(event.physicalCode)
+                blockedKeys.remove(event.physicalCode)
+            } else if (event.action == KeyAction.PRESS) {
+                keys.add(event.physicalCode)
             }
 
             is PointerButton -> if (event.action == KeyAction.RELEASE) {
-                buttons -= event.button
-            } else if (event.action == KeyAction.PRESS && event.button !in blockedButtons) {
-                buttons += event.button
+                buttons.remove(event.button)
+                val previous = blockedButtons.remove(event.button)
+                if (previous != null && previous == dragBoundary) {
+                    dragBoundary = blockedButtons.values.reduceOrNull(::tighter)
+                }
+            } else if (event.action == KeyAction.PRESS) {
+                buttons.add(event.button)
             }
         }
-    }
-
-    private fun track(event: Contact) {
-        if (event.ended) contacts.remove(event.id)
-        if (event.phase == ContactPhase.DOWN) contacts.add(event.id)
     }
 
     fun boundary(event: WindowEvent): Boundary? = when (event) {
         is Contact -> blockedContacts[event.id]
         is KeyboardEvent -> blockedKeys[event.physicalCode]
         is PointerButton -> blockedButtons[event.button]
-        is PointerMotion -> if (blockedButtons.isEmpty()) null else blockedButtons.values.reduceOrNull(::tighter)
+        is PointerMotion -> dragBoundary
         else -> null
     }
 
-    fun afterDelivery(event: WindowEvent, boundary: Boundary?, consumer: Boundary?) {
+    fun consumed(event: WindowEvent, consumer: Boundary) {
         if (!focused) return
 
+        // A callback can tighten the mask while handling this event.
         when (event) {
-            is Contact -> if (event.ended) {
-                blockedContacts.remove(event.id)
-            } else if (consumer != null) {
-                blockedContacts[event.id] = tighter(boundary, consumer)
+            is Contact -> if (!event.ended) {
+                blockedContacts[event.id] = tighter(blockedContacts[event.id], consumer)
             }
 
-            is KeyboardEvent -> if (event.action == KeyAction.RELEASE) {
-                blockedKeys.remove(event.physicalCode)
-            } else if (consumer != null) {
-                blockedKeys[event.physicalCode] = tighter(boundary, consumer)
-                keys -= event.physicalCode
+            is KeyboardEvent -> if (event.action != KeyAction.RELEASE) {
+                blockedKeys[event.physicalCode] = tighter(blockedKeys[event.physicalCode], consumer)
             }
 
-            is PointerButton -> if (event.action == KeyAction.RELEASE) {
-                blockedButtons.remove(event.button)
-            } else if (consumer != null) {
-                blockedButtons[event.button] = tighter(boundary, consumer)
-                buttons -= event.button
+            is PointerButton -> if (event.action != KeyAction.RELEASE) {
+                blockButton(event.button, consumer)
             }
         }
+    }
+
+    private fun blockButton(button: Int, boundary: Boundary) {
+        val next = tighter(blockedButtons[button], boundary)
+        blockedButtons[button] = next
+        dragBoundary = tighter(dragBoundary, next)
     }
 
     fun gameplayContactDown(id: Long) = id in contacts && id !in blockedContacts
@@ -96,9 +103,7 @@ internal class WindowInputState {
         val boundary = Boundary(priority, Long.MAX_VALUE)
         contacts.forEach { blockedContacts[it] = tighter(blockedContacts[it], boundary) }
         keys.forEach { blockedKeys[it] = tighter(blockedKeys[it], boundary) }
-        buttons.forEach { blockedButtons[it] = tighter(blockedButtons[it], boundary) }
-        keys.clear()
-        buttons.clear()
+        buttons.forEach { blockButton(it, boundary) }
     }
 
     fun clear() {
@@ -108,6 +113,7 @@ internal class WindowInputState {
         buttons.clear()
         blockedKeys.clear()
         blockedButtons.clear()
+        dragBoundary = null
     }
 
     private fun tighter(first: Boundary?, second: Boundary): Boundary = when {

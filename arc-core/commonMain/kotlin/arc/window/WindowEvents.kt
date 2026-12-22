@@ -8,9 +8,11 @@ import kotlinx.coroutines.channels.Channel
 @Suppress("TooManyFunctions") // Dispatch and masking share a single ordered event stream.
 class WindowEvents : AutoCloseable {
 
+    private class CloseHandler(val callback: () -> Unit)
+
     private val queue = Channel<WindowEvent>(Channel.UNLIMITED)
     private val listeners = WindowListeners()
-    private val closing = mutableListOf<() -> Unit>()
+    private val closing = mutableListOf<CloseHandler>()
     private val input = WindowInputState()
     private var sequence = 0L
     private var deferred = 0
@@ -42,8 +44,9 @@ class WindowEvents : AutoCloseable {
      */
     fun onClose(callback: () -> Unit): AutoCloseable {
         check(!closed)
-        closing.add(callback)
-        return AutoCloseable { closing.remove(callback) }
+        val handler = CloseHandler(callback)
+        closing.add(handler)
+        return AutoCloseable { closing.remove(handler) }
     }
 
     /**
@@ -110,16 +113,17 @@ class WindowEvents : AutoCloseable {
             while (true) {
                 val event = queue.tryReceive().getOrNull() ?: break
 
+                // Keep the release boundary for this delivery, but retire its gesture before user code can throw.
+                val boundary = input.boundary(event)
                 input.beforeDelivery(event)
                 if (event is FocusEvent || event is PointerBoundary) resetPointer()
 
                 // A consumed press also suppresses repeats/releases below its consuming priority,
                 // even if that listener/menu has since closed. Higher input layers still receive cleanup.
-                val boundary = input.boundary(event)
                 val consumer = listeners.deliver(event, boundary)
                 if (closed) return
                 if (event is PointerMotion && (consumer != null || boundary != null)) resetPointer()
-                input.afterDelivery(event, boundary, consumer)
+                if (consumer != null) input.consumed(event, consumer)
             }
         } finally {
             draining = false
@@ -168,7 +172,7 @@ class WindowEvents : AutoCloseable {
         // A failing owner must not keep the remaining services attached to a closed window.
         var failure: Throwable? = null
         while (closing.isNotEmpty()) {
-            val error = runCatching { closing.removeLast().invoke() }.exceptionOrNull() ?: continue
+            val error = runCatching { closing.removeLast().callback() }.exceptionOrNull() ?: continue
             if (failure == null) failure = error else failure.addSuppressed(error)
         }
         failure?.let { throw it }

@@ -13,6 +13,7 @@ import arc.window.UnicodeCommit
 import arc.window.WindowMetrics
 import korlibs.math.geom.Vector2I
 import org.lwjgl.glfw.GLFW
+import org.lwjgl.system.MemoryStack
 
 internal class GlfwCallbacks(private val owner: AbstractGlfwWindow, private val handle: Long) {
 
@@ -28,8 +29,17 @@ internal class GlfwCallbacks(private val owner: AbstractGlfwWindow, private val 
     private val sy = FloatArray(1)
 
     fun register() {
+        MemoryStack.stackPush().use { stack ->
+            val x = stack.mallocDouble(1)
+            val y = stack.mallocDouble(1)
+            GLFW.glfwGetCursorPos(handle, x, y)
+            cursorX = x[0]
+            cursorY = y[0]
+        }
+        owner.isFocus = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE
+
         GLFW.glfwSetWindowPosCallback(handle) { _, x, y -> onMove(x, y) }
-        GLFW.glfwSetFramebufferSizeCallback(handle) { _, width, height -> onResize(width, height) }
+        GLFW.glfwSetFramebufferSizeCallback(handle) { _, _, _ -> refreshMetrics() }
         GLFW.glfwSetWindowFocusCallback(handle, ::onFocus)
         GLFW.glfwSetCursorPosCallback(handle, ::onCursorMove)
         GLFW.glfwSetScrollCallback(handle, ::onScroll)
@@ -60,12 +70,13 @@ internal class GlfwCallbacks(private val owner: AbstractGlfwWindow, private val 
             events.enqueue(UnicodeCommit(String(Character.toChars(codepoint)), events.nextSequence(), System.nanoTime(), handle))
         }
         refreshMetrics()
+        events.enqueue(FocusEvent(owner.isFocus, events.nextSequence(), System.nanoTime(), handle))
     }
 
     private fun onMove(x: Int, y: Int) {
         owner.position = Vector2I(x, y)
 
-        owner.handler.windowMove(x, y)
+        owner.notifyHandler { windowMove(x, y) }
     }
 
     private fun onCursorMove(handle: Long, x: Double, y: Double) {
@@ -78,33 +89,35 @@ internal class GlfwCallbacks(private val owner: AbstractGlfwWindow, private val 
         events.enqueue(PointerWheel(cursorX, cursorY, xOffset, yOffset, events.nextSequence(), System.nanoTime(), handle))
     }
 
-    private fun onResize(width: Int, height: Int) {
-        owner.width = width
-        owner.height = height
-        refreshMetrics()
-
-        owner.handler.resize(width, height)
-    }
-
     private fun onFocus(handle: Long, focus: Boolean) {
         owner.isFocus = focus
         refreshMetrics()
         events.enqueue(FocusEvent(focus, events.nextSequence(), System.nanoTime(), handle))
 
-        owner.handler.focus(focus)
+        owner.notifyHandler { focus(focus) }
     }
 
-    fun refreshMetrics() {
+    private fun refreshMetrics() {
         GLFW.glfwGetWindowSize(handle, w, h)
         GLFW.glfwGetFramebufferSize(handle, fw, fh)
         GLFW.glfwGetWindowContentScale(handle, sx, sy)
-        owner.width = fw[0]
-        owner.height = fh[0]
-        owner.metrics = WindowMetrics(
-            w[0], h[0], fw[0], fh[0], sx[0], sy[0], owner.isFocus, GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE,
-            owner.metrics.generation + 1
+        val previous = owner.metrics
+        val minimized = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_ICONIFIED) == GLFW.GLFW_TRUE
+        val resized = previous.framebufferWidth != fw[0] || previous.framebufferHeight != fh[0]
+        val sameSize = !resized && previous.logicalWidth == w[0] && previous.logicalHeight == h[0]
+        val sameScale = previous.scaleX == sx[0] && previous.scaleY == sy[0]
+        val sameState = previous.focused == owner.isFocus && previous.minimized == minimized
+        if (previous.generation != 0L && sameSize && sameScale && sameState) return
+
+        val next = WindowMetrics(
+            w[0], h[0], fw[0], fh[0], sx[0], sy[0], owner.isFocus, minimized,
+            previous.generation + 1, previous.safeArea
         )
-        events.enqueue(MetricsEvent(owner.metrics, events.nextSequence(), System.nanoTime(), handle))
+        owner.width = next.framebufferWidth
+        owner.height = next.framebufferHeight
+        owner.metrics = next
+        events.enqueue(MetricsEvent(next, events.nextSequence(), System.nanoTime(), handle))
+        if (resized) owner.notifyHandler { resize(next.framebufferWidth, next.framebufferHeight) }
     }
 
     companion object {
