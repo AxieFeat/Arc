@@ -161,7 +161,7 @@ struct Device : Rays {
     }
 
     void write(UINT id, UINT offset, const void* data, UINT size) {
-        auto upload = stage(size);
+        auto upload = stage(size, 1);
         memcpy(upload.data, data, size);
         auto dst = use(buffers.at(id), D3D12_RESOURCE_STATE_COPY_DEST);
         list->CopyBufferRegion(dst, offset, upload.resource, upload.offset, size);
@@ -217,7 +217,7 @@ struct Device : Rays {
         } else {
             auto src = footprint(nullptr, 0, w, h);
             const UINT pitch = src.PlacedFootprint.Footprint.RowPitch;
-            auto allocation = stage(pitch * h);
+            auto allocation = stage(pitch * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
             for (UINT y = 0; y < h; ++y) memcpy(allocation.data + y * pitch, pixels.data() + y * w * 4, w * 4);
             src.pResource = allocation.resource;
             src.PlacedFootprint.Offset = allocation.offset;
