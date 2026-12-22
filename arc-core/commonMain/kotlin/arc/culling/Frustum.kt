@@ -33,6 +33,37 @@ interface Frustum {
     fun isBoxInFrustum(minX: Float, minY: Float, minZ: Float, maxX: Float, maxY: Float, maxZ: Float): Boolean
 
     /**
+     * Classifies bounds for hierarchical culling. A [FrustumIntersection.INSIDE]
+     * node can accept all descendants contained by those same bounds.
+     *
+     * @param aabb Bounds in the same space as the frustum.
+     * @return Conservative classification; legacy implementations may return INTERSECTING for visible bounds.
+     */
+    fun classifyBox(aabb: AABB): FrustumIntersection = classifyBox(
+        aabb.min.x, aabb.min.y, aabb.min.z,
+        aabb.max.x, aabb.max.y, aabb.max.z
+    )
+
+    /**
+     * Classifies bounds without constructing an AABB.
+     *
+     * @param minX Lower bound along the X axis.
+     * @param minY Lower bound along the Y axis.
+     * @param minZ Lower bound along the Z axis.
+     * @param maxX Upper bound along the X axis.
+     * @param maxY Upper bound along the Y axis.
+     * @param maxZ Upper bound along the Z axis.
+     * @return Conservative classification; INSIDE includes touching clip planes.
+     */
+    fun classifyBox(
+        minX: Float, minY: Float, minZ: Float,
+        maxX: Float, maxY: Float, maxZ: Float
+    ): FrustumIntersection {
+        return if (isBoxInFrustum(minX, minY, minZ, maxX, maxY, maxZ)) FrustumIntersection.INTERSECTING
+        else FrustumIntersection.OUTSIDE
+    }
+
+    /**
      * Update frustum with [Camera.combined] matrices.
      *
      * @param camera Camera for updating frustum.
