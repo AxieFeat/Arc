@@ -10,6 +10,7 @@ import korlibs.math.geom.Vector3
 
 internal fun GeometrySample.automaticForest() {
     AutomaticForestFixture(this).verify()
+    verifyBatchLayouts()
 }
 
 @Suppress("MagicNumber") // Keep the reference scene parameters next to the sample.
