@@ -8,8 +8,11 @@ import arc.graphics.BufferDescription
 import arc.graphics.BufferRange
 import arc.graphics.BufferUsage
 import arc.graphics.FeaturePolicy
+import arc.graphics.GraphicsBuffer
+import arc.graphics.GraphicsDevice
 import arc.graphics.MemoryUsage
 import arc.graphics.RenderContext
+import arc.graphics.StorageImage
 import arc.graphics.vertex.IndexBuffer
 import arc.graphics.vertex.IndexType
 import arc.graphics.vertex.Mesh
@@ -17,6 +20,9 @@ import arc.graphics.vertex.VertexBufferView
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.raytracing.GeometryUsage
+import arc.raytracing.RayTracingPipeline
+import arc.raytracing.RayTracingPipelineDescription
+import arc.raytracing.RayTracingScene
 import arc.raytracing.rayTracing
 import arc.vk.Vulkan
 import arc.window.defaultWindowDriver
@@ -42,7 +48,8 @@ class VulkanRaySceneTest {
         ArcRuntime.configure {
             window(defaultWindowDriver(System.getProperty("arc.vulkan.window", "glfw")))
             graphics(Vulkan)
-            rayTracing(query = FeaturePolicy.REQUIRED)
+            val policy = if (java.lang.Boolean.getBoolean("arc.vulkan.pipeline.test")) FeaturePolicy.REQUIRED else FeaturePolicy.AUTO
+            rayTracing(query = FeaturePolicy.REQUIRED, pipeline = policy)
         }
         val application = Application.find()
         application.init()
@@ -59,19 +66,11 @@ class VulkanRaySceneTest {
         DriverLifetime().use { lifetime ->
             val rays = lifetime.acquire { device.vulkanRayTracing() }
             val scene = lifetime.acquire { rays.createScene() }
+            val pipeline = if (rays.capabilities.pipeline) {
+                lifetime.acquire { rays.createPipeline(RayTracingPipelineDescription(RAYGEN, MISS, CLOSEST)) }
+            } else null
             val query = lifetime.acquire { rays.createQuery(QUERY) }
-            val image = lifetime.acquire { device.createStorageImage(1, 1) }
-            val result = lifetime.acquire {
-                device.createBuffer(BufferDescription(4, setOf(BufferUsage.STORAGE, BufferUsage.TRANSFER_SOURCE)))
-            }
-            val read = lifetime.acquire {
-                device.createBuffer(BufferDescription(16, setOf(BufferUsage.TRANSFER_DESTINATION), MemoryUsage.READBACK))
-            }
-            data(4) {
-                it.writeInt(0)
-                it.position(0)
-                result.write(it)
-            }
+            val output = lifetime.capture(device, pipeline != null)
             val mesh = lifetime.acquireMesh(context)
             val vertices = mesh.vertices.single() as VertexBufferView
             context.beginFrame()
@@ -79,13 +78,11 @@ class VulkanRaySceneTest {
                 val geometry = rays.createGeometry(mesh, GeometryUsage.DYNAMIC)
                 val instance = scene.add(geometry, Matrix4.IDENTITY, 7)
                 scene.build()
-                query.traceRays(scene, image, result, intArrayOf())
-                result.copyTo(read, 4)
+                output.trace(query, scene, 0)
 
                 instance.transform = Matrix4.translation(4f, 0f, 0f)
                 scene.update()
-                query.traceRays(scene, image, result, intArrayOf())
-                result.copyTo(read, 4, destinationOffset = 4)
+                output.trace(query, scene, 4)
                 instance.transform = Matrix4.IDENTITY
                 scene.update()
 
@@ -98,18 +95,53 @@ class VulkanRaySceneTest {
                 geometry.rebuild(topologyChanged = false)
                 assertEquals(2, rays.stats.geometryBuilds)
                 scene.update()
-                query.traceRays(scene, image, result, intArrayOf())
-                result.copyTo(read, 4, destinationOffset = 8)
+                output.trace(query, scene, 8)
 
                 scene.remove(instance)
                 scene.update()
-                query.traceRays(scene, image, result, intArrayOf())
-                result.copyTo(read, 4, destinationOffset = 12)
+                output.trace(query, scene, 12)
+
+                if (pipeline != null) {
+                    val table = checkNotNull(pipeline.table)
+                    assertEquals(0, table.stride % table.alignment)
+                    val traced = scene.add(geometry, Matrix4.IDENTITY, 9)
+                    scene.update()
+                    output.trace(pipeline, scene, 16)
+                    traced.mask = 0
+                    scene.update()
+                    output.trace(pipeline, scene, 20)
+                }
             } finally {
                 context.endFrame()
             }
-            assertArrayEquals(byteArrayOf(7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0), read.read())
+            val expected = byteArrayOf(7, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0)
+            assertArrayEquals(if (pipeline == null) expected else expected + byteArrayOf(9, 0, 0, 0, 0, 0, 0, 0), output.read.read())
         }
+    }
+
+    private class Capture(val image: StorageImage, val result: GraphicsBuffer, val read: GraphicsBuffer) {
+
+        fun trace(pipeline: RayTracingPipeline, scene: RayTracingScene, offset: Long) {
+            pipeline.traceRays(scene, image, result, intArrayOf())
+            result.copyTo(read, 4, destinationOffset = offset)
+        }
+    }
+
+    private fun DriverLifetime.capture(device: GraphicsDevice, pipeline: Boolean): Capture {
+        val image = acquire { device.createStorageImage(1, 1) }
+        val result = acquire {
+            device.createBuffer(BufferDescription(4, setOf(BufferUsage.STORAGE, BufferUsage.TRANSFER_SOURCE)))
+        }
+        val read = acquire {
+            val bytes = if (pipeline) 24L else 16L
+            device.createBuffer(BufferDescription(bytes, setOf(BufferUsage.TRANSFER_DESTINATION), MemoryUsage.READBACK))
+        }
+        data(4) {
+            it.writeInt(0)
+            it.position(0)
+            result.write(it)
+        }
+        return Capture(image, result, read)
     }
 
     private fun DriverLifetime.acquireMesh(context: RenderContext): Mesh {
@@ -171,6 +203,37 @@ class VulkanRaySceneTest {
                 id = hit;
                 imageStore(destination, ivec2(0), vec4(float(hit)/255.0, 0, 0, 1));
             }
+        """
+
+        private const val RAYGEN = """
+            #version 460
+            #extension GL_EXT_ray_tracing : require
+            layout(binding = 0) uniform accelerationStructureEXT scene;
+            layout(binding = 1, rgba8) uniform writeonly image2D destination;
+            layout(binding = 2, std430) writeonly buffer Hit { uint id; };
+            layout(location = 0) rayPayloadEXT uint hit;
+            void main() {
+                hit = 0u;
+                traceRayEXT(scene, gl_RayFlagsOpaqueEXT, 255, 0, 0, 0,
+                    vec3(0), 0.001, vec3(0,0,1), 2.0, 0);
+                id = hit;
+                imageStore(destination, ivec2(0), vec4(float(hit)/255.0, 0, 0, 1));
+            }
+        """
+
+        private const val MISS = """
+            #version 460
+            #extension GL_EXT_ray_tracing : require
+            layout(location = 0) rayPayloadInEXT uint hit;
+            void main() { hit = 0u; }
+        """
+
+        private const val CLOSEST = """
+            #version 460
+            #extension GL_EXT_ray_tracing : require
+            layout(location = 0) rayPayloadInEXT uint hit;
+            hitAttributeEXT vec2 attributes;
+            void main() { hit = gl_InstanceCustomIndexEXT; }
         """
     }
 }

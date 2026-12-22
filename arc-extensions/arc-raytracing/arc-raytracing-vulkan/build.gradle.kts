@@ -24,5 +24,6 @@ tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("arc.vulkan.window", providers.gradleProperty("arc.vulkan.window").orElse("glfw").get())
     systemProperty("arc.vulkan.rays.test", providers.gradleProperty("arc.vulkan.rays.test").getOrElse("false"))
+    systemProperty("arc.vulkan.pipeline.test", providers.gradleProperty("arc.vulkan.pipeline.test").getOrElse("false"))
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))
 }

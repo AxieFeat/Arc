@@ -9,4 +9,4 @@ The acceleration-plan tests run on the JVM independently of a graphics device. T
 
 SDL offscreen requires an ICD supporting ray queries and the appropriate window-driver extensions. Use `glfw` on a desktop with a display. For Khronos synchronization validation, enable `VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT` using the validation layer's `VK_LAYER_ENABLES` setting.
 
-The regression checks four hit IDs from actual GPU readback, not a recording implementation. Software Vulkan runs verify correctness, not physical GPU throughput.
+The regression checks four hit IDs from actual GPU readback, not a recording implementation. If the device supports dedicated ray pipelines, it also verifies shader-table alignment and two additional hit IDs. Add `-Parc.vulkan.pipeline.test=true` to require dedicated pipeline support rather than selecting it automatically. Software Vulkan runs verify correctness, not physical GPU throughput.
