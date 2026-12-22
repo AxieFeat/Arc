@@ -3,6 +3,7 @@
 #include "bufferCopy.hpp"
 #include "constantUpload.hpp"
 #include "layoutCache.hpp"
+#include "pipelineBindings.hpp"
 #include <variant>
 #include "rawBufferViews.hpp"
 #include <bit>
@@ -50,6 +51,7 @@ struct Device : Surface {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     d3d11::AttachmentBindings attachments;
+    d3d11::PipelineBindings bindings;
     ComPtr<ID3D11InfoQueue> messages;
     ComPtr<ID3D11Debug> debug;
     D3D_FEATURE_LEVEL level{};
@@ -129,8 +131,14 @@ struct Device : Surface {
         check(status, "ID3D11DeviceContext::GetData");
     }
 
-    void close() {
+    void clearState() {
         context->ClearState();
+        attachments = {};
+        bindings = {};
+    }
+
+    void close() {
+        clearState();
         finish();
         swap.Reset();
         programs.clear();
@@ -149,8 +157,7 @@ struct Device : Surface {
 
     void begin(UINT w, UINT h) {
         prepareTarget(w, h, textures, [this] {
-            context->ClearState();
-            attachments = {};
+            clearState();
             finish();
         }, [this, w, h] { texture(0, w, h, true, {}); });
     }
@@ -339,6 +346,18 @@ struct Device : Surface {
         });
     }
 
+    void vertices(ID3D11Buffer* first, UINT stride, UINT offset, ID3D11Buffer* second, UINT secondStride, UINT secondOffset) {
+        const d3d11::VertexStreams streams{{first, second}, {stride, secondStride}, {offset, secondOffset}};
+        bindings.vertices.bind(streams, [&] {
+            ID3D11Buffer* resources[] = {first, second};
+            context->IASetVertexBuffers(0, 2, resources, streams.strides.data(), streams.offsets.data());
+        });
+    }
+
+    void indices(ID3D11Buffer* buffer, DXGI_FORMAT format, UINT offset) {
+        bindings.indices.bind({buffer, UINT(format), offset}, [&] { context->IASetIndexBuffer(buffer, format, offset); });
+    }
+
     void draw(const Draw& d, std::span<const Attribute> layout, const Constants& data) {
         auto& p = programs.at(d.program);
         auto& target = textures.at(d.target);
@@ -348,13 +367,17 @@ struct Device : Surface {
         attachments.target(target.image.Get(), target.depth.Get(), [this] { clearSample(); }, [&] {
             context->OMSetRenderTargets(1, target.rtv.GetAddressOf(), target.depth.Get());
         });
-        context->OMSetBlendState(s.blend.Get(), nullptr, UINT_MAX);
-        context->OMSetDepthStencilState(s.depth.Get(), 0);
-        context->RSSetState(s.raster.Get());
-        D3D11_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
-        D3D11_RECT scissor{d.left, d.top, d.right, d.bottom};
-        context->RSSetViewports(1, &viewport);
-        context->RSSetScissorRects(1, &scissor);
+        bindings.blend.bind(s.blend.Get(), [&] { context->OMSetBlendState(s.blend.Get(), nullptr, UINT_MAX); });
+        bindings.depth.bind(s.depth.Get(), [&] { context->OMSetDepthStencilState(s.depth.Get(), 0); });
+        bindings.raster.bind(s.raster.Get(), [&] { context->RSSetState(s.raster.Get()); });
+        bindings.viewport.bind({d.x, d.y, d.width, d.height}, [&] {
+            const D3D11_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
+            context->RSSetViewports(1, &viewport);
+        });
+        bindings.scissor.bind({d.left, d.top, d.right, d.bottom}, [&] {
+            const D3D11_RECT scissor{d.left, d.top, d.right, d.bottom};
+            context->RSSetScissorRects(1, &scissor);
+        });
 
         auto& format = p.layouts.resolve({{}, std::as_bytes(layout)}, [&] {
             auto input = elements<D3D11_INPUT_ELEMENT_DESC>(layout);
@@ -363,23 +386,23 @@ struct Device : Surface {
                 p.code->GetBufferSize(), &value));
             return value;
         });
-        context->IASetInputLayout(format.Get());
-        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY(d.topology));
-        ID3D11Buffer* vertices[] = {buffers.at(d.vertex).resource.Get(), d.secondVertex ? buffers.at(d.secondVertex).resource.Get() : nullptr};
-        const UINT strides[] = {d.stride, d.secondStride}, offsets[] = {d.offset, d.secondOffset};
-        context->IASetVertexBuffers(0, 2, vertices, strides, offsets);
-        if (d.index) context->IASetIndexBuffer(buffers.at(d.index).resource.Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
+        bindings.layout.bind(format.Get(), [&] { context->IASetInputLayout(format.Get()); });
+        bindings.topology.bind(d.topology, [&] { context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY(d.topology)); });
+        vertices(buffers.at(d.vertex).resource.Get(), d.stride, d.offset,
+            d.secondVertex ? buffers.at(d.secondVertex).resource.Get() : nullptr, d.secondStride, d.secondOffset);
+        if (d.index) indices(buffers.at(d.index).resource.Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
 
         uploadConstants(data);
-        context->VSSetShader(p.vertex.Get(), nullptr, 0);
-        context->PSSetShader(p.pixel.Get(), nullptr, 0);
-        context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
-        context->PSSetConstantBuffers(0, 1, constants.GetAddressOf());
+        bindings.vertexShader.bind(p.vertex.Get(), [&] { context->VSSetShader(p.vertex.Get(), nullptr, 0); });
+        bindings.pixelShader.bind(p.pixel.Get(), [&] { context->PSSetShader(p.pixel.Get(), nullptr, 0); });
+        bindings.vertexConstants.bind(constants.Get(), [&] { context->VSSetConstantBuffers(0, 1, constants.GetAddressOf()); });
+        bindings.pixelConstants.bind(constants.Get(), [&] { context->PSSetConstantBuffers(0, 1, constants.GetAddressOf()); });
         attachments.sample(sampled ? sampled->image.Get() : nullptr, [&] {
             if (sampled) context->PSSetShaderResources(0, 1, sampled->srv.GetAddressOf());
             else clearSample();
         });
-        context->PSSetSamplers(0, 1, sampler[d.linear != 0].GetAddressOf());
+        const auto& sampling = sampler[d.linear != 0];
+        bindings.sampler.bind(sampling.Get(), [&] { context->PSSetSamplers(0, 1, sampling.GetAddressOf()); });
 
         if (d.indirect) context->DrawIndexedInstancedIndirect(buffers.at(d.indirect).resource.Get(), d.indirectOffset);
         else if (d.index) context->DrawIndexedInstanced(d.count, d.instanceCount, 0, d.baseVertex, d.firstInstance);
@@ -398,7 +421,7 @@ struct Device : Surface {
         require(!slots.empty() && slots.size() <= capacity, "Invalid D3D11 compute slot count");
         auto* kernel = kernels.at(id).Get();
         ComPtr<ID3D11UnorderedAccessView> views[capacity];
-        ID3D11UnorderedAccessView* bindings[capacity]{};
+        ID3D11UnorderedAccessView* unordered[capacity]{};
         for (size_t i = 0; i < slots.size(); ++i) {
             const auto& slot = slots[i];
             auto& buffer = buffers.at(slot.buffer);
@@ -412,17 +435,15 @@ struct Device : Surface {
                 DX(device->CreateUnorderedAccessView(buffer.resource.Get(), &desc, &view));
                 return view;
             });
-            bindings[i] = views[i].Get();
+            unordered[i] = views[i].Get();
         }
         // Views must not alias an active vertex/index binding. Always preserve this hazard handling on a cache hit.
-        ID3D11Buffer* empty[2]{};
-        UINT zero[2]{};
-        context->IASetVertexBuffers(0, 2, empty, zero, zero);
-        context->IASetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
+        vertices(nullptr, 0, 0, nullptr, 0, 0);
+        indices(nullptr, DXGI_FORMAT_R16_UINT, 0);
         uploadConstants(data);
-        context->CSSetShader(kernel, nullptr, 0);
-        context->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
-        context->CSSetUnorderedAccessViews(0, UINT(slots.size()), bindings, nullptr);
+        bindings.computeShader.bind(kernel, [&] { context->CSSetShader(kernel, nullptr, 0); });
+        bindings.computeConstants.bind(constants.Get(), [&] { context->CSSetConstantBuffers(0, 1, constants.GetAddressOf()); });
+        context->CSSetUnorderedAccessViews(0, UINT(slots.size()), unordered, nullptr);
         context->Dispatch(groups[0], groups[1], groups[2]);
         ID3D11UnorderedAccessView* unbound[capacity]{};
         context->CSSetUnorderedAccessViews(0, UINT(slots.size()), unbound, nullptr);
