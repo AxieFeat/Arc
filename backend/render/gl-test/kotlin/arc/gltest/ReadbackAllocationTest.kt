@@ -59,6 +59,7 @@ class ReadbackAllocationTest {
         assertArrayEquals(reference, output)
         println("Readback: $allocated vs $reused JVM heap bytes for $SAMPLES reads of $BYTES bytes (fresh vs reused output)")
         assertTrue(allocated - reused >= SAMPLES.toLong() * BYTES * 3 / 4) { "Expected caller-owned readback to avoid result arrays" }
+        assertTrue(reused <= SAMPLES.toLong() * MAX_REUSED_HEAP) { "Unexpected per-read wrappers in the caller-owned path: $reused bytes" }
     }
 
     private inline fun measure(meter: ThreadMXBean, read: () -> Unit): Long {
@@ -78,5 +79,6 @@ class ReadbackAllocationTest {
         const val SAMPLES = 1024
         const val WARMUP = 2048
         const val TRIALS = 3
+        const val MAX_REUSED_HEAP = 32
     }
 }

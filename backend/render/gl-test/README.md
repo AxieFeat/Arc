@@ -55,3 +55,5 @@ Use `JAVA_TOOL_OPTIONS=-Darc.tests.timerAllocations=true` with the EGL command t
 With `JAVA_TOOL_OPTIONS=-Darc.tests.readbackAllocations=true`, the shared EGL check compares copying an allocating read to filling the same reusable array. It measures the lowest of three warmed 1,024-read batches on a completed 4 KiB GPU range, checks the bytes, and does not infer a GPU throughput or frame-rate improvement from JVM allocation counts.
 
 The desktop GL/GLES readers copy a validated, nonzero mapped address directly to the selected array interval. They never retain that address, never unmap a failed mapping, and unmap once even if copying throws. Third-party transfer adapters that already implement the original map/unmap interface keep the checked mapped-view fallback.
+
+The binding-based GL/GLES transfer path reads the current host binding on every operation through a zero-initialized stack integer. It never trusts a cached external binding. The warmed allocation probe also guards against per-read native buffer views on the caller-owned path.
