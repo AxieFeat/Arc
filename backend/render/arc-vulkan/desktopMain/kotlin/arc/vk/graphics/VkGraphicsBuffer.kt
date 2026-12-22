@@ -22,12 +22,10 @@ internal class VkGraphicsBuffer(
     description: BufferDescription
 ) : AbstractGraphicsBuffer(owner, description) {
 
-    private data class Upload(val staging: VulkanBuffer, val offset: Int)
-
     private val context = owner.context
     private val gpu = context.gpu
     private val copyScope = VulkanBufferScope.of(usage, memoryUsage)
-    private val pending = ArrayList<Upload>()
+    private val pending = VulkanPendingUploads(gpu, size.toInt())
     private var storage = allocate()
     private var lastUse = 0L
     private var readback: VulkanFrame? = null
@@ -56,7 +54,7 @@ internal class VkGraphicsBuffer(
     override fun upload(data: PlatformBuffer, offset: Int, bytes: Int) {
         gpu.checkThread()
         val view = data.nioView()
-        if (lastUse <= gpu.completed && storage.hostVisible && pending.isEmpty()) {
+        if (lastUse <= gpu.completed && storage.hostVisible && pending.isEmpty) {
             storage.write(view, bytes, offset)
             return
         }
@@ -70,22 +68,14 @@ internal class VkGraphicsBuffer(
                 replacement.cleanup()
                 throw failure
             }
-            discardPending()
+            pending.clear()
             gpu.defer(storage::cleanup)
             storage = replacement
             lastUse = 0
             return
         }
 
-        val staging = VulkanBuffer(gpu, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
-        try {
-            staging.write(view, bytes)
-            if (bytes.toLong() == size) discardPending()
-            pending.add(Upload(staging, offset))
-        } catch (failure: Throwable) {
-            staging.cleanup()
-            throw failure
-        }
+        pending.write(view, offset, bytes)
     }
 
     fun markWritten(offset: Long, bytes: Long) = mark(offset, bytes)
@@ -93,13 +83,8 @@ internal class VkGraphicsBuffer(
     fun useHandle(): Long {
         checkOpen()
         gpu.checkThread()
-        if (pending.isNotEmpty()) {
-            val frame = context.transferFrame
-            for ((staging, offset) in pending) {
-                frame.command.copyFrom(staging.handle, 0, null, offset.toLong(), staging.size.toLong())
-                gpu.defer(staging::cleanup)
-            }
-            pending.clear()
+        if (!pending.isEmpty) {
+            pending.record(context.transferFrame.command, this)
         }
         lastUse = gpu.serial
         return storage.handle
@@ -124,7 +109,7 @@ internal class VkGraphicsBuffer(
     }
 
     /** A null source scope denotes newly flushed staging memory, visible to the device on queue submission. */
-    private fun VkCommandBuffer.copyFrom(
+    fun VkCommandBuffer.copyFrom(
         source: Long,
         sourceOffset: Long,
         sourceScope: VulkanBufferScope?,
@@ -157,14 +142,9 @@ internal class VkGraphicsBuffer(
         }
     }
 
-    private fun discardPending() {
-        pending.forEach { it.staging.cleanup() }
-        pending.clear()
-    }
-
     override fun destroy() {
         gpu.checkThread()
-        discardPending()
+        pending.clear()
         gpu.release(this, storage::cleanup)
     }
 }
