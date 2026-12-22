@@ -23,6 +23,10 @@ interface D3dBridge {
     fun copy(source: Int, destination: Int, bytes: Int, from: Int, to: Int)
     fun ready(id: Int): Boolean
     fun read(id: Int, offset: Int, size: Int): ByteArray
+    fun readInto(id: Int, offset: Int, destination: ByteArray, destinationOffset: Int, size: Int) {
+        require(offset >= 0 && size >= 0 && destinationOffset >= 0 && destinationOffset <= destination.size - size)
+        if (size != 0) read(id, offset, size).copyInto(destination, destinationOffset, endIndex = size)
+    }
     fun texture(id: Int, width: Int, height: Int, depth: Boolean, pixels: ByteArray?)
     fun draw(command: IntArray, layout: IntArray, constants: FloatArray)
     fun kernel(id: Int, code: ByteArray)

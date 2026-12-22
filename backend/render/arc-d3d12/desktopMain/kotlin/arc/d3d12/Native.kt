@@ -22,6 +22,7 @@ internal object Native : DxrBridge {
     external override fun copy(source: Int, destination: Int, bytes: Int, from: Int, to: Int)
     external override fun ready(id: Int): Boolean
     external override fun read(id: Int, offset: Int, size: Int): ByteArray
+    external override fun readInto(id: Int, offset: Int, destination: ByteArray, destinationOffset: Int, size: Int)
     external override fun texture(id: Int, width: Int, height: Int, depth: Boolean, pixels: ByteArray?)
     external override fun draw(command: IntArray, layout: IntArray, constants: FloatArray)
     external override fun kernel(id: Int, code: ByteArray)

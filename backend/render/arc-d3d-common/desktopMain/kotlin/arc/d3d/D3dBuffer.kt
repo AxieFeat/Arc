@@ -49,6 +49,12 @@ internal class D3dBuffer(private val context: D3dContext, description: BufferDes
         return bridge.read(id, offset, bytes).also { pending = false }
     }
 
+    override fun downloadInto(offset: Int, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+        context.checkIdle()
+        bridge.readInto(id, offset, destination, destinationOffset, bytes)
+        pending = false
+    }
+
     override fun destroy() = context.release(id)
 
     private companion object {
