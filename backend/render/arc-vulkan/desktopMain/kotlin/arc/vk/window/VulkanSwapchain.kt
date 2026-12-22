@@ -46,9 +46,9 @@ internal class VulkanSwapchain(
 
     val width: Int
     val height: Int
-    val vsync = window.isVsync
     val handle: Long
 
+    private val request = SwapchainRequest(window.metrics, window.isVsync)
     private val images: LongArray
     private val finished: LongArray
     private var index = 0
@@ -67,8 +67,8 @@ internal class VulkanSwapchain(
             val caps = VkSurfaceCapabilitiesKHR.calloc(stack)
             vkCheck(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical.handle, surface, caps), "Get surface capabilities")
 
-            width = extent(caps.currentExtent().width(), window.width, caps.minImageExtent().width(), caps.maxImageExtent().width())
-            height = extent(caps.currentExtent().height(), window.height, caps.minImageExtent().height(), caps.maxImageExtent().height())
+            width = request.width(caps.currentExtent().width(), caps.minImageExtent().width(), caps.maxImageExtent().width())
+            height = request.height(caps.currentExtent().height(), caps.minImageExtent().height(), caps.maxImageExtent().height())
             val format = checkNotNull(VulkanPhysicalDevice.surfaceFormat(physical.handle, surface))
             val maximum = if (caps.maxImageCount() == 0) Int.MAX_VALUE else caps.maxImageCount()
 
@@ -114,15 +114,11 @@ internal class VulkanSwapchain(
     }
 
     fun matches(window: Window): Boolean {
-        return width == window.width && height == window.height && vsync == window.isVsync
-    }
-
-    private fun extent(current: Int, requested: Int, min: Int, max: Int): Int {
-        return if (current == -1) requested.coerceIn(min, max) else current
+        return request.matches(window.metrics, window.isVsync)
     }
 
     private fun presentMode(stack: MemoryStack, surface: Long): Int {
-        if (vsync) return VK_PRESENT_MODE_FIFO_KHR
+        if (request.vsync) return VK_PRESENT_MODE_FIFO_KHR
 
         val physical = device.physical.handle
         val count = stack.ints(0)
