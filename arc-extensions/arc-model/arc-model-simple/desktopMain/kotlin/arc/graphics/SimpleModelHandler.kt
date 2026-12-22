@@ -3,155 +3,176 @@ package arc.graphics
 import arc.graphics.vertex.Mesh
 import arc.math.AABB
 import arc.model.Model
+import arc.model.animation.AnimationClip
 import arc.model.cube.Cube
 import arc.shader.ShaderInstance
-import korlibs.math.geom.Vector3F
+import arc.texture.TextureAtlas
 import korlibs.math.geom.Matrix4
+import korlibs.math.geom.Vector3F
 import korlibs.math.geom.degrees
-import kotlin.math.min
-import kotlin.math.max
+import kotlin.uuid.Uuid
 
-internal data class SimpleModelHandler(
-    override val drawer: Drawer,
-    override val model: Model
-) : ModelHandler {
+internal class SimpleModelHandler(override val drawer: Drawer, override val model: Model) : ModelHandler {
 
-    private var matrix = Matrix4()
+    private data class Part(val name: String?, val pivot: Vector3F, val cubes: List<Cube>)
 
-    private var cachedAabb = AABB.of(Vector3F(0f, 0f, 0f), Vector3F(0f, 0f, 0f))
-    private var matrixDirty = true
+    private var matrix = Matrix4.IDENTITY
+    private var cachedBounds: AABB? = null
+    private var closed = false
+    private val definitions = model.animations.toList()
+    private val clips = mutableMapOf<String, AnimationClip>()
+    private val texture: TextureAtlas
+    private val sections: ArrayList<SimpleModelSection>
+
+    init {
+        val parts = groupParts()
+        sections = ArrayList(parts.size)
+        texture = model.texture.toAtlasTexture()
+        try {
+            for (part in parts) {
+                sections.add(SimpleModelSection(drawer, part.name, texture, part.pivot, part.cubes))
+            }
+        } catch (failure: Throwable) {
+            release()?.let(failure::addSuppressed)
+            throw failure
+        }
+    }
 
     override val aabb: AABB
         get() {
-            if (matrixDirty) {
-                recalculateAABB()
-                matrixDirty = false
+            checkOpen()
+            cachedBounds?.let { return it }
+            val bounds = ModelBounds()
+            for (section in sections) {
+                section.includeBounds(bounds, matrix)
             }
-            return cachedAabb
+            return bounds.finish(matrix).also { cachedBounds = it }
         }
 
-    private val texture = model.texture.toAtlasTexture()
-
-    private val modelSections = run {
-        if(model.groups.isEmpty()) return@run listOf(SimpleModelSection(drawer, "auto-generated", texture, model, model.cubes))
-
-        val result = mutableListOf<SimpleModelSection>()
-
-        model.groups.forEach { group ->
-            val cubes = mutableListOf<Cube>()
-
-            group.cubes.forEach { element ->
-                cubes.add(model.cubes.find { it.uuid == element }!!)
+    private val restMeshes by lazy {
+        buildList {
+            for (section in sections) {
+                section.buffer?.let { add(Mesh(it)) }
             }
-
-            result.add(SimpleModelSection(drawer, group.name, texture, model, cubes))
         }
-
-        return@run result
     }
 
-    override val meshes by lazy { modelSections.map { Mesh(it.buffer) } }
+    override val meshes: List<Mesh>
+        get() {
+            checkOpen()
+            return restMeshes
+        }
 
     override fun tick(delta: Float) {
-        modelSections.forEach { it.tick(delta) }
+        checkOpen()
+        require(delta.isFinite() && delta >= 0f) { "Animation delta must be finite and nonnegative" }
+        for (section in sections) {
+            if (section.tick(delta)) cachedBounds = null
+        }
     }
 
     override fun render(shader: ShaderInstance) {
+        checkOpen()
         shader.bind()
-        texture.bind()
-        modelSections.forEach { it.render(matrix) }
-        texture.unbind()
-        shader.unbind()
+        try {
+            texture.bind()
+            try {
+                for (section in sections) {
+                    section.render(matrix)
+                }
+            } finally {
+                texture.unbind()
+            }
+        } finally {
+            shader.unbind()
+        }
     }
 
     override fun playAnimation(name: String) {
-        val animation = model.animations.find { it.name == name }
-
-        animation?.animators?.forEach { animator ->
-            val target = modelSections.find { it.groupName == animator.target }
-
-            target?.playAnimation(animation)
+        checkOpen()
+        val clip = clips[name] ?: run {
+            val source = definitions.firstOrNull { it.name == name } ?: return
+            AnimationClip(source).also { clips[name] = it }
+        }
+        for (section in sections) {
+            if (section.playAnimation(clip)) cachedBounds = null
         }
     }
 
     override fun stopAnimation(name: String) {
-        val animation = model.animations.find { it.name == name }
-
-        animation?.animators?.forEach { animator ->
-            val target = modelSections.find { it.groupName == animator.target }
-
-            target?.stopAnimation()
+        checkOpen()
+        for (section in sections) {
+            if (section.stopAnimation(name)) cachedBounds = null
         }
     }
 
     override fun rotate(x: Float, y: Float, z: Float) {
-        matrix = matrix.rotated(x.degrees, y.degrees, z.degrees).normalMatrix()
-        matrixDirty = true
+        checkOpen()
+        require(x.isFinite() && y.isFinite() && z.isFinite()) { "Nonfinite model rotation" }
+        matrix = matrix.rotated(x.degrees, y.degrees, z.degrees)
+        cachedBounds = null
     }
 
     override fun scale(x: Float, y: Float, z: Float) {
+        checkOpen()
+        require(x.isFinite() && y.isFinite() && z.isFinite()) { "Nonfinite model scale" }
         matrix = matrix.scaled(x, y, z)
-        matrixDirty = true
+        cachedBounds = null
     }
 
     override fun position(x: Float, y: Float, z: Float) {
+        checkOpen()
+        require(x.isFinite() && y.isFinite() && z.isFinite()) { "Nonfinite model position" }
         matrix = matrix.translated(x, y, z)
-        matrixDirty = true
+        cachedBounds = null
     }
 
-    private fun recalculateAABB() {
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var minZ = Float.POSITIVE_INFINITY
+    private fun checkOpen() {
+        check(!closed) { "Model handler is closed" }
+    }
 
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        var maxZ = Float.NEGATIVE_INFINITY
-
-        model.cubes.forEach { element ->
-            val x0 = element.from.x
-            val y0 = element.from.y
-            val z0 = element.from.z
-            val x1 = element.to.x
-            val y1 = element.to.y
-            val z1 = element.to.z
-
-            val corners = listOf(
-                Vector3F(x0, y0, z0), Vector3F(x1, y0, z0),
-                Vector3F(x1, y1, z0), Vector3F(x0, y1, z0),
-                Vector3F(x0, y0, z1), Vector3F(x1, y0, z1),
-                Vector3F(x1, y1, z1), Vector3F(x0, y1, z1)
-            )
-
-            corners.forEach { corner ->
-                val temp = matrix.transform(corner)
-
-                minX = min(minX, temp.x)
-                minY = min(minY, temp.y)
-                minZ = min(minZ, temp.z)
-
-                maxX = max(maxX, temp.x)
-                maxY = max(maxY, temp.y)
-                maxZ = max(maxZ, temp.z)
+    private fun groupParts(): List<Part> {
+        if (model.cubes.isEmpty() && model.groups.isEmpty()) return emptyList()
+        if (model.groups.isEmpty()) return listOf(Part("auto-generated", Vector3F.ZERO, model.cubes.toList()))
+        val cubes = model.cubes.associateBy { it.uuid }
+        require(cubes.size == model.cubes.size) { "Duplicate model cube ID" }
+        val used = mutableSetOf<Uuid>()
+        return buildList {
+            for (group in model.groups) {
+                val elements = group.cubes.map { id -> requireNotNull(cubes[id]) { "Unknown cube $id in group ${group.name}" } }
+                used.addAll(group.cubes)
+                add(Part(group.name, group.pivot, elements))
             }
+            val ungrouped = model.cubes.filterNot { it.uuid in used }
+            if (ungrouped.isNotEmpty()) add(Part(null, Vector3F.ZERO, ungrouped))
         }
-
-        cachedAabb = AABB.of(
-            min = Vector3F(minX, minY, minZ),
-            max = Vector3F(maxX, maxY, maxZ),
-        )
     }
 
     override fun cleanup() {
-        modelSections.forEach {
-            it.buffer.cleanup()
+        if (closed) return
+        closed = true
+        release()?.let { throw it }
+    }
+
+    private fun release(): Throwable? {
+        var first: Throwable? = null
+        fun close(resource: AutoCloseable) {
+            try {
+                resource.close()
+            } catch (failure: Throwable) {
+                val previous = first
+                if (previous == null) first = failure else previous.addSuppressed(failure)
+            }
         }
+        for (index in sections.indices.reversed()) {
+            sections[index].buffer?.let(::close)
+        }
+        close(texture)
+        return first
     }
 
     object Factory : ModelHandler.Factory {
 
-        override fun create(drawer: Drawer, model: Model): ModelHandler {
-            return SimpleModelHandler(drawer, model)
-        }
+        override fun create(drawer: Drawer, model: Model): ModelHandler = SimpleModelHandler(drawer, model)
     }
 }
