@@ -8,6 +8,7 @@ import arc.graphics.DrawerMode
 import arc.graphics.PixelRect
 import arc.graphics.RenderContext
 import arc.graphics.TextureSampling
+import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.shader.FrameBuffer
@@ -115,6 +116,16 @@ internal object VulkanDrawChecks {
                 context.drawer.draw(buffer)
                 buffer.write(vertices.byteBuffer, 3)
             }
+        }
+    }
+
+    fun fullscreenTriangle(): VertexArrayBuffer {
+        val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
+        return DrawBuffer.of(DrawerMode.TRIANGLES, format).use { vertices ->
+            vertices.addVertex(-1f, -1f, 0f)
+            vertices.addVertex(3f, -1f, 0f)
+            vertices.addVertex(-1f, 3f, 0f)
+            vertices.buildArray()
         }
     }
 

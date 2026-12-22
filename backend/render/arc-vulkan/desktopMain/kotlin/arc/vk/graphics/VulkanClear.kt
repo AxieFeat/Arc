@@ -94,11 +94,8 @@ internal class VulkanClear(private val context: VkRenderContext, private val enc
             val fragment = "uniform vec4 clearColor;\n$outputs\nvoid main() { $writes }"
             VulkanProgram(context.gpu, VulkanShaderSource(CLEAR_VERTEX, fragment, context.gpu.physical.limits.maxPushConstantsSize()))
         }
-        checkNotNull(program.values).edit {
-            for (i in 0..3) {
-                putFloat(4 * i, context.clearValue[i])
-            }
-        }
+        val color = context.clearValue
+        checkNotNull(program.values).words.writeColumn(0, color[0], color[1], color[2], color[3])
 
         MemoryStack.stackPush().use { stack ->
             val next = program.pipeline(target.pass, VulkanVertexLayout.EMPTY, DrawerMode.TRIANGLES, state)

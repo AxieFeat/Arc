@@ -2,14 +2,9 @@ package arc.vk
 
 import arc.Application
 import arc.DriverLifetime
-import arc.graphics.DrawBuffer
-import arc.graphics.DrawerMode
 import arc.graphics.PixelRect
 import arc.graphics.vertex.Mesh
 import arc.graphics.vertex.MeshSection
-import arc.graphics.vertex.VertexArrayBuffer
-import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.VertexFormatElement
 import org.junit.jupiter.api.Assertions.assertEquals
 
 internal object VulkanDescriptorChecks {
@@ -37,7 +32,7 @@ internal object VulkanDescriptorChecks {
             val shader = lifetime.acquire { VulkanDrawChecks.compile(VERTEX, fragment) }
             val red = lifetime.acquire { context.createRgbaTexture(1, 1, byteArrayOf(-1, 0, 0, -1)) }
             val blue = lifetime.acquire { context.createRgbaTexture(1, 1, byteArrayOf(0, 0, -1, -1)) }
-            val mesh = Mesh(lifetime.acquire { triangle() })
+            val mesh = Mesh(lifetime.acquire { VulkanDrawChecks.fullscreenTriangle() })
             val section = MeshSection(0, mesh.count)
             shader.setUniform(GREEN, 0f)
             // Recycle a submitted frame. Identical values must not borrow a slice from an earlier frame.
@@ -68,16 +63,6 @@ internal object VulkanDescriptorChecks {
             expected.forEachIndexed { index, color ->
                 assertEquals(color, result.argb((index * 2 + 1) * result.width / (BANDS * 2), result.height / 2))
             }
-        }
-    }
-
-    private fun triangle(): VertexArrayBuffer {
-        val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
-        return DrawBuffer.of(DrawerMode.TRIANGLES, format).use { vertices ->
-            vertices.addVertex(-1f, -1f, 0f)
-            vertices.addVertex(3f, -1f, 0f)
-            vertices.addVertex(-1f, 3f, 0f)
-            vertices.buildArray()
         }
     }
 }
