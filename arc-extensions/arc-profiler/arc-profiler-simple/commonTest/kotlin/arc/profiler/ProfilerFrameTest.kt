@@ -15,7 +15,7 @@ class ProfilerFrameTest {
     private val profiler = SimpleProfiler(SimpleRootSection { time })
 
     @Test
-    fun keepsPerParentPercentagesAndRepeatedLabels() {
+    fun keepsLocalUsageAndLabels() {
         time = 10
         val render = profiler.start("render")
         val first = render.start("draw")
@@ -42,7 +42,7 @@ class ProfilerFrameTest {
     }
 
     @Test
-    fun startingNewFramesNeverMutatesRetainedReports() {
+    fun retainedReportsStayUnchanged() {
         val draw = profiler.start("draw")
         time = 10
         val finished = draw.end()
@@ -65,7 +65,7 @@ class ProfilerFrameTest {
     }
 
     @Test
-    fun openChildrenCannotBeSilentlyLost() {
+    fun rejectsUnclosedChildren() {
         val section = profiler.start("work")
         val nested = section.start("nested")
         assertFailsWith<IllegalArgumentException> { section.end() }
@@ -82,7 +82,7 @@ class ProfilerFrameTest {
     }
 
     @Test
-    fun scopeImbalanceCannotConsumeItsParentOrHideTheCallbackException() {
+    fun imbalancedScopeKeepsParent() {
         setProfilerContext(profiler)
         begin("parent")
         val expected = IllegalStateException("work failed")
@@ -103,7 +103,7 @@ class ProfilerFrameTest {
     }
 
     @Test
-    fun throwingNestedScopesLeaveTheNextMeasurementAtRoot() {
+    fun unwindsThrowingNestedScopes() {
         setProfilerContext(profiler)
         val expected = IllegalStateException("render failed")
         val failure = assertFailsWith<IllegalStateException> {

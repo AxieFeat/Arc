@@ -8,8 +8,6 @@ internal class SimpleTreeSectionResult private constructor(
     override val usage: Double,
 ) : TreeSectionResult {
 
-    constructor(frame: SectionResult) : this(frame, null, PERCENT_SCALE)
-
     override val name = section.name
 
     override val startTime = section.startTime
@@ -24,6 +22,8 @@ internal class SimpleTreeSectionResult private constructor(
             add(SimpleTreeSectionResult(nested, root ?: this@SimpleTreeSectionResult, percent))
         }
     }
+
+    constructor(frame: SectionResult) : this(frame, null, PERCENT_SCALE)
 
     override fun pretty(level: Int): String = buildString { appendSection(this, level) }
 
