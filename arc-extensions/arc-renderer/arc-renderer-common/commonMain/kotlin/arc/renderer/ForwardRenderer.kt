@@ -16,6 +16,17 @@ import korlibs.math.geom.Vector4F
 
 private const val CHANNEL_MAX = 255f
 
+/**
+ * Groups opaque draws by material and geometry, then blends transparent draws back to front using standard increasing window depth.
+ * A transparent mesh with local bounds sorts by their center projected through its model and view-projection transforms.
+ * Without bounds, its model origin remains the sort point. Equal depths keep submission order. A bounded center at or behind the
+ * eye, or a nonfinite projected depth, sorts last. This is a per-mesh approximation: split intersecting or interleaved surfaces
+ * when they cannot be composited correctly in one order.
+ *
+ * @param context Borrowed render context.
+ * @param embedded Whether to generate OpenGL ES shader sources.
+ * @param instancing Whether to combine adjacent compatible draws when the device supports it.
+ */
 class ForwardRenderer(
     private val context: RenderContext,
     private val embedded: Boolean = false,

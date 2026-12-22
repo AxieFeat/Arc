@@ -43,6 +43,32 @@ private class AutomaticForestFixture(private val sample: GeometrySample) {
         }
 
         check(layers(false).pixels.contentEquals(layers(true).pixels))
+        verifyBakedLayers()
+    }
+
+    private fun verifyBakedLayers() {
+        val extent = 0.45f
+        fun face(index: Int, z: Float): Mesh {
+            val stream = sample.cubeVertices(IntArray(FACE_INDICES.size) { index * 4 + FACE_INDICES[it] })
+            return Mesh(listOf(stream), bounds = MeshBounds(Vector3(-extent, -extent, z), Vector3(extent, extent, z)))
+        }
+        val near = face(5, -extent)
+        val far = face(4, extent)
+        val green = Color.of(0, 255, 0, 0.5)
+        val red = Color.of(255, 0, 0, 0.5)
+        val expected = sample.render("bounded-layers-reference") {
+            renderer.render { draw(far, alpha, tint = red) }
+            renderer.render { draw(near, alpha, tint = green) }
+        }
+        val result = sample.render("bounded-layers-near-first") {
+            renderer.render {
+                draw(near, alpha, tint = green)
+                draw(far, alpha, tint = red)
+            }
+        }
+        check(result.pixels.contentEquals(expected.pixels))
+        val center = result.argb(result.width / 2, result.height / 2)
+        check((center ushr 8 and 255) > (center ushr 16 and 255))
     }
 
     private fun frame(n: Int) = sample.render("forest-${frameIndex++}-$n-${renderer.instancing}") {
