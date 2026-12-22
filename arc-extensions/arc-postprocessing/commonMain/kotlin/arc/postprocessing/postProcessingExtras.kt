@@ -111,6 +111,8 @@ internal const val BLOOM = """
 """
 
 internal const val ACES = """
+    // The fitted curve is already above white by 8. Bound infinities; invalid and negative light is black.
+    c = mix(vec3(0.0), min(c, vec3(8.0)), greaterThan(c, vec3(0.0)));
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
 """
 
