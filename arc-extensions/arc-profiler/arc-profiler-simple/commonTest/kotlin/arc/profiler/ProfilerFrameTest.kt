@@ -82,6 +82,27 @@ class ProfilerFrameTest {
     }
 
     @Test
+    fun scopeImbalanceCannotConsumeItsParentOrHideTheCallbackException() {
+        setProfilerContext(profiler)
+        begin("parent")
+        val expected = IllegalStateException("work failed")
+        val failure = assertFailsWith<IllegalStateException> {
+            section("managed") {
+                assertFailsWith<IllegalStateException> { end("managed") }
+                assertFailsWith<IllegalStateException> { setProfilerContext(profiler) }
+                begin("forgotten")
+                throw expected
+            }
+        }
+        assertSame(expected, failure)
+        assertTrue(failure.suppressedExceptions.single().message.orEmpty().contains("forgotten"))
+        end("parent")
+        val parent = end().child.single()
+        assertEquals("managed", parent.child.single().name)
+        assertEquals("forgotten", parent.child.single().child.single().name)
+    }
+
+    @Test
     fun throwingNestedScopesLeaveTheNextMeasurementAtRoot() {
         setProfilerContext(profiler)
         val expected = IllegalStateException("render failed")

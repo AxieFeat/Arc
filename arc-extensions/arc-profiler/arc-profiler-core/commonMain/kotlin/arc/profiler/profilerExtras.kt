@@ -9,6 +9,7 @@ import kotlin.jvm.JvmSynthetic
 
 private var context: Profiler? = null
 private val sectionStack = ArrayDeque<ActiveSection>()
+private var managedDepth = 0
 
 private fun profiler(): Profiler = context ?: Profiler.create().also { context = it }
 
@@ -22,13 +23,16 @@ private fun current(): ActiveSection = sectionStack.lastOrNull() ?: profiler().r
  */
 @JvmSynthetic
 fun setProfilerContext(profiler: Profiler) {
+    check(managedDepth == 0) { "Cannot replace the profiler inside a scoped measurement" }
     context = profiler
     sectionStack.clear()
 }
 
 /**
  * Measure [callback] in a named section, even if it throws.
- * Nested calls to [section] are closed in reverse order.
+ * Nested calls to [section] are closed in reverse order. Manually started children
+ * must be balanced; an unclosed child is unwound and reported as a scope error.
+ * If cleanup also fails, the original callback exception remains primary.
  *
  * @param name Label for this invocation.
  * @param callback Work to measure.
@@ -37,13 +41,31 @@ fun setProfilerContext(profiler: Profiler) {
 @JvmSynthetic
 fun section(name: String, callback: () -> Unit): SectionResult {
     begin(name)
-    val result: SectionResult
+    val previousDepth = managedDepth
+    managedDepth = sectionStack.size
     try {
-        callback()
+        try {
+            callback()
+        } catch (failure: Throwable) {
+            val cleanup = runCatching { finishScope() }.exceptionOrNull()
+            if (cleanup != null && cleanup !== failure) failure.addSuppressed(cleanup)
+            throw failure
+        }
+        return finishScope()
     } finally {
-        result = end(name)
+        managedDepth = previousDepth
     }
-    return result
+}
+
+private fun finishScope(): SectionResult {
+    if (sectionStack.size == managedDepth) return sectionStack.removeLast().end()
+
+    val failure = IllegalStateException("Unclosed child '${sectionStack.last().name}' in a scoped measurement")
+    while (sectionStack.size >= managedDepth) {
+        val cleanup = runCatching { sectionStack.removeLast().end() }.exceptionOrNull()
+        if (cleanup != null) failure.addSuppressed(cleanup)
+    }
+    throw failure
 }
 
 /**
@@ -77,6 +99,8 @@ fun endAndBegin(name: String): ActiveSection {
 fun end(name: String): SectionResult {
     val current = current()
     require(current.name == name) { "Trying to end section '$name', but current is '${current.name}'" }
+
+    check(sectionStack.isEmpty() || sectionStack.size > managedDepth) { "The enclosing scoped measurement owns '$name'" }
 
     val result = current.end()
     if (sectionStack.isNotEmpty()) sectionStack.removeLast()
