@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 internal class AttachmentCapabilitiesTest {
 
     @Test
-    fun roundsSampleLimitsDownWithoutRaisingTheRequest() {
+    fun roundsSamplesDown() {
         val request = Attachment(12, 9, depthStencil = false, samples = 8)
         for ((limit, expected) in listOf(1 to 1, 2 to 2, 3 to 2, 4 to 4, 6 to 4, 8 to 8, Int.MAX_VALUE to 8)) {
             val profile = TextureCapabilities(targets = true, maxSamples = limit)
@@ -28,7 +28,7 @@ internal class AttachmentCapabilitiesTest {
     }
 
     @Test
-    fun choosesSamplesAfterNegotiatingTheFormatAndNumberOfOutputs() {
+    fun negotiatesBeforeSampleCount() {
         val request = Attachment(128, 64, format = PixelFormat.RGBA16F, colors = 3, samples = 4)
         val profile = TextureCapabilities(targets = true, maxSamples = 6)
         assertEquals(Attachment(128, 64, samples = 4), request.supportedBy(profile))
@@ -40,7 +40,7 @@ internal class AttachmentCapabilitiesTest {
     }
 
     @Test
-    fun rejectsProfilesWithNoUsableTarget() {
+    fun rejectsUnusableTargets() {
         val request = Attachment(4, 4)
         val invalid = listOf(
             TextureCapabilities(),
