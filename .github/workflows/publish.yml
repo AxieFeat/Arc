@@ -41,8 +41,21 @@ jobs:
       - name: Validate Gradle Wrapper
         run: ./gradlew --version
 
+      - name: Check out verification scripts for historical sources
+        if: ${{ steps.source.outputs.commit != github.workflow_sha }}
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .verification-workflow
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Detekt
-        run: ./gradlew detekt --stacktrace
+        env:
+          SCRIPTS: ${{ steps.source.outputs.commit == github.workflow_sha && '.github/scripts' || '.verification-workflow/.github/scripts' }}
+        run: |
+          node --test "$SCRIPTS/verify-sources.test.mjs"
+          bash "$SCRIPTS/verify-sources.sh"
 
   windows-native:
     needs: detekt
