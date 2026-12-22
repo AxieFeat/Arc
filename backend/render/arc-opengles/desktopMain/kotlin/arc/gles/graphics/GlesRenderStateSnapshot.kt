@@ -1,6 +1,7 @@
 package arc.gles.graphics
 
 import arc.graphics.IndexedBufferBindings
+import arc.graphics.TextureUnitBindings
 import org.lwjgl.opengles.GLES
 import org.lwjgl.opengles.GLES20
 import org.lwjgl.opengles.GLES30
@@ -15,13 +16,12 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
     private val scissor = integers(GLES20.GL_SCISSOR_BOX, 4)
     private val sampleCoverage = GLES20.glGetFloat(GLES20.GL_SAMPLE_COVERAGE_VALUE)
     private val sampleInvert = GLES20.glGetInteger(GLES20.GL_SAMPLE_COVERAGE_INVERT) != 0
-    private val sampleMasks = if (GLES.getCapabilities().GLES31)
-        IntArray(GLES20.glGetInteger(GLES31.GL_MAX_SAMPLE_MASK_WORDS)) { GLES30.glGetIntegeri(GLES31.GL_SAMPLE_MASK_VALUE, it) } else IntArray(0)
-    private val enabled = intArrayOf(
-        GLES20.GL_BLEND, GLES20.GL_DEPTH_TEST, GLES20.GL_CULL_FACE, GLES20.GL_SCISSOR_TEST,
-        GLES20.GL_STENCIL_TEST, GLES20.GL_POLYGON_OFFSET_FILL, GLES20.GL_DITHER, GLES30.GL_RASTERIZER_DISCARD,
-        GLES20.GL_SAMPLE_ALPHA_TO_COVERAGE, GLES20.GL_SAMPLE_COVERAGE,
-    ).toList().plus(if (GLES.getCapabilities().GLES31) listOf(GLES31.GL_SAMPLE_MASK) else emptyList()).associateWith(GLES20::glIsEnabled)
+    private val hasSampleMask = GLES.getCapabilities().GLES31
+    private val sampleMaskEnabled = hasSampleMask && GLES20.glIsEnabled(GLES31.GL_SAMPLE_MASK)
+    private val sampleMasks = if (hasSampleMask) {
+        IntArray(GLES20.glGetInteger(GLES31.GL_MAX_SAMPLE_MASK_WORDS)) { GLES30.glGetIntegeri(GLES31.GL_SAMPLE_MASK_VALUE, it) }
+    } else null
+    private val enabled = BooleanArray(CAPABILITIES.size) { GLES20.glIsEnabled(CAPABILITIES[it]) }
     private val program = GLES20.glGetInteger(GLES30.GL_CURRENT_PROGRAM)
     private val vertexArray = GLES20.glGetInteger(GLES30.GL_VERTEX_ARRAY_BINDING)
     private val arrayBuffer = GLES20.glGetInteger(GLES30.GL_ARRAY_BUFFER_BINDING)
@@ -54,30 +54,19 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
     private val clearColor = floats(GLES20.GL_COLOR_CLEAR_VALUE, 4)
     private val clearDepth = GLES20.glGetFloat(GLES20.GL_DEPTH_CLEAR_VALUE)
     private val clearStencil = GLES20.glGetInteger(GLES20.GL_STENCIL_CLEAR_VALUE)
-    private val stencilFront = stencil(false)
-    private val stencilBack = stencil(true)
+    private val stencilFront = integers(FRONT_STENCIL_PARAMETERS)
+    private val stencilBack = integers(BACK_STENCIL_PARAMETERS)
     private val activeTexture = GLES20.glGetInteger(GLES30.GL_ACTIVE_TEXTURE)
-    private val pixelStore = intArrayOf(
-        GLES20.GL_PACK_ALIGNMENT, GLES20.GL_UNPACK_ALIGNMENT, GLES30.GL_PACK_ROW_LENGTH, GLES30.GL_UNPACK_ROW_LENGTH,
-        GLES30.GL_PACK_SKIP_PIXELS, GLES30.GL_UNPACK_SKIP_PIXELS, GLES30.GL_PACK_SKIP_ROWS, GLES30.GL_UNPACK_SKIP_ROWS,
-    ).associateWith(GLES20::glGetInteger)
-    private val textures = run {
-        val count = GLES20.glGetInteger(GLES30.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS)
-        val units = textureUnits?.also { requested ->
-            require(requested.all { it in 0 until count }) { "Texture unit is outside 0 until $count" }
-        }?.plus(activeTexture - GLES30.GL_TEXTURE0)?.sorted() ?: (0 until count).toList()
-        try {
-            units.map { unit ->
-                GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
-                TextureBindings(
-                    unit, TEXTURE_BINDINGS.map { (target, binding) -> target to GLES20.glGetInteger(binding) },
-                    GLES20.glGetInteger(GLES30.GL_SAMPLER_BINDING)
-                )
-            }
-        } finally {
-            GLES30.glActiveTexture(activeTexture)
-        }
-    }
+    private val pixelStore = integers(PIXEL_STORE_PARAMETERS)
+    private val textures = TextureUnitBindings.select(
+        textureUnits, activeTexture - GLES30.GL_TEXTURE0,
+        available = GLES20.glGetInteger(GLES30.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS),
+    ).capture(
+        targets = TEXTURE_BINDINGS.size,
+        select = { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + it) },
+        texture = { GLES20.glGetInteger(TEXTURE_BINDINGS[it].second) },
+        sampler = { GLES20.glGetInteger(GLES30.GL_SAMPLER_BINDING) },
+    )
 
     override fun close() {
         // Restore object bindings before the state that depends on those objects.
@@ -97,19 +86,19 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pixelPackBuffer)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, pixelUnpackBuffer)
 
-        textures.forEach { bindings ->
-            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + bindings.unit)
-            bindings.targets.forEach { (target, texture) -> GLES20.glBindTexture(target, texture) }
-            GLES30.glBindSampler(bindings.unit, bindings.sampler)
-        }
-        GLES30.glActiveTexture(activeTexture)
+        textures.restore(
+            select = { GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + it) },
+            bindTexture = { target, name -> GLES20.glBindTexture(TEXTURE_BINDINGS[target].first, name) },
+            bindSampler = GLES30::glBindSampler,
+        )
 
         // Raster, blending, depth and stencil state belong to the caller's pass.
         GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
         GLES20.glScissor(scissor[0], scissor[1], scissor[2], scissor[3])
-        enabled.forEach(::glesToggle)
+        enabled.forEachIndexed { index, flag -> glesToggle(CAPABILITIES[index], flag) }
+        if (hasSampleMask) glesToggle(GLES31.GL_SAMPLE_MASK, sampleMaskEnabled)
         GLES20.glSampleCoverage(sampleCoverage, sampleInvert)
-        sampleMasks.forEachIndexed { index, value -> GLES31.glSampleMaski(index, value) }
+        sampleMasks?.forEachIndexed { index, value -> GLES31.glSampleMaski(index, value) }
 
         GLES30.glBlendFuncSeparate(blendSource, blendDestination, blendSourceAlpha, blendDestinationAlpha)
         GLES30.glBlendEquationSeparate(blendEquation, blendAlphaEquation)
@@ -128,35 +117,48 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         restoreStencil(GLES20.GL_FRONT, stencilFront)
         restoreStencil(GLES20.GL_BACK, stencilBack)
 
-        pixelStore.forEach(GLES20::glPixelStorei)
+        pixelStore.forEachIndexed { index, value -> GLES20.glPixelStorei(PIXEL_STORE_PARAMETERS[index], value) }
     }
-
-    private data class TextureBindings(val unit: Int, val targets: List<Pair<Int, Int>>, val sampler: Int)
 
     companion object {
 
         private const val STENCIL_DEPTH_FAIL_INDEX = 5
         private const val STENCIL_PASS_INDEX = 6
 
-        private val TEXTURE_BINDINGS = listOf(
+        private val CAPABILITIES = intArrayOf(
+            GLES20.GL_BLEND, GLES20.GL_DEPTH_TEST, GLES20.GL_CULL_FACE, GLES20.GL_SCISSOR_TEST,
+            GLES20.GL_STENCIL_TEST, GLES20.GL_POLYGON_OFFSET_FILL, GLES20.GL_DITHER, GLES30.GL_RASTERIZER_DISCARD,
+            GLES20.GL_SAMPLE_ALPHA_TO_COVERAGE, GLES20.GL_SAMPLE_COVERAGE,
+        )
+
+        private val PIXEL_STORE_PARAMETERS = intArrayOf(
+            GLES20.GL_PACK_ALIGNMENT, GLES20.GL_UNPACK_ALIGNMENT, GLES30.GL_PACK_ROW_LENGTH, GLES30.GL_UNPACK_ROW_LENGTH,
+            GLES30.GL_PACK_SKIP_PIXELS, GLES30.GL_UNPACK_SKIP_PIXELS, GLES30.GL_PACK_SKIP_ROWS, GLES30.GL_UNPACK_SKIP_ROWS,
+        )
+
+        private val FRONT_STENCIL_PARAMETERS = intArrayOf(
+            GLES20.GL_STENCIL_FUNC, GLES20.GL_STENCIL_REF, GLES20.GL_STENCIL_VALUE_MASK, GLES20.GL_STENCIL_WRITEMASK,
+            GLES20.GL_STENCIL_FAIL, GLES20.GL_STENCIL_PASS_DEPTH_FAIL, GLES20.GL_STENCIL_PASS_DEPTH_PASS,
+        )
+
+        private val BACK_STENCIL_PARAMETERS = intArrayOf(
+            GLES30.GL_STENCIL_BACK_FUNC, GLES30.GL_STENCIL_BACK_REF, GLES30.GL_STENCIL_BACK_VALUE_MASK,
+            GLES30.GL_STENCIL_BACK_WRITEMASK, GLES30.GL_STENCIL_BACK_FAIL, GLES30.GL_STENCIL_BACK_PASS_DEPTH_FAIL,
+            GLES30.GL_STENCIL_BACK_PASS_DEPTH_PASS,
+        )
+
+        private val TEXTURE_BINDINGS = arrayOf(
             GLES20.GL_TEXTURE_2D to GLES20.GL_TEXTURE_BINDING_2D,
             GLES30.GL_TEXTURE_3D to GLES30.GL_TEXTURE_BINDING_3D,
             GLES30.GL_TEXTURE_CUBE_MAP to GLES30.GL_TEXTURE_BINDING_CUBE_MAP,
             GLES30.GL_TEXTURE_2D_ARRAY to GLES30.GL_TEXTURE_BINDING_2D_ARRAY,
         )
 
+        private fun integers(parameters: IntArray) = IntArray(parameters.size) { GLES20.glGetInteger(parameters[it]) }
+
         private fun integers(parameter: Int, count: Int) = IntArray(count).also { GLES20.glGetIntegerv(parameter, it) }
 
         private fun floats(parameter: Int, count: Int) = FloatArray(count).also { GLES20.glGetFloatv(parameter, it) }
-
-        private fun stencil(back: Boolean): IntArray = if (back) intArrayOf(
-            GLES30.GL_STENCIL_BACK_FUNC, GLES30.GL_STENCIL_BACK_REF, GLES30.GL_STENCIL_BACK_VALUE_MASK,
-            GLES30.GL_STENCIL_BACK_WRITEMASK, GLES30.GL_STENCIL_BACK_FAIL, GLES30.GL_STENCIL_BACK_PASS_DEPTH_FAIL,
-            GLES30.GL_STENCIL_BACK_PASS_DEPTH_PASS,
-        ).map(GLES20::glGetInteger).toIntArray() else intArrayOf(
-            GLES20.GL_STENCIL_FUNC, GLES20.GL_STENCIL_REF, GLES20.GL_STENCIL_VALUE_MASK, GLES20.GL_STENCIL_WRITEMASK,
-            GLES20.GL_STENCIL_FAIL, GLES20.GL_STENCIL_PASS_DEPTH_FAIL, GLES20.GL_STENCIL_PASS_DEPTH_PASS,
-        ).map(GLES20::glGetInteger).toIntArray()
 
         private fun restoreStencil(face: Int, state: IntArray) {
             GLES30.glStencilFuncSeparate(face, state[0], state[1], state[2])
