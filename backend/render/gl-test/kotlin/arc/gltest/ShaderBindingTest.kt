@@ -104,6 +104,7 @@ class ShaderBindingTest {
             FeedbackGl.glBeginTransformFeedback(NativeGl.GL_POINTS)
             try {
                 assertThrows(IllegalStateException::class.java) { live.unbind() }
+                assertThrows(IllegalStateException::class.java) { NativeContext.bindShader(EmptyShaderInstance) }
                 assertThrows(IllegalStateException::class.java) { live.cleanup() }
                 assertEquals(program, currentProgram())
                 assertSame(live, NativeContext.shader)

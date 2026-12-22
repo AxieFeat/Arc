@@ -34,6 +34,7 @@ abstract class AbstractImmediateRenderContext : RenderContext {
         }
 
     private var bindingsGeneration = 0L
+    private var shaderRevision = 0L
     private var currentShader: ShaderInstance = EmptyShaderInstance
     private var currentTexture: Texture = EmptyTexture
 
@@ -44,7 +45,7 @@ abstract class AbstractImmediateRenderContext : RenderContext {
         }
         set(value) {
             synchronizeBindings()
-            currentShader = value
+            recordShader(value)
         }
     final override var texture: Texture
         get() {
@@ -104,14 +105,31 @@ abstract class AbstractImmediateRenderContext : RenderContext {
         val generation = resourceGeneration
         if (generation != bindingsGeneration) {
             bindingsGeneration = generation
-            currentShader = EmptyShaderInstance
+            recordShader(EmptyShaderInstance)
             currentTexture = EmptyTexture
         }
     }
 
+    private fun recordShader(value: ShaderInstance) {
+        currentShader = value
+        ++shaderRevision
+    }
+
     final override fun bindShader(shader: ShaderInstance) {
-        this.shader = shader
-        shader.bind()
+        synchronizeBindings()
+        val revision = shaderRevision
+        if (shader === EmptyShaderInstance) {
+            currentShader.unbind()
+        } else {
+            shader.bind()
+        }
+        // Native shaders publish after selecting their program and before invoking providers. A
+        // provider can even re-select the original shader; comparing just the object would miss it.
+        if (shaderRevision != revision) return
+        // A custom shader need not publish through this context. Record it only after success,
+        // and never carry a fallback assignment across a context change inside the callback.
+        synchronizeBindings()
+        if (shaderRevision == revision) recordShader(shader)
     }
 
     final override fun bindTexture(texture: Texture) {
