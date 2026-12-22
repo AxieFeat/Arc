@@ -3,9 +3,7 @@ package arc.graphics
 import arc.graphics.vertex.InstanceBuffer
 import arc.graphics.vertex.Mesh
 import arc.graphics.vertex.MeshSection
-import arc.graphics.vertex.VertexBinding
 import arc.graphics.vertex.VertexBufferView
-import arc.graphics.vertex.VertexInputRate
 
 /**
  * Resolve all ranges before binding a pipeline, a vertex array or an index buffer.
@@ -22,7 +20,7 @@ class GeometryDraw(
     val layout = if (instances == null) {
         mesh.layout
     } else {
-        mesh.layout.withInstances(VertexBinding(instances.format, VertexInputRate.INSTANCE))
+        mesh.layout.withInstances(instances.format)
     }
 
     val indexOffset get() = mesh.indices?.let { it.offset + section.first.toLong() * it.type.bytes } ?: 0L

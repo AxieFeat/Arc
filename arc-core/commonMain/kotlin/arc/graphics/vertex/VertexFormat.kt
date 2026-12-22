@@ -117,6 +117,21 @@ interface VertexFormat {
     fun clear()
 
     /**
+     * Optional immutable layout snapshots, independent of delegating [VertexFormat] wrappers.
+     * Implement only when every element, offset and stride in the returned snapshot is stable.
+     * The same reference may be reused until the source format changes; return a different
+     * reference after a structural edit, or null when external mutation cannot be observed.
+     * Format mutation must not race with readers.
+     */
+    interface SnapshotSource {
+
+        /**
+         * Snapshot suitable for identity-based layout reuse, or null to resolve the current format every time.
+         */
+        val layoutSnapshot: VertexFormat?
+    }
+
+    /**
      * Use this interface to build own [VertexFormat].
      */
     @InternalApi
