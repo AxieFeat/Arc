@@ -40,3 +40,26 @@ Obtain gamepads from an already hooked `WindowInputEngine`, or supply a `Gamepad
 SDL enumerates on the first poll, on gamepad hotplug events, and when a connected handle disappears. If an enumerated device temporarily refuses to open, later polls retry only its ID; healthy devices are not reopened or re-enumerated for the retry.
 
 GLFW has a single process-wide joystick callback. Install any host callback **before** opening Arc gamepad sessions so Arc can chain it and restore it on final close. Replacing the callback while sessions are active is unsupported: Arc can miss newly connected controllers and cannot guarantee fresh identities if a slot disconnects and reconnects between polls. If the host must change callbacks, close all Arc gamepad sessions first, install the new callback, then reopen the sessions.
+
+## Optional analog filtering
+
+The raw operators continue returning the sampled standardized values. Use an
+explicitly configured dead zone when reading gameplay movement or trigger
+pressure; other features can use the raw sample independently.
+
+```kotlin
+import arc.input.gamepad.GamepadAxis
+import arc.input.gamepad.GamepadStick
+import arc.input.gamepad.axis
+import arc.input.gamepad.stick
+
+val movement = pad.stick(GamepadStick.LEFT, deadZone = 0.18f)
+val brake = pad.axis(GamepadAxis.LEFT_TRIGGER, deadZone = 0.05f)
+```
+
+The stick helper uses a radial threshold and rescales the remaining travel
+continuously, preserving diagonal direction with a maximum magnitude of one.
+The single-axis helper applies a signed threshold to stick channels and keeps
+triggers nonnegative. Nonfinite raw samples are neutral; the configured dead
+zone must be in [0, 1). Filtering never modifies raw input or another player's
+connection.
