@@ -15,7 +15,7 @@ class TransientGraphTest {
     private val spec = Attachment(2, 2, depthStencil = false)
 
     @Test
-    fun deepReverseDeclarationDoesNotUseTheCallStack() {
+    fun handlesDeepReverseGraph() {
         val length = 12_000
         val graph = RenderGraphBuilder().apply {
             import("screen")
@@ -48,7 +48,7 @@ class TransientGraphTest {
     }
 
     @Test
-    fun reusesStorageOnlyAfterTheLastReaderFinishes() {
+    fun reusesAfterLastReader() {
         val graph = chain(setOf("c"))
         val targets = mutableListOf<Target>()
         val plan = GraphPlan(graph.compile(), graph) { Target(it).also(targets::add) }
@@ -63,17 +63,18 @@ class TransientGraphTest {
     }
 
     @Test
-    fun laterReadersKeepTransientStorageLive() {
+    fun laterReadersKeepStorageLive() {
         val graph = chain(setOf("c", "a"))
         GraphPlan(graph.compile(), graph, ::Target).use { plan ->
             assertNotSame(plan.resources["a"], plan.resources["c"])
             assertNotSame(plan.resources["b"], plan.resources["c"])
-            assertEquals(48L, plan.bytes)
+            val liveTargetBytes = 3L * 16
+            assertEquals(liveTargetBytes, plan.bytes)
         }
     }
 
     @Test
-    fun partialPlanFailureFreesOnlyOwnedTargets() {
+    fun rollbackFreesOnlyOwnedTargets() {
         val graph = chain(setOf("c"))
         val imported = Target(spec)
         graph.import("external", imported)
@@ -90,7 +91,7 @@ class TransientGraphTest {
     }
 
     @Test
-    fun impossibleMemoryEstimateFailsBeforeAllocation() {
+    fun failsBeforeInvalidAllocation() {
         val graph = RenderGraphBuilder().apply {
             import("screen")
             transient("tooLarge", Attachment(Int.MAX_VALUE, Int.MAX_VALUE))

@@ -19,12 +19,16 @@ import kotlin.test.assertSame
 internal class RenderGraphResourceTest : GeometryFixture() {
 
     @Test
-    fun bindsOnlyDeclaredResourcesAndRestoresDeclaredUnits() {
+    fun restoresDeclaredTextureUnits() {
         val recording = RecordingContext(device)
         val vertices = device.createBuffer(BufferDescription(16, setOf(BufferUsage.VERTEX)))
         val texture = object : StorageImage {
-            override fun bind() {}
-            override fun unbind() {}
+            override fun bind() {
+                // This fake tracks lifetime without binding a GPU resource.
+            }
+            override fun unbind() {
+                // This fake tracks lifetime without binding a GPU resource.
+            }
             override fun cleanup() {
                 error("Graph must not own imported images")
             }
@@ -60,7 +64,7 @@ internal class RenderGraphResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun invalidUnitDoesNotConsumePassName() {
+    fun invalidUnitKeepsPassName() {
         val graph = RenderGraphBuilder()
         graph.import("back")
         assertFailsWith<IllegalArgumentException> {
@@ -71,7 +75,7 @@ internal class RenderGraphResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun callbacksCannotReplaceLiveResourcesAndCanInvalidateTheNextFrame() {
+    fun callbacksProtectLiveResources() {
         val recording = RecordingContext(device)
         val frame = RenderFrame(Matrix4.IDENTITY, 1, 1)
         var owner: RenderGraph? = null
@@ -99,7 +103,7 @@ internal class RenderGraphResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun retriesFailedCompilationWithoutLosingLastPlan() {
+    fun retriesFailedCompilation() {
         val frame = RenderFrame(Matrix4.IDENTITY, 1, 1)
         var attempts = 0
         var displays = 0
@@ -121,12 +125,14 @@ internal class RenderGraphResourceTest : GeometryFixture() {
     }
 
     @Test
-    fun shutdownReleasesEveryFeatureEvenIfOneFails() {
+    fun closeReleasesEveryFeature() {
         val closed = mutableListOf<Int>()
         val graph = RenderGraph(RecordingContext(device)) {}
         for (index in 1..3) {
             graph.install(object : RenderFeature {
-                override fun setup(graph: RenderGraphBuilder) {}
+                override fun setup(graph: RenderGraphBuilder) {
+                    // A close-only fixture contributes no graph passes.
+                }
 
                 override fun close() {
                     closed.add(index)
