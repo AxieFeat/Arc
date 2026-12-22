@@ -70,8 +70,8 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         GLES30.glUseProgram(program)
         GLES30.glBindVertexArray(vertexArray)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, arrayBuffer)
-        // Element binding belongs to a VAO. In a core context VAO zero has no element binding to change.
-        if (vertexArray != 0 || elementBuffer != 0) GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, elementBuffer)
+        // VAO zero is a mutable default object in OpenGL ES.
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, elementBuffer)
         uniformBindings.restore(
             bindBase = { slot, buffer -> GLES30.glBindBufferBase(GLES30.GL_UNIFORM_BUFFER, slot, buffer) },
             bindRange = { slot, buffer, start, size -> GLES30.glBindBufferRange(GLES30.GL_UNIFORM_BUFFER, slot, buffer, start, size) },
