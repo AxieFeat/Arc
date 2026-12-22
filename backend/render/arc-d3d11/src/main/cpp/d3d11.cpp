@@ -1,4 +1,6 @@
 #include "dxgi.hpp"
+#include "bufferCopy.hpp"
+#include <bit>
 #include <d3d11_4.h>
 #include <d3dcompiler.h>
 
@@ -40,6 +42,8 @@ struct Device : Surface {
     D3D_FEATURE_LEVEL level{};
     ComPtr<ID3D11SamplerState> sampler[2];
     ComPtr<ID3D11Buffer> constants;
+    ComPtr<ID3D11Buffer> copyScratch;
+    UINT copyScratchSize = 0;
     std::unordered_map<UINT, ComPtr<ID3D11Buffer>> buffers;
     std::unordered_map<UINT, Texture> textures;
     std::unordered_map<UINT, Program> programs;
@@ -121,6 +125,7 @@ struct Device : Surface {
         states.clear();
         kernels.clear();
         constants.Reset();
+        copyScratch.Reset();
         for (auto& s : sampler) s.Reset();
         context->Flush();
         context.Reset();
@@ -206,9 +211,25 @@ struct Device : Surface {
         context->UpdateSubresource(buffers.at(id).Get(), 0, &range, data, 0, 0);
     }
 
+    ID3D11Buffer* scratch(UINT bytes) {
+        if (bytes > copyScratchSize) {
+            D3D11_BUFFER_DESC desc{};
+            desc.ByteWidth = std::bit_ceil(bytes);
+            ComPtr<ID3D11Buffer> buffer;
+            DX(device->CreateBuffer(&desc, nullptr, &buffer));
+            copyScratch = std::move(buffer);
+            copyScratchSize = desc.ByteWidth;
+        }
+        return copyScratch.Get();
+    }
+
     void copy(UINT src, UINT dst, UINT size, UINT from, UINT to) {
-        D3D11_BOX range{from, 0, 0, from + size, 1, 1};
-        context->CopySubresourceRegion(buffers.at(dst).Get(), 0, to, 0, 0, buffers.at(src).Get(), 0, &range);
+        const auto region = [this](ID3D11Buffer* source, UINT start, ID3D11Buffer* destination, UINT offset, UINT bytes) {
+            D3D11_BOX range{start, 0, 0, start + bytes, 1, 1};
+            context->CopySubresourceRegion(destination, 0, offset, 0, 0, source, 0, &range);
+        };
+        d3d11::copyBufferRange(buffers.at(src).Get(), from, buffers.at(dst).Get(), to, size,
+            [this](UINT bytes) { return scratch(bytes); }, region);
     }
 
     bool ready(UINT id) {
