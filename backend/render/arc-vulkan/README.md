@@ -157,6 +157,12 @@ and 12 immutable descriptor sets. Each program owns a reusable lookup key: on th
 scratch key/array pairs during drawing become zero, replaced by two keys allocated when the programs
 are created. This count excludes the 12 immutable snapshots, which are still required.
 
+Scoped passes record only the first real change to each texture or sampler unit. Closing a nested
+pass restores its parent's values, including unbound units. With 16 populated units, 24 passes and
+64 draws, the test recorded 24 such changes instead of copying and restoring 744 map entries each.
+The rendering thread allocated 28,384 rather than 103,136 bytes per warmed repetition on the test
+host. All 192 sampled colors matched across three submissions.
+
 The runtime compilation fixture builds 16 distinct Arc graphics programs. In three fresh JVMs per
 version on the Linux test host, median program creation dropped from 1.88 s to 0.19 s. The same 32
 native modules contained byte-identical SPIR-V (18,400 bytes), and all 16 output colors matched. This
