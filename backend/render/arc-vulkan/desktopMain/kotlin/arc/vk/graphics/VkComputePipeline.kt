@@ -14,14 +14,11 @@ import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.VK10 as VK
 import org.lwjgl.vulkan.VkCommandBuffer
 import org.lwjgl.vulkan.VkComputePipelineCreateInfo
-import org.lwjgl.vulkan.VkDescriptorBufferInfo
-import org.lwjgl.vulkan.VkDescriptorImageInfo
 import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding
 import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo
 import org.lwjgl.vulkan.VkMemoryBarrier
 import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo
 import org.lwjgl.vulkan.VkPushConstantRange
-import org.lwjgl.vulkan.VkWriteDescriptorSet
 
 internal class VkComputePipeline(
     source: String,
@@ -31,6 +28,7 @@ internal class VkComputePipeline(
 
     private val limits = device.physical.limits
     private val storageImageSlots = bindings.indices.filter { bindings[it].image }.toIntArray()
+    private val table = VulkanComputeBindings(device.handle, bindings)
     private var descriptors = 0L
     private var layout = 0L
     private var pipeline = 0L
@@ -59,16 +57,10 @@ internal class VkComputePipeline(
         }
     }
 
-    private fun descriptor(index: Int) = when {
-        bindings[index].sampled -> VK.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-        bindings[index].image -> VK.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-        else -> VK.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-    }
-
     private fun createLayout(stack: MemoryStack) {
         val entries = VkDescriptorSetLayoutBinding.calloc(bindings.size, stack)
         for (i in bindings.indices) {
-            entries[i].binding(i).descriptorCount(1).descriptorType(descriptor(i)).stageFlags(VK.VK_SHADER_STAGE_COMPUTE_BIT)
+            entries[i].binding(i).descriptorCount(1).descriptorType(table.type(i)).stageFlags(VK.VK_SHADER_STAGE_COMPUTE_BIT)
         }
         val set = VkDescriptorSetLayoutCreateInfo.calloc(stack).`sType$Default`().pBindings(entries)
         val result = stack.mallocLong(1)
@@ -94,13 +86,10 @@ internal class VkComputePipeline(
         val frame = context.transferFrame
         val command = frame.command
         MemoryStack.stackPush().use { stack ->
-            val set = frame.descriptors.allocate(stack, descriptors)
-            val writes = VkWriteDescriptorSet.calloc(bindings.size, stack)
             for (i in bindings.indices) {
-                val write = writes[i].`sType$Default`().dstSet(set).dstBinding(i).descriptorType(descriptor(i)).descriptorCount(1)
-                bind(stack, command, write, i, resources)
+                resolve(command, i, resources)
             }
-            VK.vkUpdateDescriptorSets(device.handle, writes, null)
+            val set = table.acquire(stack, frame.descriptors, descriptors)
             dependency(stack, command, true)
             VK.vkCmdBindPipeline(command, VK.VK_PIPELINE_BIND_POINT_COMPUTE, pipeline)
             VK.vkCmdBindDescriptorSets(command, VK.VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, stack.longs(set), null)
@@ -116,48 +105,38 @@ internal class VkComputePipeline(
         }
     }
 
-    private fun bind(
-        stack: MemoryStack,
-        command: VkCommandBuffer,
-        write: VkWriteDescriptorSet,
-        index: Int,
-        resources: List<ComputeResource>
-    ) {
+    private fun resolve(command: VkCommandBuffer, index: Int, resources: List<ComputeResource>) {
         val binding = bindings[index]
         val resource = resources[index]
         if (binding.sampled) {
             require(resource is SampledImage)
-            write.pImageInfo(sampledInfo(stack, resource, resources))
+            resolveSample(index, resource, resources)
         } else if (binding.image) {
             require(resource is VkStorageImage && resource.resourceGeneration == resourceGeneration)
             require(resource.initialized || binding.access == StorageAccess.WRITE)
-            val info = VkDescriptorImageInfo.calloc(1, stack)
-                .imageView(resource.storage(command))
-                .imageLayout(VK.VK_IMAGE_LAYOUT_GENERAL)
-            write.pImageInfo(info)
+            table.image(index, resource.storage(command), VK.VK_NULL_HANDLE, VK.VK_IMAGE_LAYOUT_GENERAL)
         } else {
             require(resource is StorageBuffer)
             val (buffer, offset, size) = resource.range
             require(buffer is VkGraphicsBuffer && buffer.device === context.device)
             require(offset % limits.minStorageBufferOffsetAlignment() == 0L && size <= limits.maxStorageBufferRange().toUInt().toLong())
             if (binding.access != StorageAccess.WRITE) buffer.requireInitialized(offset, size)
-            write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.useHandle()).offset(offset).range(size))
+            table.buffer(index, buffer.useHandle(), offset, size)
         }
     }
 
-    private fun sampledInfo(stack: MemoryStack, image: SampledImage, resources: List<ComputeResource>): VkDescriptorImageInfo.Buffer {
+    private fun resolveSample(index: Int, image: SampledImage, resources: List<ComputeResource>) {
         val texture = image.texture
         val sampler = image.sampler
         require(texture is VkSampledTexture && texture.resourceGeneration == resourceGeneration)
         require(sampler is VkTextureSampler && sampler.resourceGeneration == resourceGeneration)
         require(!texture.depth || sampler.sampling == TextureSampling.NEAREST)
         sampler.checkOpen()
-        val info = VkDescriptorImageInfo.calloc(1, stack).sampler(sampler.handle)
-        return if (texture is VkStorageImage && storageImageSlots.any { resources[it] === texture }) {
+        if (texture is VkStorageImage && storageImageSlots.any { resources[it] === texture }) {
             // Its storage descriptor records the single GENERAL transition before dispatch, in either binding order.
-            info.imageView(texture.storageSampleView).imageLayout(VK.VK_IMAGE_LAYOUT_GENERAL)
+            table.image(index, texture.storageSampleView, sampler.handle, VK.VK_IMAGE_LAYOUT_GENERAL)
         } else {
-            info.imageView(texture.prepare().sampleView).imageLayout(VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            table.image(index, texture.prepare().sampleView, sampler.handle, VK.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         }
     }
 
