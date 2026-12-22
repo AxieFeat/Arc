@@ -15,6 +15,8 @@ import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
 import org.lwjgl.opengles.GLES20
+import org.lwjgl.opengles.GLES31
+import org.lwjgl.opengles.EXTSeparateShaderObjects as SeparateShaders
 import org.lwjgl.system.MemoryStack
 
 @Suppress("MethodOverloading") // Each uniform type implements a separate shader API overload.
@@ -30,6 +32,7 @@ internal class GlesShaderInstance(
 
     private val providers = mutableListOf<UniformProvider>()
     private val uniformBlocks = GlesUniformBlocks()
+    private val uniformTarget = GlesUniformTarget.current()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
@@ -85,17 +88,37 @@ internal class GlesShaderInstance(
     }
 
     override fun setUniform(name: String, value: Int) {
-        uniform(name) { GLES20.glUniform1i(this, value) }
+        uniform(name) {
+            uniformTarget.update(
+                id,
+                direct = { GLES31.glProgramUniform1i(id, this, value) },
+                extension = { SeparateShaders.glProgramUniform1iEXT(id, this, value) },
+                bound = { GLES20.glUniform1i(this, value) },
+            )
+        }
     }
 
     override fun setUniform(name: String, value: Float) {
-        uniform(name) { GLES20.glUniform1f(this, value) }
+        uniform(name) {
+            uniformTarget.update(
+                id,
+                direct = { GLES31.glProgramUniform1f(id, this, value) },
+                extension = { SeparateShaders.glProgramUniform1fEXT(id, this, value) },
+                bound = { GLES20.glUniform1f(this, value) },
+            )
+        }
     }
 
     override fun setUniform(name: String, value: Matrix3) {
         uniform(name) {
             MemoryStack.stackPush().use { stack ->
-                GLES20.glUniformMatrix3fv(this, false, stack.matrixBuffer(value))
+                val data = stack.matrixBuffer(value)
+                uniformTarget.update(
+                    id,
+                    direct = { GLES31.glProgramUniformMatrix3fv(id, this, false, data) },
+                    extension = { SeparateShaders.glProgramUniformMatrix3fvEXT(id, this, false, data) },
+                    bound = { GLES20.glUniformMatrix3fv(this, false, data) },
+                )
             }
         }
     }
@@ -103,26 +126,47 @@ internal class GlesShaderInstance(
     override fun setUniform(name: String, value: Matrix4) {
         uniform(name) {
             MemoryStack.stackPush().use { stack ->
-                GLES20.glUniformMatrix4fv(this, false, stack.matrixBuffer(value))
+                val data = stack.matrixBuffer(value)
+                uniformTarget.update(
+                    id,
+                    direct = { GLES31.glProgramUniformMatrix4fv(id, this, false, data) },
+                    extension = { SeparateShaders.glProgramUniformMatrix4fvEXT(id, this, false, data) },
+                    bound = { GLES20.glUniformMatrix4fv(this, false, data) },
+                )
             }
         }
     }
 
     override fun setUniform(name: String, value: Vector4F) {
         uniform(name) {
-            GLES20.glUniform4f(this, value.x, value.y, value.z, value.w)
+            uniformTarget.update(
+                id,
+                direct = { GLES31.glProgramUniform4f(id, this, value.x, value.y, value.z, value.w) },
+                extension = { SeparateShaders.glProgramUniform4fEXT(id, this, value.x, value.y, value.z, value.w) },
+                bound = { GLES20.glUniform4f(this, value.x, value.y, value.z, value.w) },
+            )
         }
     }
 
     override fun setUniform(name: String, value: Vector3F) {
         uniform(name) {
-            GLES20.glUniform3f(this, value.x, value.y, value.z)
+            uniformTarget.update(
+                id,
+                direct = { GLES31.glProgramUniform3f(id, this, value.x, value.y, value.z) },
+                extension = { SeparateShaders.glProgramUniform3fEXT(id, this, value.x, value.y, value.z) },
+                bound = { GLES20.glUniform3f(this, value.x, value.y, value.z) },
+            )
         }
     }
 
     override fun setUniform(name: String, value: Vector2F) {
         uniform(name) {
-            GLES20.glUniform2f(this, value.x, value.y)
+            uniformTarget.update(
+                id,
+                direct = { GLES31.glProgramUniform2f(id, this, value.x, value.y) },
+                extension = { SeparateShaders.glProgramUniform2fEXT(id, this, value.x, value.y) },
+                bound = { GLES20.glUniform2f(this, value.x, value.y) },
+            )
         }
     }
 
