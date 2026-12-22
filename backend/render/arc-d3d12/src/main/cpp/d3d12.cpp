@@ -115,7 +115,8 @@ struct Device : Rays {
         return location;
     }
 
-    Bytes capture() {
+    template<class Copy>
+    auto capture(Copy copy) {
         record();
         auto& target = textures.at(0);
         transition(target, D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -132,10 +133,10 @@ struct Device : Rays {
 
         void* address = nullptr;
         DX(staging->Map(0, nullptr, &address));
-        auto data = pixels(address, pitch);
         D3D12_RANGE empty{};
-        staging->Unmap(0, &empty);
-        return data;
+        return readThenUnmap([&] { staging->Unmap(0, &empty); }, [&] {
+            return copy(static_cast<const BYTE*>(address), pitch, width, height);
+        });
     }
 
     void clear(UINT id, UINT flags, const float* color) {
@@ -186,7 +187,8 @@ struct Device : Rays {
         return fence->GetCompletedValue() >= buffers.at(id).lastWrite;
     }
 
-    Bytes read(UINT id, UINT offset, UINT size) {
+    template<class Copy>
+    auto read(UINT id, UINT offset, UINT size, Copy copy) {
         auto& buffer = buffers.at(id);
         require(buffer.readback && buffer.lastWrite <= submitted, "Submit readback first");
         require(size <= buffer.size && offset <= buffer.size - size, "Read exceeds allocation");
@@ -194,10 +196,8 @@ struct Device : Rays {
         D3D12_RANGE range{offset, offset + size};
         BYTE* address = nullptr;
         DX(buffer.resource->Map(0, &range, reinterpret_cast<void**>(&address)));
-        Bytes data(address + offset, address + offset + size);
         D3D12_RANGE empty{};
-        buffer.resource->Unmap(0, &empty);
-        return data;
+        return readThenUnmap([&] { buffer.resource->Unmap(0, &empty); }, [&] { return copy(address + offset, size); });
     }
 
     D3D12_TEXTURE_COPY_LOCATION stageTexture(UINT w, UINT h, const PixelUpload& upload) {

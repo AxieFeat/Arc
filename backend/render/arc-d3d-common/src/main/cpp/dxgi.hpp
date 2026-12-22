@@ -1,6 +1,7 @@
 #pragma once
 
 #include "surfaceTarget.hpp"
+#include "mappedRead.hpp"
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -110,13 +111,6 @@ struct Surface : SurfaceTarget {
         check(result, "IDXGISwapChain::Present");
     }
 
-    Bytes pixels(const void* source, UINT pitch) const {
-        Bytes result(size_t(width) * height * 4);
-        for (UINT y = 0; y < height; ++y) {
-            memcpy(result.data() + y * width * 4, static_cast<const BYTE*>(source) + y * pitch, width * 4);
-        }
-        return result;
-    }
 };
 
 // Fixed-width packet shared with D3dDrawer. Resource names are local to the current device.
