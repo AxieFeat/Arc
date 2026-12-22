@@ -1,6 +1,8 @@
 @file:OptIn(ExperimentalWasmJsInterop::class)
 package arc.webgpu
 
+import kotlin.js.Promise
+
 internal external interface RecordingHost : JsAny {
 
     val platform: JsAny
@@ -8,6 +10,8 @@ internal external interface RecordingHost : JsAny {
     val canvas: JsAny
 
     val image: JsAny
+
+    val listening: Int
 
     val destroyed: Int
 
@@ -25,6 +29,8 @@ internal external interface RecordingHost : JsAny {
 
     val draws: Int
 
+    fun awaitUploadRelease(): Promise<JsAny>
+
     fun sceneWord(index: Int, word: Int): Int
 
     fun emitError(index: Int, message: String)
@@ -38,7 +44,7 @@ internal fun recordingHost(): RecordingHost = createHost(recordingIo())
 private fun createHost(io: JsAny): RecordingHost = js("""{
     let active, destroyed = 0, unconfigured = 0, submitted = 0;
     let buffers = 0, groups = 0, writes = 0, binds = 0, draws = 0;
-    const scenes = [];
+    const scenes = [], uploads = [];
     const context = {
         configure(options) { active = options.device; },
         getConfiguration() { return active ? {device:active} : null; },
@@ -54,8 +60,9 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
     const device = () => {
         const owner = {
             lost:new Promise(noop), destroy() { ++destroyed; },
-            queue:io.queue(() => ++writes, () => ++submitted, scenes),
+            queue:io.queue(() => ++writes, () => ++submitted, scenes, uploads),
             addEventListener(name, callback) { if (name === 'uncapturederror') listeners.push(callback); },
+            removeEventListener(name, callback) { const i = listeners.indexOf(callback); if (i >= 0) listeners[i] = null; },
             pushErrorScope:noop, popErrorScope:async () => null,
             limits:{minUniformBufferOffsetAlignment:256},
             createBuffer({size, usage}) {
@@ -78,23 +85,35 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
     return {
         canvas:{getContext:() => context}, image:{width:1,height:1},
         platform:{gpu, buffers:{COPY_DST:1,VERTEX:2,UNIFORM:4}, textures:{COPY_DST:1,TEXTURE_BINDING:2,RENDER_ATTACHMENT:4}},
+        get listening() { return listeners.filter(Boolean).length; },
+        awaitUploadRelease:() => io.released(uploads),
         get buffers() { return buffers; }, get groups() { return groups; }, get writes() { return writes; },
         get binds() { return binds; }, get draws() { return draws; }, sceneWord(index, word) { return scenes[index][word]; },
-        emitError(index, message) { listeners[index]({error:{message}}); },
+        emitError(index, message) { listeners[index]?.({error:{message}}); },
         replaceExternally() { context.configure({device:{}}); },
         get destroyed() { return destroyed; }, get unconfigured() { return unconfigured; }, get submitted() { return submitted; }
     };
 }""")
 
 private fun recordingIo(): JsAny = js("""({
-    queue(written, submitted, scenes) {
+    async released(uploads) {
+        if (uploads.length !== 3) throw Error('Expected geometry, instance colors and an external image');
+        if (typeof gc !== 'function') throw Error('Use the explicit-GC headless test launcher');
+        for (let i=0; i<8; ++i) {
+            await new Promise(resolve => setTimeout(resolve, 16));
+            gc();
+            if (uploads.every(ref => ref.deref() === undefined)) return true;
+        }
+        throw Error('WebGPU retained an uploaded CPU input');
+    },
+    queue(written, submitted, scenes, uploads) {
         return {
             writeBuffer(buffer, offset, typed) {
-                if (!buffer.uniform) return;
+                if (!buffer.uniform) { uploads.push(new WeakRef(typed)); return; }
                 written();
                 new Uint8Array(buffer.bytes, offset, typed.byteLength).set(new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength));
             },
-            copyExternalImageToTexture() {},
+            copyExternalImageToTexture({source}) { uploads.push(new WeakRef(source)); },
             submit(lists) {
                 submitted();
                 for (const list of lists) for (const binding of list) {

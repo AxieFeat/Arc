@@ -11,6 +11,7 @@ import kotlin.js.Promise
 
 private val bindings = canvasBindings()
 private val frameFactory = webGpuFrames()
+private val deviceOwner = webGpuDeviceOwner()
 
 /**
  * Device selection is asynchronous. Cancellation also retires a late device.
@@ -33,7 +34,7 @@ internal suspend fun createRenderer(canvas: JsAny, program: CanvasProgram, lost:
     val data = program.vertices.toJsFloats()
     val colors = program.packedColors()
     val shaders = sources(program.vertex, program.fragment, program.compute)
-    val result = create(canvas, request, shaders, data, colors, program.image, lost, bindings, platform, frameFactory)
+    val result = create(canvas, request, shaders, data, colors, program.image, lost, bindings, platform, frameFactory, deviceOwner)
     return try {
         BrowserRenderer("WebGPU", result.await(), program)
     } catch (failure: Throwable) {
@@ -56,7 +57,8 @@ private fun create(
     lost: (String) -> Unit,
     bindings: CanvasBindings,
     platform: JsAny,
-    frames: JsAny
+    frames: JsAny,
+    own: JsAny
 ): Promise<CanvasCommands> = js("""{
     return (async () => {
         const {gpu, buffers:GPUBufferUsage, textures:GPUTextureUsage} = platform;
@@ -65,24 +67,9 @@ private fun create(
         if (!adapter) throw Error('WebGPU adapter unavailable');
         request.signal.throwIfAborted();
         const device = await adapter.requestDevice();
-        let context = null, active = true;
-        const close = () => {
-            if (!active) return;
-            active = false;
-            try {
-                if (context) bindings.release(context, device);
-            } finally {
-                device.destroy();
-            }
-        };
-        request.signal.addEventListener('abort', close, {once:true});
+        const owner = own(device, request, bindings, lost);
         try {
             request.signal.throwIfAborted();
-            const report = message => {
-                if (active && (!context || bindings.owns(context, device))) lost(message);
-            };
-            device.lost.then(info => report(info.message || 'WebGPU device lost'));
-            device.addEventListener('uncapturederror', e => report(e.error.message));
             device.pushErrorScope('validation');
             const queue = device.queue;
             const format = gpu.getPreferredCanvasFormat();
@@ -130,16 +117,10 @@ private fun create(
             const failure = await device.popErrorScope();
             if (failure) throw Error(failure.message);
             request.signal.throwIfAborted();
-            context = canvas.getContext('webgpu');
-            if (!context) throw Error('WebGPU canvas unavailable');
-            bindings.configure(context, device, format);
-            const requireOwner = () => {
-                if (!active || !bindings.owns(context, device)) throw Error('WebGPU canvas has been replaced');
-            };
-
-            return frames(device, context, pipeline, points, instances, view, sampler, requireOwner, close, GPUBufferUsage);
+            const context = owner.configure(canvas, format);
+            return frames(device, context, pipeline, points, instances, view, sampler, owner.requireOwner, owner.close, GPUBufferUsage);
         } catch (failure) {
-            close();
+            owner.close();
             throw failure;
         }
     })();
