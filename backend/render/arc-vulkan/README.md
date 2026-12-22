@@ -129,3 +129,10 @@ The compute-descriptor fixture records 96 dispatches in three submissions with r
 storage buffers. Caching the compute bindings reduced pipeline binds from 96 to 3 and descriptor
 binds from 96 to 24 on the same host. All 96 dispatches and 192 memory barriers remain. A separate
 readback covers switching pipelines, switching buffers, and rebinding after raw Vulkan commands.
+
+Busy buffers queue partial uploads. Adjacent writes and edits inside the newest run share its copy;
+scattered or backwards writes remain ordered. A single upload reserves only its requested size, and
+subsequent small writes share staging pages that grow up to 4 KiB. A 38-write burst on the same host
+used three staging allocations instead of 38, eight staging copies instead of 38, and 16 staging
+barriers instead of 76, with 196 instead of 185 bytes of staging capacity. Five full readbacks for
+each of dynamic and static memory also check gaps, overlaps, full replacement and cross-frame writes.
