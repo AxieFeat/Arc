@@ -9,10 +9,12 @@ import kotlin.test.assertFails
 
 internal class CanvasReplacementTest {
 
+    private fun program(host: RecordingHost) = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment")
+
     @Test
     fun closesWithoutLosingNewRenderer() = runTest {
         val host = recordingHost()
-        val program = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment")
+        val program = program(host)
         val errors = mutableListOf<String>()
         val report: (String) -> Unit = { errors.add(it) }
         val previous = createRenderer(host.canvas, program, report, host.platform)
@@ -41,9 +43,27 @@ internal class CanvasReplacementTest {
     }
 
     @Test
+    fun discardsReconfiguredFrames() = runTest {
+        val host = recordingHost()
+        val program = program(host)
+        val renderer = createRenderer(host.canvas, program, ::error, host.platform)
+        try {
+            renderer.begin()
+            host.replaceFormat()
+            assertFails { renderer.end() }
+            assertFails { renderer.begin() }
+            assertEquals(0, host.submitted)
+        } finally {
+            renderer.close()
+        }
+        assertEquals(1, host.destroyed)
+        assertEquals(0, host.unconfigured)
+    }
+
+    @Test
     fun invalidatesOldDeviceFrames() = runTest {
         val host = recordingHost()
-        val program = CanvasProgram(FloatArray(4), intArrayOf(-1), host.image, "vertex", "fragment")
+        val program = program(host)
         val renderer = createRenderer(host.canvas, program, ::error, host.platform)
         try {
             renderer.begin()
