@@ -12,7 +12,8 @@ import arc.window.WindowEvents
 
 /**
  * Gameplay input for one event stream. Hook and drain on the window owner's thread.
- * Bindings run synchronously unless a legacy dispatcher is supplied.
+ * Bindings run synchronously unless a legacy dispatcher is supplied. Removing a binding or
+ * unhooking a stream cancels its callbacks that have not yet started.
  */
 class WindowInputEngine(
     dispatch: ((() -> Unit) -> Unit)? = null
@@ -72,6 +73,8 @@ class WindowInputEngine(
     }
 
     fun unhook() {
+        keys.detach()
+        buttons.detach()
         subscription?.close()
         subscription = null
         closing?.close()

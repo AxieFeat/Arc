@@ -2,12 +2,14 @@ package arc.samples
 
 import arc.input.Binding
 import arc.input.KeyCode
+import arc.input.WindowInputEngine
 import arc.input.bind
 import arc.input.bindings
 import arc.input.unbind
 import arc.window.KeyAction
 import arc.window.KeyboardEvent
 import arc.window.PointerWheel
+import arc.window.WindowEvents
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -87,6 +89,52 @@ class InputBindingsTest : WindowInputFixture() {
         assertSame(replacement, input.mouse.bindingProcessor["down"])
         assertNull(input.keyboard.bindingProcessor["down"])
         assertFailsWith<IllegalStateException> { scope.onScroll("closed") { _, _ -> } }
+    }
+
+    @Test
+    fun queuedCallbacksCannotEscapeTheirBindingOrOwningWindow() {
+        val work = mutableListOf<() -> Unit>()
+        val delivered = mutableListOf<String>()
+        WindowInputEngine { action -> work.add(action) }.use { delayed ->
+            delayed.hook(events)
+            val original = delayed.bindings { onPress("action", control) { delivered.add("old") } }
+            events.enqueue(key(control, KeyAction.PRESS))
+            events.drain()
+            original.close()
+
+            delayed.bindings { onPress("action", control) { delivered.add("new") } }.use {
+                work.removeFirst().invoke()
+                assertTrue(delivered.isEmpty())
+                events.enqueue(key(control, KeyAction.RELEASE))
+                events.enqueue(key(control, KeyAction.PRESS))
+                events.drain()
+                WindowEvents().use { next ->
+                    delayed.hook(next)
+                    for (callback in work) {
+                        callback()
+                    }
+                    work.clear()
+                    assertTrue(delivered.isEmpty())
+                    next.enqueue(key(control, KeyAction.PRESS))
+                    next.drain()
+                    work.removeFirst().invoke()
+                    assertEquals(listOf("new"), delivered)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun removalInsideSynchronousDispatchSkipsLaterBinding() {
+        var calls = 0
+        input.bindings {
+            onPress("remove", control) { input.keyboard.unbind("later") }
+            onPress("later", control) { calls++ }
+        }.use {
+            events.enqueue(key(control, KeyAction.PRESS))
+            events.drain()
+            assertEquals(0, calls)
+        }
     }
 
     @Test
