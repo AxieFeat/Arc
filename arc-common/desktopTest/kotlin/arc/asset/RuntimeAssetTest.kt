@@ -8,8 +8,9 @@ import kotlin.test.assertTrue
 class RuntimeAssetTest {
 
     @Test
-    fun callerMutationCannotChangeSnapshot() {
-        val input = "hello".encodeToByteArray()
+    fun callerMutationKeepsSnapshot() {
+        val original = "hello"
+        val input = original.encodeToByteArray()
         val asset = SimpleRuntimeAsset.Factory.create(input)
         val peer = SimpleRuntimeAsset.Factory.create(input.copyOf())
         val assets = hashSetOf(asset)
@@ -18,8 +19,8 @@ class RuntimeAssetTest {
         input[0] = 0
         asset.bytes[1] = 0
 
-        assertContentEquals("hello".encodeToByteArray(), asset.bytes)
-        assertEquals("hello", asset.text)
+        assertContentEquals(original.encodeToByteArray(), asset.bytes)
+        assertEquals(original, asset.text)
         assertEquals(peer, asset)
         assertEquals(originalHash, asset.hashCode())
         assertTrue(peer in assets)
