@@ -57,7 +57,8 @@ internal class VulkanDevice(val physical: VulkanPhysicalDevice) : Cleanable {
             val extensions = stack.mallocPointer(3 + rays.extensions.size).put(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
             if (stages.taskMesh) extensions.put(stack.UTF8(org.lwjgl.vulkan.EXTMeshShader.VK_EXT_MESH_SHADER_EXTENSION_NAME))
             rays.extensions.forEach { extensions.put(stack.UTF8(it)) }
-            if (physical.profile.portability) extensions.put(stack.UTF8(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME))
+            val portability = physical.profile.portability
+            if (portability != null) extensions.put(stack.UTF8(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME))
 
             val features = VkPhysicalDeviceFeatures.calloc(stack)
                 .geometryShader(stages.geometry)
@@ -87,6 +88,7 @@ internal class VulkanDevice(val physical: VulkanPhysicalDevice) : Cleanable {
                 }
             }
 
+            portability?.enable(stack, info)
             val result = stack.mallocPointer(1)
             vkCheck(vkCreateDevice(physical.handle, info, null, result), "Create logical device")
             handle = VkDevice(result[0], physical.handle, info)

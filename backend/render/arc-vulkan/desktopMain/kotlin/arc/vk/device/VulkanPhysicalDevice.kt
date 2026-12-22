@@ -5,7 +5,6 @@ import arc.vk.VulkanUnavailableException
 import arc.vk.util.VkUtils.asLimit
 import arc.vk.util.VkUtils.vkCheck
 import org.lwjgl.system.MemoryStack
-import org.lwjgl.vulkan.KHRPortabilitySubset
 import org.lwjgl.vulkan.KHRSurface
 import org.lwjgl.vulkan.KHRSwapchain
 import org.lwjgl.vulkan.VK10
@@ -40,7 +39,7 @@ internal class VulkanPhysicalDevice private constructor(
         val hdr: Boolean,
         val samples: Int,
         val indirectCount: Boolean,
-        val portability: Boolean
+        val portability: VulkanGeometryPortability?
     )
 
     private val properties = VkPhysicalDeviceProperties.create().also { VK10.vkGetPhysicalDeviceProperties(handle, it) }
@@ -98,7 +97,8 @@ internal class VulkanPhysicalDevice private constructor(
                 // Extension lists can exceed the default size of the thread's memory stack.
                 val extensions = VkExtensionProperties.create(count[0])
                 vkCheck(VK10.vkEnumerateDeviceExtensionProperties(device, null as String?, count, extensions), "Get device extensions")
-                if (extensions.none { it.extensionNameString() == KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME }) return null
+                val names = extensions.mapTo(mutableSetOf()) { it.extensionNameString() }
+                if (KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME !in names) return null
 
                 VK10.vkGetPhysicalDeviceQueueFamilyProperties(device, count, null)
                 val families = VkQueueFamilyProperties.calloc(count[0], stack)
@@ -134,7 +134,7 @@ internal class VulkanPhysicalDevice private constructor(
                     format.optimalTilingFeatures() and depthFeatures == depthFeatures
                 } ?: return null
 
-                val portability = extensions.any { it.extensionNameString() == KHRPortabilitySubset.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME }
+                val portability = VulkanGeometryPortability.inspect(stack, device, names)
                 val api = minOf(version, properties.apiVersion())
                 val indirectCount = if (api >= VK.VK_API_VERSION_1_2) {
                     val features = VkPhysicalDeviceVulkan12Features.calloc(stack).`sType$Default`()
@@ -142,7 +142,6 @@ internal class VulkanPhysicalDevice private constructor(
                     features.drawIndirectCount()
                 } else false
                 val profile = Profile(compute, storage, hdr, vulkanSampleCount(stack, device, api, depth), indirectCount, portability)
-                val names = extensions.map { it.extensionNameString() }.toSet()
                 val rays = VulkanRayFeatures.inspect(device, api, profile, names)
                 val stages = device.inspectStages(api, families[drawQueue].queueCount(), compute, names)
                 val bits = families[drawQueue].timestampValidBits()

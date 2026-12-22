@@ -61,6 +61,7 @@ internal object VulkanPipelineInputChecks {
             }
         }
         VulkanVertexUseChecks.verify(application)
+        VulkanPortabilityChecks.verify(application)
     }
 
     private class Recording(private val application: Application, lifetime: DriverLifetime) {
