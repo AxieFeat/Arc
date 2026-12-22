@@ -41,6 +41,29 @@ interface GraphicsDevice : ContextResource {
         throw UnsupportedOperationException("Compute unavailable")
 
     /**
+     * Compile a kernel with its binding layout declared in shader slot order. No backend call is
+     * made if the declarations fail. Capability checks and allocation use the same path as the
+     * list-based overload.
+     *
+     * ```kotlin
+     * val kernel = device.createComputePipeline(source, words = 1) {
+     *     storageBuffer(StorageAccess.READ)
+     *     sampledTexture()
+     *     storageBuffer(StorageAccess.WRITE)
+     * }
+     * ```
+     *
+     * @param source Shader source or a resource path accepted by the selected driver.
+     * @param words Nonnegative count of 32-bit constants. Their byte size must fit an Int and the backend limit.
+     * @param configure Ordered buffer, storage-image and sampled-texture slots.
+     * @return Owned compute pipeline with a snapshot of the declared layout.
+     */
+    fun createComputePipeline(source: String, words: Int = 0, configure: ComputeBindings.() -> Unit): ComputePipeline {
+        require(words in 0..Int.MAX_VALUE / Int.SIZE_BYTES) { "Invalid compute constant word count: $words" }
+        return createComputePipeline(source, computeBindings(configure), words)
+    }
+
+    /**
      * Allocate timestamp pairs when the selected queue supports timing.
      *
      * @param capacity Maximum number of entries to reserve.
