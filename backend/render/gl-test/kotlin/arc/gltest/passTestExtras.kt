@@ -6,5 +6,5 @@ import arc.ArcObjectProvider
 internal fun withPassContext(test: () -> Unit) = withPbuffer {
     ArcObjectProvider.install()
     ArcObjectProvider.bootstrap()
-    test()
+    AutoCloseable { NativeContext.releaseCurrent() }.use { test() }
 }

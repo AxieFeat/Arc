@@ -4,6 +4,7 @@ import arc.gl.GlApplication
 import arc.gl.texture.GlTextureBinding
 import arc.graphics.AbstractDrawer
 import arc.graphics.AbstractImmediateRenderContext
+import arc.graphics.ImmediateContextState
 import arc.graphics.BlendState
 import arc.graphics.CullMode
 import arc.graphics.DepthState
@@ -25,7 +26,7 @@ import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL33
 
-internal object GlRenderContext : AbstractImmediateRenderContext() {
+internal object GlRenderContext : AbstractImmediateRenderContext(GlContextIdentity::state) {
 
     override val resourceGeneration get() = GlContextIdentity.current()
 
@@ -36,6 +37,12 @@ internal object GlRenderContext : AbstractImmediateRenderContext() {
         override fun drawVertices(buffer: VertexBuffer) {
             GlVertexUploader.draw(buffer)
             device.statistics.recordDraw(1)
+        }
+    }
+
+    fun releaseCurrent(expected: ImmediateContextState? = null) {
+        GlContextIdentity.release(expected) { state ->
+            AutoCloseable { state.releaseVertexArray(GL30::glDeleteVertexArrays) }.use { releaseDevice() }
         }
     }
 

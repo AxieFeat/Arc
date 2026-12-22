@@ -4,6 +4,7 @@ import arc.Application
 import arc.ApplicationBackend
 import arc.DriverApplication
 import arc.DriverLifetime
+import arc.gl.graphics.GlContextIdentity
 import arc.gl.graphics.GlRenderContext
 import arc.graphics.RenderContext
 import arc.graphics.RgbaImage
@@ -43,16 +44,28 @@ internal object GlApplication : DriverApplication<ContextWindow>(ContextWindow::
         }
 
     override fun initialize(lifetime: DriverLifetime) {
-        if (window.externalContext) {
+        val external = window.externalContext
+        val capabilities = if (external) {
             GL.getCapabilities()
         } else {
-            GL.createCapabilities()
-            lifetime.defer { GL.setCapabilities(null) }
+            GL.createCapabilities().also { installed ->
+                lifetime.defer { if (GlContextIdentity.installed() === installed) GL.setCapabilities(null) }
+            }
         }
+        val state = checkNotNull(GlContextIdentity.state())
 
         _renderSystem = GlRenderContext
         lifetime.defer { _renderSystem = null }
-        lifetime.defer { GlRenderContext.releaseDevice() }
+        lifetime.defer {
+            if (GlContextIdentity.installed() === capabilities) {
+                GlRenderContext.releaseCurrent(state)
+            } else if (!external) {
+                // Destroying the owned window reclaims its GL names; never delete them in a different context.
+                GlContextIdentity.abandon(capabilities, state)
+            } else {
+                error("Make the hosted context current before closing, or release its Arc resources explicitly")
+            }
+        }
     }
 
     override fun captureFrame(): RgbaImage {

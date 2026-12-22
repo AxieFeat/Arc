@@ -6,66 +6,56 @@ import arc.texture.Texture
 
 /**
  * Tracks bindings for backends that apply state immediately to the current native context.
+ *
+ * @param nativeState Supplies the state for a live native key. The no-argument constructor
+ * retains generation-based tracking for implementations that do not supply native keys.
  */
-abstract class AbstractImmediateRenderContext : RenderContext {
+abstract class AbstractImmediateRenderContext(
+    private val nativeState: (() -> ImmediateContextState?)? = null,
+) : RenderContext {
 
-    private var currentDevice: ImmediateGraphicsDevice? = null
+    private val fallback = ThreadLocal<ImmediateContextState>()
 
     final override val device: ImmediateGraphicsDevice
         get() {
-            val generation = resourceGeneration
-            check(generation != 0L) { "A graphics context must be current" }
-            return currentDevice?.takeIf { it.resourceGeneration == generation }
-                ?: createDevice().also { currentDevice = it }
+            val state = state()
+            check(state.generation != 0L) { "A graphics context must be current" }
+            return state.device ?: createDevice().also { state.device = it }
         }
-
-    private val passes = ArrayDeque<AutoCloseable>()
-    private var capabilityGeneration = 0L
-    private var cachedCapabilities = RenderCapabilities(maxTextureUnits = 0)
 
     final override val capabilities: RenderCapabilities
         get() {
-            val generation = resourceGeneration
-            if (generation != capabilityGeneration) {
-                cachedCapabilities = if (generation == 0L) RenderCapabilities(maxTextureUnits = 0) else queryCapabilities()
-                capabilityGeneration = generation
-            }
-            return cachedCapabilities
+            val state = state()
+            if (state.generation == 0L) return NO_CAPABILITIES
+            return state.capabilities ?: queryCapabilities().also { state.capabilities = it }
         }
-
-    private var bindingsGeneration = 0L
-    private var shaderRevision = 0L
-    private var currentShader: ShaderInstance = EmptyShaderInstance
-    private var currentTexture: Texture = EmptyTexture
 
     final override var shader: ShaderInstance
-        get() {
-            synchronizeBindings()
-            return currentShader
-        }
+        get() = state().shader
         set(value) {
-            synchronizeBindings()
-            recordShader(value)
+            state().recordShader(value)
         }
+
     final override var texture: Texture
-        get() {
-            synchronizeBindings()
-            return currentTexture
-        }
+        get() = state().texture
         set(value) {
-            synchronizeBindings()
-            currentTexture = value
+            state().texture = value
         }
 
     protected abstract fun createDevice(): ImmediateGraphicsDevice
 
     fun invalidate(id: Int) {
-        currentDevice?.takeIf { it.resourceGeneration == resourceGeneration }?.invalidate(id)
+        state().device?.invalidate(id)
     }
 
     fun releaseDevice() {
-        currentDevice?.takeIf { it.resourceGeneration == resourceGeneration }?.close()
-        currentDevice = null
+        val state = state()
+        // Device cleanup validates buffers through the context; detach only after it has finished.
+        try {
+            state.device?.close()
+        } finally {
+            state.device = null
+        }
     }
 
     protected abstract fun queryCapabilities(): RenderCapabilities
@@ -73,63 +63,44 @@ abstract class AbstractImmediateRenderContext : RenderContext {
     protected abstract fun captureState(textureUnits: Set<Int>?): AutoCloseable
 
     final override fun beginScopedPass(textureUnits: Set<Int>?): AutoCloseable {
-        val owner = Thread.currentThread()
-        val generation = resourceGeneration
-        check(generation != 0L) { "A graphics context must be current before opening a render pass" }
-        val savedShader = shader
-        val savedTexture = texture
-        val state = captureState(textureUnits)
+        val owner = state()
+        check(owner.generation != 0L) { "A graphics context must be current before opening a render pass" }
+        val savedShader = owner.shader
+        val savedTexture = owner.texture
+        val snapshot = captureState(textureUnits)
         var closed = false
         val pass = object : AutoCloseable {
 
             override fun close() {
                 if (closed) return
-                check(Thread.currentThread() === owner) { "A render pass must close on its creating thread" }
-                check(passes.lastOrNull() === this) { "Render passes must close in reverse creation order" }
+                owner.requireOwner()
+                check(owner.passes.lastOrNull() === this) { "Render passes must close in reverse creation order" }
                 try {
-                    check(resourceGeneration == generation) { "The graphics context changed inside an open render pass" }
-                    state.close()
-                    shader = savedShader
-                    texture = savedTexture
+                    check(state() === owner) { "The graphics context changed inside an open render pass" }
+                    snapshot.close()
+                    owner.recordShader(savedShader)
+                    owner.texture = savedTexture
                 } finally {
-                    passes.removeLast()
+                    owner.passes.removeLast()
                     closed = true
                 }
             }
         }
-        passes.addLast(pass)
+        owner.passes.addLast(pass)
         return pass
     }
 
-    private fun synchronizeBindings() {
-        val generation = resourceGeneration
-        if (generation != bindingsGeneration) {
-            bindingsGeneration = generation
-            recordShader(EmptyShaderInstance)
-            currentTexture = EmptyTexture
-        }
-    }
-
-    private fun recordShader(value: ShaderInstance) {
-        currentShader = value
-        ++shaderRevision
-    }
-
     final override fun bindShader(shader: ShaderInstance) {
-        synchronizeBindings()
-        val revision = shaderRevision
+        val owner = state()
+        val revision = owner.revision
         if (shader === EmptyShaderInstance) {
-            currentShader.unbind()
+            owner.shader.unbind()
         } else {
             shader.bind()
         }
-        // Native shaders publish after selecting their program and before invoking providers. A
-        // provider can even re-select the original shader; comparing just the object would miss it.
-        if (shaderRevision != revision) return
-        // A custom shader need not publish through this context. Record it only after success,
-        // and never carry a fallback assignment across a context change inside the callback.
-        synchronizeBindings()
-        if (shaderRevision == revision) recordShader(shader)
+        // Native shaders publish before invoking providers. A custom shader need not publish;
+        // never override a provider's reselection or assign a result to another context.
+        if (owner.revision == revision && state() === owner) owner.recordShader(shader)
     }
 
     final override fun bindTexture(texture: Texture) {
@@ -141,5 +112,21 @@ abstract class AbstractImmediateRenderContext : RenderContext {
         shader = EmptyShaderInstance
         texture.unbind()
         texture = EmptyTexture
+    }
+
+    private fun state(): ImmediateContextState {
+        val lookup = nativeState
+        return if (lookup == null) fallback(resourceGeneration) else lookup() ?: fallback(0L)
+    }
+
+    private fun fallback(generation: Long): ImmediateContextState {
+        val previous = fallback.get()
+        if (previous != null && previous.generation == generation) return previous
+        return ImmediateContextState(generation).also { fallback.set(it) }
+    }
+
+    private companion object {
+
+        val NO_CAPABILITIES = RenderCapabilities(maxTextureUnits = 0)
     }
 }

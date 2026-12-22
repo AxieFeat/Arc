@@ -1,29 +1,30 @@
 package arc.gles.graphics
 
+import arc.graphics.ImmediateContextRegistry
+import arc.graphics.ImmediateContextState
 import org.lwjgl.opengles.GLES
 import org.lwjgl.opengles.GLESCapabilities
-import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Native reset detection/notification is a host responsibility; replacing capabilities identifies a new context.
- */
+/** The host installs the original capabilities object each time it returns to a still-live context. */
 internal object GlesContextIdentity {
 
-    private val identities = WeakHashMap<GLESCapabilities, Long>()
-    private val next = AtomicLong(Long.MIN_VALUE)
-    private val cached = ThreadLocal<Pair<GLESCapabilities, Long>>()
+    private val registry = ImmediateContextRegistry(Long.MIN_VALUE, ::installed)
 
-    fun current(): Long {
-        val capabilities = try {
-            GLES.getCapabilities()
-        } catch (_: IllegalStateException) {
-            cached.remove()
-            return 0
-        }
-        cached.get()?.let { if (it.first === capabilities) return it.second }
-        val generation = synchronized(identities) { identities.getOrPut(capabilities) { next.incrementAndGet() } }
-        cached.set(capabilities to generation)
-        return generation
+    fun installed(): GLESCapabilities? = try {
+        GLES.getCapabilities()
+    } catch (_: IllegalStateException) {
+        null
+    }
+
+    fun current(): Long = state()?.generation ?: 0L
+
+    fun state(): ImmediateContextState? = registry.current()
+
+    fun release(expected: ImmediateContextState?, cleanup: (ImmediateContextState) -> Unit) {
+        registry.release(expected, cleanup)
+    }
+
+    fun abandon(key: GLESCapabilities, state: ImmediateContextState) {
+        registry.abandon(key, state)
     }
 }

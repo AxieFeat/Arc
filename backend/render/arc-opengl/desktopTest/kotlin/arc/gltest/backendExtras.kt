@@ -3,6 +3,8 @@ package arc.gltest
 import org.lwjgl.opengl.GL
 
 internal typealias NativeGl = org.lwjgl.opengl.GL33C
+internal typealias HostedGraphics = arc.gl.OpenGL
+internal typealias NativeIdentity = arc.gl.graphics.GlContextIdentity
 internal typealias NativeContext = arc.gl.graphics.GlRenderContext
 internal typealias NativeShader = arc.gl.shader.GlShaderInstance
 internal typealias NativeUniformBuffer = arc.gl.shader.GlUniformBuffer
@@ -17,4 +19,9 @@ internal fun installCapabilities() {
 
 internal fun clearCapabilities() {
     GL.setCapabilities(null)
+}
+
+internal fun savedCapabilities(): () -> Unit {
+    val installed = GL.getCapabilities()
+    return { GL.setCapabilities(installed) }
 }

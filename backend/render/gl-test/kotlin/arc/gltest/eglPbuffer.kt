@@ -28,7 +28,8 @@ internal fun withPbuffer(test: () -> Unit) {
     }
 }
 
-private fun createPbuffer(display: Long, test: () -> Unit) {
+/** Creates a distinct current context and surface; the caller owns the initialized EGL display. */
+internal fun createPbuffer(display: Long, test: () -> Unit) {
     val api = if (EMBEDDED) EGL14.EGL_OPENGL_ES_API else EGL14.EGL_OPENGL_API
     val renderable = if (EMBEDDED) EGL15.EGL_OPENGL_ES3_BIT else EGL14.EGL_OPENGL_BIT
     assumeTrue(EGL12.eglBindAPI(api)) { "EGL cannot bind the requested graphics API" }
@@ -54,17 +55,7 @@ private fun createPbuffer(display: Long, test: () -> Unit) {
 }
 
 private fun withCurrentContext(display: Long, surface: Long, config: Long, test: () -> Unit) {
-    val attributes = if (EMBEDDED) {
-        intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL10.EGL_NONE)
-    } else {
-        intArrayOf(
-            EGL15.EGL_CONTEXT_MAJOR_VERSION, 4,
-            EGL15.EGL_CONTEXT_MINOR_VERSION, 1,
-            EGL15.EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL15.EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
-            EGL10.EGL_NONE,
-        )
-    }
-    val context = EGL10.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, attributes)
+    val context = EGL10.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, contextAttributes())
     assumeTrue(context != EGL10.EGL_NO_CONTEXT) { "No required graphics context" }
     try {
         check(EGL10.eglMakeCurrent(display, surface, surface, context))
@@ -81,4 +72,15 @@ private fun withCurrentContext(display: Long, surface: Long, config: Long, test:
     } finally {
         EGL10.eglDestroyContext(display, context)
     }
+}
+
+internal fun contextAttributes(): IntArray = if (EMBEDDED) {
+    intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL10.EGL_NONE)
+} else {
+    intArrayOf(
+        EGL15.EGL_CONTEXT_MAJOR_VERSION, 4,
+        EGL15.EGL_CONTEXT_MINOR_VERSION, 1,
+        EGL15.EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL15.EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+        EGL10.EGL_NONE,
+    )
 }
