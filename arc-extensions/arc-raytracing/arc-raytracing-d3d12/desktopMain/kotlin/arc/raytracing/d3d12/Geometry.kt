@@ -22,7 +22,7 @@ internal class Geometry(
         val index = input.indices
         val indices = index?.let { owner.driver.geometry(it.range.buffer, it.offset, it.activeBytes) }
         structure.build(intArrayOf(
-            vertices, input.offset.toInt(), input.layout.stride, input.stream.vertices - input.bias,
+            vertices, input.offset.toInt(), input.layout.stride, input.vertexCount,
             indices ?: 0, index?.offset?.toInt() ?: 0, index?.type?.bytes ?: 0, index?.count ?: 0,
             if (usage == GeometryUsage.DYNAMIC) 1 else 0
         ), !topologyChanged)
