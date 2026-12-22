@@ -6,7 +6,6 @@ import arc.graphics.BufferDescription
 import arc.graphics.BufferUsage
 import arc.graphics.MemoryUsage
 import com.ditchoom.buffer.PlatformBuffer
-import java.nio.ByteBuffer
 
 internal class D3dBuffer(private val context: D3dContext, description: BufferDescription) :
     AbstractGraphicsBuffer(context.device, description) {
@@ -35,10 +34,7 @@ internal class D3dBuffer(private val context: D3dContext, description: BufferDes
     fun publish(offset: Long, length: Long) = mark(offset, length)
 
     override fun upload(data: PlatformBuffer, offset: Int, bytes: Int) {
-        val source = data.nioView()
-        val slice = source.slice(source.position(), bytes)
-        val upload = if (slice.isDirect) slice else ByteBuffer.allocateDirect(bytes).put(slice).flip()
-        bridge.write(id, offset, upload)
+        context.uploads.write(id, offset, data.nioView(), bytes)
     }
 
     override fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long) {
