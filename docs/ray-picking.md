@@ -80,3 +80,27 @@ depth range merely from the backend name: use the convention actually encoded
 in the matrix. Forward and reversed depth both use the same clipping interval.
 Legacy custom frustums explicitly reject unsupported conventions rather than
 silently using the wrong near plane.
+
+## Picking from screen coordinates
+
+Use the current camera to convert logical top-left-origin viewport pixels into a
+world-space ray. The ray starts on the near plane and points into the visible
+volume with unit length, so its intersection parameter is world distance from
+that near-plane point.
+
+```kotlin
+import arc.graphics.screenRays
+import arc.math.intersectTriangle
+
+val projector = camera.screenRays() ?: return
+val cursorRay = projector.rayAt(mouseX, mouseY) ?: return
+val hit = cursorRay.intersectTriangle(first, second, third)
+```
+
+A projector snapshots and inverts the current combined matrix once; rebuild it
+after a camera or viewport change. For a single pick `camera.screenRay(x, y)`
+is a convenient shorthand. The input pixel units must match the camera's
+configured viewport. Coordinates outside the viewport intentionally work
+for captured drags. A singular matrix or zero-size viewport yields null.
+When using a custom zero-to-one or reversed-depth projection, pass the
+corresponding `depthRange` and `reversedDepth` to `screenRays`.
