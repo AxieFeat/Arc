@@ -453,3 +453,44 @@ rollback are covered. Fifteen real OpenAL tests passed. A Java provider
 compiled against the previous interface links unchanged through the
 default-false capability and default fallback. This measures native
 resource use, not audible quality or hardware throughput.
+
+## Fourteenth integration milestone
+
+- Vulkan pipeline cache keys now use the reflected active vertex interface
+  rather than including shader-unused attributes. Actual nine-layout /
+  three-shader workload reduced native pipeline creations from 20 to seven,
+  and pipeline binds from 20 to seven per submission, preserving 20 draws
+  per frame and all 60 sampled colors across three frames. Active buffer
+  strides, rates, formats, offsets and sparse binding indices remain
+  significant; unknown SPIR-V uses the full layout. Forty native Vulkan
+  tests passed with synchronization validation.
+- Bulk [cube face culling](model-face-culling.md) preserves faces between
+  independently moving model groups. A real animated seam baseline lost
+  30,240 pixels on each of GL/GLES/Vulkan; after the fix all three matched
+  the unculled reference exactly. Indexing opposite planes also improves
+  the CPU rest-culling pass without changing face masks. On the recorded
+  benchmark, dense 1,728 cubes 58.21→7.67 ms, sparse 1,536 cubes
+  91.86→6.24 ms, irregular 577 cubes 6.26→1.55 ms. All face masks matched
+  every round; 13 CPU tests include 3,672 indexed vs scalar face queries,
+  epsilon/rotated/degenerate and invalid geometry fallback. The worst
+  coplanar case can still be quadratic.
+- WebGPU compute-generated instance colors no longer require a dummy
+  CPU color array. For 262,144 generated instances, the actual Chromium
+  fixture eliminates a 1,048,576-byte JS Uint32Array and 262,144
+  Wasm-to-JS element setters. The necessary 1,048,576 bytes of GPU
+  storage and 4,096 dispatch groups remain; ordinary CPU colors still
+  upload. All 130 independently checked pixel outputs match CPU,
+  legacy compute and count-only paths. Thirty-one actual browser
+  tests passed, including validation and resource cleanup.
+- Legacy GL/GLES vertex buffers now freeze mutable/custom layouts before
+  native changes, and use one full-store upload instead of orphan plus
+  subdata. Real native calls for the construction fixture 15→14 and
+  warmed allocation 728→664 B/create on four software-driver profiles;
+  spare capacity, initialized ranges, cursors and native pixels preserved.
+- OpenAL natural completion survives a pause racing with the already
+  stopped native source (the old state could suppress the callback and
+  retain a source indefinitely). Real source-state polling reuses a
+  stack scalar: 65,536 queries allocate 0 JVM bytes instead of 3,670,016
+  when JIT escape analysis is disabled, with the same native query and
+  results. Eighteen actual OpenAL Soft tests passed including allocation
+  opt-in.
