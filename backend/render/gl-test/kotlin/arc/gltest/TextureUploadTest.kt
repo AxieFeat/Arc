@@ -13,7 +13,7 @@ class TextureUploadTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun uploadsTightlyPackedPixelsAndRestoresCallerUnpackState(atlas: Boolean) = withPbuffer {
+    fun uploadRestoresHostUnpack(atlas: Boolean) = withPbuffer {
         val width = 3
         val height = 2
         val rgba = ByteArray(width * height * 4) { it.toByte() }
@@ -26,7 +26,8 @@ class TextureUploadTest {
             NativeGl.glActiveTexture(NativeGl.GL_TEXTURE1)
             NativeGl.glBindTexture(NativeGl.GL_TEXTURE_2D, previousTexture)
             NativeGl.glBindBuffer(NativeGl.GL_PIXEL_UNPACK_BUFFER, previousBuffer)
-            NativeGl.glBufferData(NativeGl.GL_PIXEL_UNPACK_BUFFER, 128L, NativeGl.GL_STREAM_DRAW)
+            val unpackBytes = 128L
+            NativeGl.glBufferData(NativeGl.GL_PIXEL_UNPACK_BUFFER, unpackBytes, NativeGl.GL_STREAM_DRAW)
             NativeGl.glPixelStorei(NativeGl.GL_UNPACK_ALIGNMENT, 8)
             NativeGl.glPixelStorei(NativeGl.GL_UNPACK_ROW_LENGTH, width + 2)
             NativeGl.glPixelStorei(NativeGl.GL_UNPACK_SKIP_ROWS, 1)
