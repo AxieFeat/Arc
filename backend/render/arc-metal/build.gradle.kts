@@ -9,5 +9,6 @@ kotlin {
         iosMain.dependencies {
             api(projects.arcCommon)
         }
+        iosTest.dependencies { implementation(kotlin("test")) }
     }
 }
