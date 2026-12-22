@@ -6,6 +6,9 @@ package arc.graphics.vertex
  */
 class VertexLayout private constructor(val streams: List<VertexStream>, private val nextLocation: Int) {
 
+    // Automatic bindings start after declared elements, including padding. An explicit location can occupy that suffix.
+    private val nextOccupied = firstOccupiedLocation()
+
     constructor(bindings: List<VertexBinding>) : this(buildList(bindings.size) {
         val used = mutableSetOf<Int>()
         var first = 0
@@ -14,6 +17,22 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
             first += binding.format.elements.size
         }
     }, bindings.sumOf { it.format.elements.size })
+
+    /**
+     * Query the existing automatic base for a dense instance stream without constructing or remapping a binding.
+     * Padding in the mesh still consumes a declaration slot. An explicit mesh attribute inside the requested interval
+     * prevents that automatic binding; holes elsewhere are not silently substituted. This only tests the additional interval,
+     * not the validity of the original mesh, its resources or other device limits.
+     *
+     * @param attributes Positive number of consecutive non-padding instance attributes.
+     * @param limit Exclusive device limit on shader input locations.
+     * @return First location, or -1 if the exact interval overlaps a mesh attribute or exceeds the limit.
+     * @throws IllegalArgumentException If the count is not positive or the limit is negative.
+     */
+    fun automaticInstanceLocation(attributes: Int, limit: Int): Int {
+        require(attributes > 0 && limit >= 0) { "Invalid attribute count or location limit" }
+        return if (attributes <= minOf(nextOccupied, limit) - nextLocation) nextLocation else -1
+    }
 
     /**
      * Append an instance stream while preserving explicit locations and padding in the mesh.
@@ -36,6 +55,17 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
             addAll(streams)
             add(extra)
         }, nextLocation + binding.format.elements.size)
+    }
+
+    private fun firstOccupiedLocation(): Int {
+        var first = Int.MAX_VALUE
+        for (stream in streams) {
+            for (attribute in stream.attributes) {
+                val location = attribute.location
+                if (location >= nextLocation && location < first) first = location
+            }
+        }
+        return first
     }
 
     override fun equals(other: Any?) = other is VertexLayout && streams == other.streams

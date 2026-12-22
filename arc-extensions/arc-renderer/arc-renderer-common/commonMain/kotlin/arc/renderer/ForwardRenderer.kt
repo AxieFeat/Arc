@@ -36,6 +36,7 @@ class ForwardRenderer(
     override val statistics = RenderStats()
     private val queue = RenderQueue(statistics)
     private val programs = mutableMapOf<Int, ShaderInstance>()
+    private val instanceFormat by lazy(LazyThreadSafetyMode.NONE) { InstanceFormat.TRANSFORM_COLOR }
     private var instances: InstanceBuffer? = null
     private var view = Matrix4.IDENTITY
     private var destination: RenderTarget? = null
@@ -101,8 +102,10 @@ class ForwardRenderer(
         })
 
         val limits = context.device.capabilities.geometry
-        val location = command.mesh.vertices.sumOf { it.format.elements.size }
-        val batch = end - first > 1 && instancing && limits.instancing && location + INSTANCE_ATTRIBUTES <= limits.maxVertexAttributes
+        val location = if (end - first > 1 && instancing && limits.instancing) {
+            command.mesh.layout.batchLocation(instanceFormat, limits, end - first)
+        } else -1
+        val batch = location >= 0
         val texture = material.texture
         val shader = unlit(if (batch) location else 0, texture != null)
         shader.bind()
@@ -137,7 +140,7 @@ class ForwardRenderer(
 
     private fun stream(size: Int): InstanceBuffer {
         instances?.let { if (it.capacity >= size) return it }
-        val next = InstanceBuffer.create(InstanceFormat.TRANSFORM_COLOR, size, MemoryUsage.STREAM, context.device)
+        val next = InstanceBuffer.create(instanceFormat, size, MemoryUsage.STREAM, context.device)
         instances?.cleanup()
         instances = next
         return next
@@ -186,10 +189,5 @@ class ForwardRenderer(
         programs.values.forEach { it.cleanup() }
         programs.clear()
         closed = true
-    }
-
-    companion object {
-
-        private const val INSTANCE_ATTRIBUTES = 5
     }
 }
