@@ -38,6 +38,15 @@ interface ModelHandler : Cleanable, MeshProvider {
     override val meshes: List<Mesh> get() = emptyList()
 
     /**
+     * Borrowed, posed view for frustum culling when section vertex positions remain as uploaded. Bounds and geometry
+     * are captured at construction; animation and handler transforms still apply each draw. Do not use this view after
+     * rewriting vertex positions or for shaders that displace them outside the captured bounds. Submit this handler
+     * directly for mutable buffers. Views expire with the handler.
+     * Providers without authored bounds may return the ordinary mesh provider.
+     */
+    val cullableGeometry: MeshProvider get() = this
+
+    /**
      * Advance every active group by a finite, nonnegative number of seconds. Rendering does not advance or consume a pose.
      *
      * @param delta Elapsed seconds.

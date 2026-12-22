@@ -5,6 +5,7 @@ import arc.graphics.DrawBuffer
 import arc.graphics.Drawer
 import arc.graphics.DrawerMode
 import arc.graphics.ModelHandler
+import arc.graphics.RenderContext
 import arc.graphics.RenderTarget
 import arc.graphics.vertex.Mesh
 import arc.graphics.vertex.MeshProvider
@@ -19,6 +20,7 @@ import arc.model.cube.FaceUvRotation
 import arc.model.cube.SimpleCube
 import arc.model.cube.SimpleCubeFace
 import arc.model.texture.ModelTexture
+import arc.renderer.ForwardRenderer
 import arc.renderer.Material
 import arc.renderer.RenderStats
 import arc.renderer.Renderer
@@ -29,12 +31,15 @@ import com.ditchoom.buffer.PlatformBuffer
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector2I
 import korlibs.math.geom.Vector3F
+import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -241,23 +246,6 @@ class ModelHandlerTest {
     }
 
     @Test
-    fun keepsRotatedCubeBounds() {
-        val cube = SimpleCube(to = Vector3F(2f, 1f, 1f), rotation = Vector3F(0f, 0f, 90f))
-        assertEquals(-1f, cube.aabb.min.x, 0.00001f)
-        assertEquals(2f, cube.aabb.max.y, 0.00001f)
-        cube.translate(3f, 0f, 0f)
-        assertEquals(Vector3F(3f, 0f, 0f), cube.pivot)
-        assertEquals(2f, cube.aabb.min.x, 0.00001f)
-        assertEquals(3f, cube.aabb.max.x, 0.00001f)
-        assertEquals(2f, cube.aabb.max.y, 0.00001f)
-        val rotated = model(texture) { addCube(cube) }
-        ModelHandler.of(uploads, rotated).use { handler ->
-            assertEquals(cube.aabb.min.x, handler.aabb.min.x, 0.00001f)
-            assertEquals(cube.aabb.max.y, handler.aabb.max.y, 0.00001f)
-        }
-    }
-
-    @Test
     fun buildsFormatsForVisibleParts() {
         val prepared = List(2) { VertexFormat.builder() }
         var requests = 0
@@ -274,6 +262,63 @@ class ModelHandlerTest {
         } finally {
             ArcObjectProvider.bootstrap()
         }
+    }
+
+    @Test
+    fun capturesUploadedSectionBounds() {
+        val figure = model(texture) {
+            group("valid") {
+                cube { setFrom(1f, 0f, 2f); setTo(2f, 1f, 7f); setRotation(0f, 0f, 90f); faces(Face.NORTH) {} }
+                cube { setFrom(100f, 0f, 0f); setTo(101f, 4f, 8f) }
+            }
+            group("invalid") {
+                cube { setFrom(Float.NaN, 0f, 0f); setTo(1f, 1f, 1f); faces(Face.NORTH) {} }
+            }
+        }
+        uploads.translation = Vector3F(0.5f, -1f, 2f)
+        val handler = ModelHandler.of(uploads, figure)
+        val view = handler.cullableGeometry
+        handler.use {
+            assertSame(view, handler.cullableGeometry)
+            val actual = assertNotNull(view.meshes[0].bounds)
+            val packed = ByteBuffer.wrap(uploads.packed.first()).order(ByteOrder.LITTLE_ENDIAN)
+            val points = List(6) { vertex ->
+                val start = vertex * 24
+                Vector3F(packed.getFloat(start), packed.getFloat(start + 4), packed.getFloat(start + 8))
+            }
+            assertEquals(Vector3F(points.minOf { it.x }, points.minOf { it.y }, points.minOf { it.z }), actual.min)
+            assertEquals(Vector3F(points.maxOf { it.x }, points.maxOf { it.y }, points.maxOf { it.z }), actual.max)
+            assertEquals(4f, actual.min.z)
+            assertEquals(actual.min.z, actual.max.z)
+            assertNull(handler.meshes[0].bounds)
+            assertSame(handler.meshes[0].vertices.single(), view.meshes[0].vertices.single())
+            assertSame(handler.meshes[0].layout, view.meshes[0].layout)
+            assertNull(view.meshes[1].bounds)
+            assertSame(handler.meshes[1], view.meshes[1])
+            val type = RenderContext::class.java
+            val noGpu = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ -> error("Unexpected GPU call: ${method.name}") }
+            val context = type.cast(noGpu)
+            ForwardRenderer(context).use { renderer ->
+                val material = Material.unlit()
+                fun culled(provider: MeshProvider, parent: Matrix4): Int {
+                    renderer.begin(Matrix4.IDENTITY)
+                    try {
+                        renderer.draw(provider, material, parent)
+                        assertEquals(2, renderer.statistics.submitted)
+                        return renderer.statistics.culled
+                    } finally {
+                        renderer.cancel()
+                    }
+                }
+                assertEquals(0, culled(handler, Matrix4.IDENTITY))
+                assertEquals(1, culled(view, Matrix4.IDENTITY))
+                assertEquals(0, culled(view, Matrix4.IDENTITY.translated(0f, 0f, -4f)))
+            }
+            handler.position(3f, 2f, 1f)
+            assertSame(actual, view.meshes[0].bounds)
+        }
+        assertFailsWith<IllegalStateException> { view.meshes }
+        assertFailsWith<IllegalStateException> { handler.cullableGeometry }
     }
 
     private class RecordingRenderer : Renderer {
@@ -304,6 +349,7 @@ class ModelHandlerTest {
 
         val words = mutableListOf<Int>()
         val packed = mutableListOf<ByteArray>()
+        var translation = Vector3F.ZERO
         var failAt = 0
         var failWriterCloseAt = 0
         var failGpuCloseAt = 0
@@ -315,6 +361,7 @@ class ModelHandlerTest {
         override fun begin(mode: DrawerMode, format: VertexFormat, bufferSize: Int): DrawBuffer {
             words.add(bufferSize)
             val writer = DrawBuffer.of(mode, format, bufferSize)
+            writer.setTranslation(translation.x, translation.y, translation.z)
             if (words.size != failWriterCloseAt) return writer
             return object : DrawBuffer by writer {
                 override fun close() {

@@ -1,5 +1,6 @@
 package arc.graphics
 
+import arc.graphics.vertex.MeshBounds
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexConsumer
 import arc.graphics.vertex.VertexFormat
@@ -30,6 +31,9 @@ internal class SimpleModelSection(
     private var world = Matrix4.IDENTITY
 
     private var currentAnimation: SimpleAnimationProcessor? = null
+
+    var authoredBounds: MeshBounds? = null
+        private set
 
     val buffer = if (faceCount > 0L) upload(checkNotNull(atlas), faceCount) else null
 
@@ -88,8 +92,10 @@ internal class SimpleModelSection(
             .build()
         val wordsPerFace = TRIANGLE.size.toLong() * vertexFormat.nextOffset / Float.SIZE_BYTES
         require(faces <= Int.MAX_VALUE / Float.SIZE_BYTES / wordsPerFace) { "Model section is too large" }
-        return drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, (faces * wordsPerFace).toInt())).buildAndClose {
+        val writer = drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, (faces * wordsPerFace).toInt()))
+        return writer.buildAndClose {
             writeGeometry(this, atlas)
+            authoredBounds = writer.packedMeshBounds()
         }
     }
 
