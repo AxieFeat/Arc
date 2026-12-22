@@ -21,6 +21,7 @@ import org.lwjgl.opengles.GLES30 as GL
 
 internal class GlesGraphicsDevice : ImmediateGraphicsDevice(GlesRenderContext) {
 
+    private val baseVertex = GlesBaseVertex.current()
     override val nativeBaseInstance = getCapabilities().GL_EXT_base_instance
     override val transfers = ImmediateTransfers(GlesTransfers, GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER)
 
@@ -101,7 +102,13 @@ internal class GlesGraphicsDevice : ImmediateGraphicsDevice(GlesRenderContext) {
     private fun issueIndexed(draw: GeometryDraw, indices: IndexBuffer, mode: Int, base: Int) {
         val size = draw.section.count
         val type = if (indices.type == IndexType.UINT16) GL.GL_UNSIGNED_SHORT else GL.GL_UNSIGNED_INT
+        val bias = indices.baseVertex
+        if (base != 0 && bias != 0) {
+            EXTBaseInstance.glDrawElementsInstancedBaseVertexBaseInstanceEXT(mode, size, type, draw.indexOffset, draw.count, bias, base)
+            return
+        }
         when {
+            bias != 0 -> baseVertex.draw(draw, mode, type, bias)
             base != 0 -> EXTBaseInstance.glDrawElementsInstancedBaseInstanceEXT(mode, size, type, draw.indexOffset, draw.count, base)
             draw.instances != null -> GL.glDrawElementsInstanced(mode, size, type, draw.indexOffset, draw.count)
             else -> GL.glDrawElements(mode, size, type, draw.indexOffset)
@@ -123,8 +130,10 @@ internal class GlesGraphicsDevice : ImmediateGraphicsDevice(GlesRenderContext) {
     companion object {
 
         fun limits(): GeometryCapabilities {
-            if (!org.lwjgl.opengles.GLES.getCapabilities().GLES30) return GeometryCapabilities()
-            return ImmediateGraphicsDevice.limits(GL.glGetInteger(GL.GL_MAX_VERTEX_ATTRIBS), baseVertex = false)
+            val capabilities = getCapabilities()
+            if (!capabilities.GLES30) return GeometryCapabilities()
+            val supported = GlesBaseVertex.current(capabilities) != GlesBaseVertex.NONE
+            return ImmediateGraphicsDevice.limits(GL.glGetInteger(GL.GL_MAX_VERTEX_ATTRIBS), baseVertex = supported)
         }
     }
 }
