@@ -2,6 +2,7 @@
 
 #include "dxgi.hpp"
 #include "commandBindings.hpp"
+#include "rasterBindings.hpp"
 #include "retirement.hpp"
 #include "transitionBatch.hpp"
 #include "uploadPages.hpp"
@@ -80,6 +81,7 @@ struct Commands : Surface {
     Frame batches[frames];
     Frame* frame = nullptr;
     CommandBindings bindings;
+    RasterBindings raster;
     UINT64 submitted = 0;
     UINT increment = 0;
 
@@ -172,6 +174,7 @@ struct Commands : Surface {
         DX(list->Reset(next.allocator.Get(), nullptr));
         list->SetDescriptorHeaps(1, next.descriptors.GetAddressOf());
         bindings = {};
+        raster = {};
         frame = &next;
     }
 

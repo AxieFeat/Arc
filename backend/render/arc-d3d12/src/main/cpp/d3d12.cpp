@@ -279,9 +279,13 @@ struct Device : Rays {
 
     void vertex(UINT slot, UINT id, UINT offset, UINT stride) {
         auto& buffer = buffers.at(id);
-        const auto address = use(buffer, D3D12_RESOURCE_STATE_GENERIC_READ)->GetGPUVirtualAddress();
-        D3D12_VERTEX_BUFFER_VIEW view{address + offset, buffer.size - offset, stride};
-        list->IASetVertexBuffers(slot, 1, &view);
+        const auto input = InputView::buffer(buffer.resource.Get(), buffer.size, offset, stride);
+        // Copies and UAV dispatches can change the resource state even if the same view is still bound.
+        auto* resource = use(buffer, D3D12_RESOURCE_STATE_GENERIC_READ);
+        raster.vertices[slot].bind(input, [&] {
+            D3D12_VERTEX_BUFFER_VIEW view{resource->GetGPUVirtualAddress() + input.offset, input.size, input.format};
+            list->IASetVertexBuffers(slot, 1, &view);
+        });
     }
 
     void bind(UINT texture) {
@@ -308,27 +312,37 @@ struct Device : Rays {
 
     void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
         auto& target = textures.at(d.target);
+        require(target.rtv != nullptr, "Drawing requires a render target");
         transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET);
-        auto rtv = target.rtv->GetCPUDescriptorHandleForHeapStart();
-        auto dsv = target.dsv ? target.dsv->GetCPUDescriptorHandleForHeapStart() : D3D12_CPU_DESCRIPTOR_HANDLE{};
-        list->OMSetRenderTargets(1, &rtv, FALSE, target.dsv ? &dsv : nullptr);
+        raster.targets.bind({target.image.Get(), target.depth.Get()}, [&] {
+            auto rtv = target.rtv->GetCPUDescriptorHandleForHeapStart();
+            auto dsv = target.dsv ? target.dsv->GetCPUDescriptorHandleForHeapStart() : D3D12_CPU_DESCRIPTOR_HANDLE{};
+            list->OMSetRenderTargets(1, &rtv, FALSE, target.dsv ? &dsv : nullptr);
+        });
         graphicsSignature(roots[d.linear != 0].Get());
         setPipeline(state(d, layout, target.depth != nullptr));
         graphicsConstants(0, data);
         bind(d.texture);
-        D3D12_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
-        D3D12_RECT scissor{d.left, d.top, d.right, d.bottom};
-        list->RSSetViewports(1, &viewport);
-        list->RSSetScissorRects(1, &scissor);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(d.topology));
+        raster.viewport.bind({d.x, d.y, d.width, d.height}, [&] {
+            D3D12_VIEWPORT viewport{float(d.x), float(d.y), float(d.width), float(d.height), 0, 1};
+            list->RSSetViewports(1, &viewport);
+        });
+        raster.scissor.bind({d.left, d.top, d.right, d.bottom}, [&] {
+            D3D12_RECT scissor{d.left, d.top, d.right, d.bottom};
+            list->RSSetScissorRects(1, &scissor);
+        });
+        raster.topology.bind(d.topology, [&] { list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY(d.topology)); });
         vertex(0, d.vertex, d.offset, d.stride);
         if (d.secondVertex) vertex(1, d.secondVertex, d.secondOffset, d.secondStride);
         if (d.index) {
             auto& index = buffers.at(d.index);
-            const auto address = use(index, D3D12_RESOURCE_STATE_GENERIC_READ)->GetGPUVirtualAddress();
-            D3D12_INDEX_BUFFER_VIEW view{address + d.indexOffset, index.size - d.indexOffset,
-                d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT};
-            list->IASetIndexBuffer(&view);
+            const auto input = InputView::indices(index.resource.Get(), index.size, d.indexOffset, d.indexSize);
+            auto* resource = use(index, D3D12_RESOURCE_STATE_GENERIC_READ);
+            raster.index.bind(input, [&] {
+                D3D12_INDEX_BUFFER_VIEW view{resource->GetGPUVirtualAddress() + input.offset, input.size,
+                    input.format == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT};
+                list->IASetIndexBuffer(&view);
+            });
         }
         if (d.indirect) {
             auto arguments = use(buffers.at(d.indirect), D3D12_RESOURCE_STATE_GENERIC_READ);
