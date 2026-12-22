@@ -1,5 +1,7 @@
 package arc.graphics.vertex
 
+import arc.annotations.InternalApi
+import arc.graphics.GeometryCapabilities
 import kotlin.concurrent.Volatile
 
 /**
@@ -63,6 +65,25 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
             addAll(streams)
             add(extra)
         }, nextLocation + binding.format.elements.size)
+    }
+
+    /**
+     * Check the immutable binding requirements against the current draw, without caching device capabilities.
+     * The caller checks resource lifetime, ownership and initialized byte ranges separately.
+     *
+     * @param binding Index of the resolved binding in [streams].
+     * @param baseOffset Absolute byte offset of the bound stream.
+     * @param limits Current device geometry limits.
+     * @return The selected stream after validating its stride, locations, offsets and alignment.
+     */
+    @InternalApi
+    fun validatedStream(binding: Int, baseOffset: Long, limits: GeometryCapabilities): VertexStream {
+        val stream = streams[binding]
+        require(stream.stride <= limits.maxVertexStride) { "Vertex stride limit is ${limits.maxVertexStride}" }
+        require(stream.maxLocation < limits.maxVertexAttributes) { "Vertex attribute limit is ${limits.maxVertexAttributes}" }
+        require(stream.maxOffset <= limits.maxAttributeOffset) { "Attribute offset limit is ${limits.maxAttributeOffset}" }
+        require((baseOffset and stream.alignmentMask) == 0L) { "Misaligned stream $binding" }
+        return stream
     }
 
     override fun equals(other: Any?) = other is VertexLayout && streams == other.streams

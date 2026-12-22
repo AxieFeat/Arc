@@ -25,7 +25,12 @@ internal abstract class GeometryFixture {
     protected class Context : TestRenderContext() {
 
         var limits = GeometryCapabilities(4096, 2, 8, 128, 127, indexed = true, instancing = true)
-        override val capabilities get() = RenderCapabilities(geometry = limits)
+            set(value) {
+                field = value
+                capabilities = RenderCapabilities(geometry = value)
+            }
+        override var capabilities = RenderCapabilities(geometry = limits)
+            private set
         override val device = Device(this)
     }
 

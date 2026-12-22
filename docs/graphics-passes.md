@@ -69,6 +69,8 @@ Use `mesh.layout.withInstances(instances.format)` for automatic locations. The o
 
 Pipeline layout keys compute their structural hash when the immutable snapshot is created. The same probe also times 2,000,000 JVM map lookups per round with retained layouts and independently constructed equal layouts. A matching hash never substitutes for structural equality. The timings are CPU work, not GPU throughput.
 
+Each binding also snapshots its highest attribute location, largest relative byte offset and required alignment. Every draw still checks those bounds against the current device limits and actual buffer offset, and validates generation, ownership, stride and initialized ranges. The benchmark includes warmed CPU thread time for validating one-attribute draws and eight-attribute instanced draws with initialized buffers.
+
 ## Nonblocking GPU measurements
 
 A backend with GPU timestamps can allocate a bounded timer, then run ordinary
