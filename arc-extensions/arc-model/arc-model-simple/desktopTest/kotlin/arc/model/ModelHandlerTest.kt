@@ -15,6 +15,7 @@ import arc.graphics.vertex.forEachPosedMesh
 import arc.model.animation.AnimationChannel
 import arc.model.animation.AnimationLoopMode
 import arc.model.cube.CubeFace
+import arc.model.cube.FaceUvRotation
 import arc.model.cube.SimpleCube
 import arc.model.cube.SimpleCubeFace
 import arc.model.texture.ModelTexture
@@ -28,6 +29,8 @@ import com.ditchoom.buffer.PlatformBuffer
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector2I
 import korlibs.math.geom.Vector3F
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -193,6 +196,51 @@ class ModelHandlerTest {
     }
 
     @Test
+    fun rotatesAtlasUvWithoutRepacking() {
+        fun pack(turn: FaceUvRotation): ByteBuffer {
+            val result = model(texture) {
+                cube {
+                    setTo(1f, 1f, 1f)
+                    faces { setUvMin(2, 2); setUvMax(8, 6); rotation(turn) }
+                }
+            }
+            ModelHandler.of(uploads, result).close()
+            return ByteBuffer.wrap(uploads.packed.last()).order(ByteOrder.LITTLE_ENDIAN)
+        }
+        val rest = pack(FaceUvRotation.NONE)
+        for (turn in FaceUvRotation.entries) {
+            val rotated = pack(turn)
+            for (vertex in 0 until 36) {
+                val offset = vertex * 24
+                for (field in listOf(0, 4, 8, 20)) {
+                    assertEquals(rest.getInt(offset + field), rotated.getInt(offset + field))
+                }
+                val u = (rest.getFloat(offset + 12) - 0.125f) / 0.375f
+                val v = (rest.getFloat(offset + 16) - 0.25f) / 0.5f
+                val (su, sv) = when (turn) {
+                    FaceUvRotation.NONE -> u to v
+                    FaceUvRotation.CLOCKWISE_90 -> v to 1f - u
+                    FaceUvRotation.HALF_TURN -> 1f - u to 1f - v
+                    FaceUvRotation.COUNTERCLOCKWISE_90 -> 1f - v to u
+                }
+                assertEquals(0.125f + su * 0.375f, rotated.getFloat(offset + 12))
+                assertEquals(0.25f + sv * 0.5f, rotated.getFloat(offset + 16))
+            }
+        }
+    }
+
+    @Test
+    fun rejectsInvalidFaceRotation() {
+        val face = object : CubeFace by SimpleCubeFace() {
+            override val rotation = 45f
+        }
+        val cube = SimpleCube(to = Vector3F.ONE, faces = mutableMapOf(Face.NORTH to face))
+        assertFailsWith<IllegalArgumentException> { ModelHandler.of(uploads, model(texture) { addCube(cube) }) }
+        assertEquals(0, uploads.closed)
+        assertEquals(1, atlas.closed)
+    }
+
+    @Test
     fun keepsRotatedCubeBounds() {
         val cube = SimpleCube(to = Vector3F(2f, 1f, 1f), rotation = Vector3F(0f, 0f, 90f))
         assertEquals(-1f, cube.aabb.min.x, 0.00001f)
@@ -237,8 +285,8 @@ class ModelHandlerTest {
     private class TestAtlas : TextureAtlas {
 
         var closed = 0
-        override val width = 1
-        override val height = 1
+        override val width = 16
+        override val height = 8
         override fun bind() = Unit
         override fun unbind() = Unit
         override fun cleanup() { closed++ }
@@ -247,6 +295,7 @@ class ModelHandlerTest {
     private class Uploads : Drawer, VertexBuffer.Factory {
 
         val words = mutableListOf<Int>()
+        val packed = mutableListOf<ByteArray>()
         var failAt = 0
         var failWriterCloseAt = 0
         var failGpuCloseAt = 0
@@ -275,6 +324,7 @@ class ModelHandlerTest {
             val ordinal = uploads
             check(ordinal != failAt) { "Expected upload failure" }
             assertTrue(vertices == 0 || buffer.remaining() >= vertices * format.nextOffset)
+            packed.add(ByteArray(vertices * format.nextOffset) { buffer[it] })
             return object : VertexBuffer {
                 override val mode = mode
                 override val format = format

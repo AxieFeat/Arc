@@ -8,6 +8,7 @@ import arc.model.Face
 import arc.model.animation.AnimationClip
 import arc.model.animation.ModelPose
 import arc.model.cube.Cube
+import arc.model.cube.FaceUvRotation
 import arc.texture.TextureAtlas
 import arc.util.Color
 import korlibs.math.geom.Matrix4
@@ -98,6 +99,7 @@ internal class SimpleModelSection(
             val transform = boxes[cubeIndex].transform
             for ((face, settings) in cube.faces) {
                 val corners = CORNERS.getValue(face)
+                val turns = FaceUvRotation.fromDegrees(settings.rotation).quarterTurns
                 val uMin = settings.uvMin.x.toFloat() / atlas.width
                 val uMax = settings.uvMax.x.toFloat() / atlas.width
                 val vMin = settings.uvMin.y.toFloat() / atlas.height
@@ -108,7 +110,8 @@ internal class SimpleModelSection(
                     val y = if (corner and 2 == 0) cube.from.y else cube.to.y
                     val z = if (corner and 4 == 0) cube.from.z else cube.to.z
                     val vertex = if (transform == null) buffer.addVertex(x, y, z) else buffer.addVertex(transform, x, y, z)
-                    vertex.setTexture(if (index < 2) uMin else uMax, if (index == 0 || index == 3) vMax else vMin).setColor(Color.WHITE)
+                    val uvCorner = (index - turns) and 3
+                    vertex.setTexture(if (uvCorner < 2) uMin else uMax, if (uvCorner == 0 || uvCorner == 3) vMax else vMin).setColor(Color.WHITE)
                 }
             }
         }
