@@ -2,6 +2,8 @@ package arc.audio
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import org.lwjgl.openal.AL
+import org.lwjgl.openal.AL10.AL_FORMAT_MONO16
+import org.lwjgl.openal.AL10.AL_FORMAT_STEREO16
 import org.lwjgl.openal.ALC
 import org.lwjgl.openal.ALC10.alcCloseDevice
 import org.lwjgl.openal.ALC10.alcCreateContext
@@ -30,6 +32,19 @@ internal object AlSoundEngine : SoundEngine {
     @Volatile
     override var isLoaded = false
         private set
+
+    override val supportsPcm16: Boolean get() = true
+
+    override fun createPcm16(samples: ShortArray, sampleRate: Int, layout: PcmLayout): Sound {
+        require(sampleRate > 0) { "PCM sample rate must be positive" }
+        require(samples.isNotEmpty() && samples.size % layout.channels == 0) { "Expected complete PCM frames" }
+        require(samples.size <= Int.MAX_VALUE / Short.SIZE_BYTES) { "PCM buffer exceeds the OpenAL byte limit" }
+        val format = when (layout) {
+            PcmLayout.MONO -> AL_FORMAT_MONO16
+            PcmLayout.STEREO -> AL_FORMAT_STEREO16
+        }
+        return AlSound(samples, format, sampleRate)
+    }
 
     @Synchronized
     override fun start() {

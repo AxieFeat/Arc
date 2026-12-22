@@ -26,7 +26,11 @@ import org.lwjgl.openal.AL10.alSourcef
 import org.lwjgl.openal.AL10.alSourcei
 import java.nio.ShortBuffer
 
-internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
+internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
+
+    constructor(pcm: ShortBuffer, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
+
+    constructor(pcm: ShortArray, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
 
     private var buffer = 0
     private var source = 0
@@ -99,7 +103,7 @@ internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
             try {
                 buffer = alGenBuffers()
                 check(buffer != 0) { "OpenAL buffer allocation failed: ${alGetError()}" }
-                alBufferData(buffer, format, pcm, sampleRate)
+                upload(buffer)
                 checkError()
 
                 source = alGenSources()

@@ -130,6 +130,34 @@ class AlSoundTest {
         error("OpenAL did not complete playback")
     }
 
+    @Suppress("MagicNumber") // 100 ms of interleaved audio at 8 kHz.
+    @Test
+    fun uploadsCompletePcmFramesFromReusableArrays() {
+        assertTrue(engine.supportsPcm16)
+        for (layout in PcmLayout.entries) {
+            val samples = ShortArray(800 * layout.channels) { index -> if (index % 2 == 0) Short.MIN_VALUE else Short.MAX_VALUE }
+            engine.createPcm16(samples, 8000, layout).use { sound ->
+                samples.fill(0)
+                val completed = CountDownLatch(1)
+                sound.play(volume = 0f) { completed.countDown() }
+                assertTrue(completed.await(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                assertFalse(sound.isPlaying)
+            }
+        }
+        assertTrue(engine.playing.isEmpty())
+    }
+
+    @Test
+    fun rejectsInvalidPcmBeforeAllocatingSources() {
+        assertFailsWith<IllegalArgumentException> { engine.createPcm16(shortArrayOf(0), 0) }
+        assertFailsWith<IllegalArgumentException> { engine.createPcm16(ShortArray(0), 1) }
+        assertFailsWith<IllegalArgumentException> { engine.createPcm16(shortArrayOf(0), 1, PcmLayout.STEREO) }
+        assertTrue(engine.playing.isEmpty())
+        engine.stop()
+        assertTrue(engine.supportsPcm16)
+        assertFailsWith<IllegalStateException> { engine.createPcm16(shortArrayOf(0), 1) }
+    }
+
     @Test
     fun reportsDecoderSupportBeforeAnyPlayback() {
         assertTrue(SoundLoader.WAV.isSupported)
