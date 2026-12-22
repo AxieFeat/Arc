@@ -6,7 +6,6 @@ import arc.graphics.DrawerMode
 import arc.graphics.ImmediateVertexArray
 import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.readOnlySnapshot
 import com.ditchoom.buffer.PlatformBuffer
 import org.lwjgl.opengl.GL33C as GL
 
@@ -17,11 +16,11 @@ internal class GlVertexArrayBuffer(
     vertices: Int,
 ) : GlContextResource(), VertexArrayBuffer {
 
-    override val format = format.readOnlySnapshot().also { requireCurrentContext() }
     private val array = ImmediateVertexArray(Commands, ::isCurrentContext) {
-        GlVertexBuffer(mode, this.format, buffer, vertices)
+        GlVertexBuffer(mode, format, buffer, vertices)
     }
     val data get() = array.data
+    override val format get() = data.format
     override val size get() = data.size
     override val vertices get() = data.vertices
 
