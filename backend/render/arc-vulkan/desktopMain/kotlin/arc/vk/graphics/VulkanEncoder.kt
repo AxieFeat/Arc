@@ -9,6 +9,7 @@ import arc.graphics.vertex.VertexBufferView
 import arc.graphics.vertex.VertexLayout
 import arc.util.pattern.Cleanable
 import arc.vk.graphics.vertex.VkVertexBuffer
+import arc.vk.graphics.vertex.VulkanGeometryBindings
 import arc.vk.graphics.vertex.VulkanVertexLayout
 import arc.vk.shader.VulkanProgram
 import org.lwjgl.system.MemoryStack
@@ -29,7 +30,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     private var descriptorSet = VK10.VK_NULL_HANDLE
     private var descriptorLayout = VK10.VK_NULL_HANDLE
     private var dynamicOffset = -1
-    private var vertexBuffer = VK10.VK_NULL_HANDLE
+    private val geometry = VulkanGeometryBindings()
     private var viewport: PixelRect? = null
     private var scissor: PixelRect? = null
     private var stencil: StencilState? = null
@@ -39,7 +40,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
     fun reset() {
         pipeline = VK10.VK_NULL_HANDLE
         descriptorSet = VK10.VK_NULL_HANDLE
-        vertexBuffer = VK10.VK_NULL_HANDLE
+        geometry.reset()
         viewport = null
         scissor = null
         stencil = null
@@ -90,10 +91,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
             bindPipeline(stack, next, program)
             setDynamicState(stack, area, clip, context.state.stencil)
 
-            if (vertexBuffer != handle) {
-                VK10.vkCmdBindVertexBuffers(command, 0, stack.longs(handle), stack.longs(0L))
-                vertexBuffer = handle
-            }
+            geometry.bindSingle(command, stack, handle)
             VK10.vkCmdDraw(command, buffer.vertices, 1, 0, 0)
         }
     }
@@ -107,16 +105,14 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
         MemoryStack.stackPush().use { stack ->
             val layout = layouts.getOrPut(draw.layout) { VulkanVertexLayout(draw.layout) }
             val next = program.pipeline(target.pass, layout, draw.mesh.mode, context.state, context.device.statistics)
-            val handles = stack.mallocLong(layout.bindings.size)
-            val offsets = stack.callocLong(layout.bindings.size)
+            geometry.prepare(layout.bindings.size)
             draw.mesh.vertices.forEachIndexed { index, buffer ->
                 when (buffer) {
                     is VertexBufferView -> {
-                        handles.put(index, (buffer.range.buffer as VkGraphicsBuffer).useHandle())
-                        offsets.put(index, buffer.range.offset)
+                        geometry.set(index, (buffer.range.buffer as VkGraphicsBuffer).useHandle(), buffer.range.offset)
                     }
                     is VkVertexBuffer -> {
-                        handles.put(index, buffer.useHandle())
+                        geometry.set(index, buffer.useHandle())
                     }
                     else -> {
                         error("Foreign vertex buffer")
@@ -124,8 +120,7 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
                 }
             }
             draw.instances?.let {
-                handles.put(draw.mesh.vertices.size, (it.range.buffer as VkGraphicsBuffer).useHandle())
-                offsets.put(draw.mesh.vertices.size, it.range.offset)
+                geometry.set(draw.mesh.vertices.size, (it.range.buffer as VkGraphicsBuffer).useHandle(), it.range.offset)
             }
             val indices = draw.mesh.indices
             val indexBuffer = (indices?.range?.buffer as? VkGraphicsBuffer)?.useHandle()
@@ -135,11 +130,10 @@ internal class VulkanEncoder(private val context: VkRenderContext) : Cleanable {
 
             bindPipeline(stack, next, program)
             setDynamicState(stack, area, clip, context.state.stencil)
-            VK10.vkCmdBindVertexBuffers(command, 0, handles, offsets)
-            vertexBuffer = VK10.VK_NULL_HANDLE
+            geometry.bind(command, stack)
             if (indices != null) {
                 val type = if (indices.type == IndexType.UINT16) VK10.VK_INDEX_TYPE_UINT16 else VK10.VK_INDEX_TYPE_UINT32
-                VK10.vkCmdBindIndexBuffer(command, checkNotNull(indexBuffer), indices.range.offset, type)
+                geometry.bindIndices(command, checkNotNull(indexBuffer), indices.range.offset, type)
                 if (records == null) {
                     val first = indices.firstIndex + draw.section.first
                     VK10.vkCmdDrawIndexed(command, draw.section.count, draw.count, first, indices.baseVertex, draw.firstInstance)
