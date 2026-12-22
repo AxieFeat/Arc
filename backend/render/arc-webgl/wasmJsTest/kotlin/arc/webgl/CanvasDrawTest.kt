@@ -13,9 +13,11 @@ import kotlin.test.assertTrue
 /** Runs against a real WebGL2 canvas in the module's browser test target. */
 internal class CanvasDrawTest {
 
+    private val white = floatArrayOf(1f, 1f, 1f, 1f)
+
     @Test
-    fun replacementDrawsItsOwnImageAfterOldRendererCloses() {
-        val host = browserCanvas()
+    fun drawsAfterReplacement() {
+        val host = BrowserCanvas()
         val previous = webGL(host.canvas, program(host.red))
         try {
             val replacement = webGL(host.canvas, program(host.green))
@@ -25,7 +27,7 @@ internal class CanvasDrawTest {
                 previous.close()
                 replacement.triangles(0, 3, 1, white)
                 replacement.end()
-                assertTrue(host.pixel(0, 255, 0))
+                assertTrue(host.pixel(red = 0, green = 255, blue = 0))
                 assertEquals(0, host.error())
             } finally {
                 replacement.close()
@@ -37,15 +39,15 @@ internal class CanvasDrawTest {
     }
 
     @Test
-    fun setupRestoresHostUnpackAndVertexBindings() {
-        val host = browserCanvas()
+    fun restoresUploadBindings() {
+        val host = BrowserCanvas()
         try {
-            host.prepareUpload()
+            host.unpack.prepare()
             val renderer = webGL(host.canvas, program(host.red))
             try {
-                assertTrue(host.uploadStateIntact())
+                assertTrue(host.unpack.intact)
                 frame(renderer)
-                assertTrue(host.pixel(255, 0, 0))
+                assertTrue(host.pixel(red = 255, green = 0, blue = 0))
                 assertEquals(0, host.error())
             } finally {
                 renderer.close()
@@ -56,15 +58,15 @@ internal class CanvasDrawTest {
     }
 
     @Test
-    fun setupDoesNotConsumeAnUnrelatedHostError() {
-        val host = browserCanvas()
+    fun keepsPendingHostError() {
+        val host = BrowserCanvas()
         try {
             host.queueHostError()
             val renderer = webGL(host.canvas, program(host.red))
             try {
                 assertTrue(host.receivedHostError())
                 frame(renderer)
-                assertTrue(host.pixel(255, 0, 0))
+                assertTrue(host.pixel(red = 255, green = 0, blue = 0))
                 assertEquals(0, host.error())
             } finally {
                 renderer.close()
@@ -75,25 +77,25 @@ internal class CanvasDrawTest {
     }
 
     @Test
-    fun sharedFramesRestoreHostBindingsRasterStateAndCanvasDrawSelection() {
-        val host = browserCanvas()
+    fun restoresSharedFrame() {
+        val host = BrowserCanvas()
         val previous = webGL(host.canvas, program(host.red))
         val shared = webGL(host.canvas, program(host.green), WebGlStateMode.SHARED)
         try {
             frame(previous)
-            host.prepareHostFrame()
+            host.frame.prepare()
             shared.begin()
             assertFails { previous.begin() }
             shared.triangles(0, 3, 1, white)
             shared.end()
-            assertTrue(host.frameStateIntact())
-            assertTrue(host.pixel(0, 255, 0))
+            assertTrue(host.frame.intact)
+            assertTrue(host.pixel(red = 0, green = 255, blue = 0))
 
             shared.begin()
             shared.close()
-            assertTrue(host.frameStateIntact())
+            assertTrue(host.frame.intact)
             frame(previous)
-            assertTrue(host.pixel(255, 0, 0))
+            assertTrue(host.pixel(red = 255, green = 0, blue = 0))
             assertEquals(0, host.error())
         } finally {
             shared.close()
@@ -103,8 +105,8 @@ internal class CanvasDrawTest {
     }
 
     @Test
-    fun retiringTheSavedRendererDuringASharedFrameDoesNotRebindDeletedHandles() {
-        val host = browserCanvas()
+    fun dropsRetiredFrameBindings() {
+        val host = BrowserCanvas()
         val previous = webGL(host.canvas, program(host.red))
         val shared = webGL(host.canvas, program(host.green), WebGlStateMode.SHARED)
         try {
@@ -113,8 +115,8 @@ internal class CanvasDrawTest {
             previous.close()
             shared.triangles(0, 3, 1, white)
             shared.end()
-            assertTrue(host.pixel(0, 255, 0))
-            assertTrue(host.drawObjectsUnbound())
+            assertTrue(host.pixel(red = 0, green = 255, blue = 0))
+            assertTrue(host.frame.unbound)
             assertEquals(0, host.error())
         } finally {
             shared.close()
@@ -124,22 +126,22 @@ internal class CanvasDrawTest {
     }
 
     @Test
-    fun dedicatedFramesDoNotQueryStateAndEmptyDrawsDoNotCallTheDriver() {
-        val host = browserCanvas()
-        val renderer = webGL(host.countedCanvas, program(host.green))
+    fun skipsQueriesAndEmptyDraws() {
+        val host = BrowserCanvas()
+        val renderer = webGL(host.calls.canvas, program(host.green))
         try {
-            val queries = host.queries
+            val queries = host.calls.queries
             renderer.begin()
             renderer.triangles(0, 0, 1, white)
             renderer.triangles(0, 3, 0, white)
-            assertEquals(0, host.draws)
-            assertEquals(0, host.uniforms)
+            assertEquals(0, host.calls.draws)
+            assertEquals(0, host.calls.uniforms)
             renderer.triangles(0, 3, 1, white)
             renderer.end()
-            assertEquals(queries, host.queries)
-            assertEquals(1, host.draws)
-            assertEquals(1, host.uniforms)
-            assertTrue(host.pixel(0, 255, 0))
+            assertEquals(queries, host.calls.queries)
+            assertEquals(1, host.calls.draws)
+            assertEquals(1, host.calls.uniforms)
+            assertTrue(host.pixel(red = 0, green = 255, blue = 0))
         } finally {
             renderer.close()
             host.close()
@@ -147,11 +149,11 @@ internal class CanvasDrawTest {
     }
 
     @Test
-    fun contextLossDropsTransientFramesButRestorationRequiresNewResources() = runTest {
-        val host = browserCanvas()
+    fun recoversAfterLoss() = runTest {
+        val host = BrowserCanvas()
         val previous = webGL(host.canvas, program(host.red))
         try {
-            val restored = host.loseAndRestore()
+            val restored = host.loss.restore()
             // The browser has lost its objects but the host may not have received its event yet.
             frame(previous)
             restored.await()
@@ -160,13 +162,43 @@ internal class CanvasDrawTest {
             try {
                 previous.close()
                 frame(replacement)
-                assertTrue(host.pixel(0, 255, 0))
+                assertTrue(host.pixel(red = 0, green = 255, blue = 0))
                 assertEquals(0, host.error())
             } finally {
                 replacement.close()
             }
         } finally {
             previous.close()
+            host.close()
+        }
+    }
+
+    @Test
+    fun uploadsBrowserSizedMedia() = runTest {
+        val host = BrowserCanvas()
+        try {
+            val image = webGL(host.canvas, program(densityImage().await()))
+            try {
+                frame(image)
+                assertTrue(host.pixel(red = 0, green = 255, blue = 0), "HTML image backing pixels must not be truncated to CSS dimensions")
+                assertEquals(0, host.error())
+            } finally {
+                image.close()
+            }
+            val source = videoFrame()
+            try {
+                val video = webGL(host.canvas, program(source))
+                try {
+                    frame(video)
+                    assertTrue(host.pixel(red = 255, green = 0, blue = 0), "Video frames do not expose canvas width/height properties")
+                    assertEquals(0, host.error())
+                } finally {
+                    video.close()
+                }
+            } finally {
+                source.close()
+            }
+        } finally {
             host.close()
         }
     }
@@ -185,6 +217,4 @@ internal class CanvasDrawTest {
         renderer.triangles(0, 3, 1, white)
         renderer.end()
     }
-
-    private val white = floatArrayOf(1f, 1f, 1f, 1f)
 }
