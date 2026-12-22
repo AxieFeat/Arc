@@ -9,7 +9,9 @@ private fun createFrames(lookup: JsAny): JsAny = js("""((device, context, pipeli
     const cache = lookup();
     const slots = [], offset = new Uint32Array(1);
     const values = new Float32Array(4), words = new Uint32Array(values.buffer);
-    let last = null, active = null, index = 0;
+    const frame = owner.frame;
+    let last = null, index = 0;
+    const inactive = () => { owner.requireDevice(); throw Error('No active WebGPU frame'); };
     const matches = slot => slot && slot.x === words[0] && slot.y === words[1] && slot.z === words[2] && slot.w === words[3];
     const bind = pass => {
         if (matches(last)) return;
@@ -32,7 +34,7 @@ private fun createFrames(lookup: JsAny): JsAny = js("""((device, context, pipeli
     return {
         begin() {
             owner.requireOwner();
-            if (active) throw Error('A WebGPU frame is already open');
+            if (frame.current) throw Error('A WebGPU frame is already open');
             const encoder = device.createCommandEncoder();
             const pass = encoder.beginRenderPass({colorAttachments:[{
                 view:context.getCurrentTexture().createView(),
@@ -44,25 +46,27 @@ private fun createFrames(lookup: JsAny): JsAny = js("""((device, context, pipeli
             index = 0;
             cache.reset();
             last = null;
-            active = {encoder,pass};
+            frame.current = {encoder,pass};
         },
         draw(first, vertices, n, x, y, z, w) {
-            if (!active) throw Error('No active WebGPU frame');
+            const active = frame.current;
+            if (!active) inactive();
             if (vertices === 0 || n === 0) return;
             values[0] = x; values[1] = y; values[2] = z; values[3] = w;
             bind(active.pass);
             active.pass.draw(vertices, n, first);
         },
         end() {
-            if (!active) throw Error('No active WebGPU frame');
+            const active = frame.current;
+            if (!active) inactive();
             const {encoder, pass} = active;
-            active = null;
+            frame.current = null;
             owner.requireOwner();
             pass.end();
             device.queue.submit([encoder.finish()]);
         },
         close() {
-            active = last = null;
+            frame.current = last = null;
             cache.clear();
             slots.length = 0;
             pages.clear();
