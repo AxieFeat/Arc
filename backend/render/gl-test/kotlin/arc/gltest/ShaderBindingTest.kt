@@ -123,6 +123,49 @@ class ShaderBindingTest {
     }
 
     @Test
+    fun refusesCaptureProgramSwitch() = withPbuffer {
+        val capture = shader()
+        val next = shader()
+        val hostBlock = NativeUniformBuffer(16)
+        val nextBlock = NativeUniformBuffer(16)
+        val feedback = NativeGl.glGenBuffers()
+        try {
+            next.uploadUniformBuffer("Values", nextBlock)
+            capture.bind()
+            val name = currentProgram()
+            linkFeedback(name)
+            NativeGl.glBindBufferBase(NativeGl.GL_UNIFORM_BUFFER, 0, hostBlock.id)
+            NativeGl.glBindBuffer(NativeGl.GL_TRANSFORM_FEEDBACK_BUFFER, feedback)
+            NativeGl.glBufferData(NativeGl.GL_TRANSFORM_FEEDBACK_BUFFER, 16L, NativeGl.GL_STREAM_DRAW)
+            NativeGl.glBindBufferBase(NativeGl.GL_TRANSFORM_FEEDBACK_BUFFER, 0, feedback)
+            FeedbackGl.glBeginTransformFeedback(NativeGl.GL_POINTS)
+            try {
+                assertThrows(IllegalStateException::class.java) { NativeContext.bindShader(next) }
+                assertSame(capture, NativeContext.shader)
+                assertEquals(name, currentProgram())
+                assertEquals(hostBlock.id, NativeGl.glGetIntegeri(NativeGl.GL_UNIFORM_BUFFER_BINDING, 0))
+                // Re-selecting the actual capture shader is legal without issuing glUseProgram.
+                NativeContext.bindShader(capture)
+                assertFalse(NativeGl.glGetBoolean(FEEDBACK_PAUSED))
+                assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
+            } finally {
+                FeedbackGl.glEndTransformFeedback()
+            }
+            NativeContext.bindShader(next)
+            assertSame(next, NativeContext.shader)
+            assertEquals(nextBlock.id, NativeGl.glGetIntegeri(NativeGl.GL_UNIFORM_BUFFER_BINDING, 0))
+            assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
+        } finally {
+            NativeGl.glUseProgram(0)
+            capture.cleanup()
+            next.cleanup()
+            hostBlock.cleanup()
+            nextBlock.cleanup()
+            NativeGl.glDeleteBuffers(feedback)
+        }
+    }
+
+    @Test
     fun skipsOldContextNames() {
         var old: NativeShader? = null
         withPbuffer {
@@ -152,7 +195,7 @@ class ShaderBindingTest {
     private fun shader(): NativeShader {
         val shader = NativeShader(
             shaderProfile + "void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }",
-            shaderProfile + "out vec4 color; void main() { color = vec4(1.0); }",
+            shaderProfile + "layout(std140) uniform Values { vec4 value; }; out vec4 color; void main() { color = value; }",
             testShaderSettings,
         )
         shader.compileShaders()
