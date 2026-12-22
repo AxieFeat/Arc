@@ -1,60 +1,69 @@
 package arc.gl.graphics.vertex
 
 import arc.gl.graphics.GlContextResource
-import arc.gl.graphics.GlRenderContext
 import arc.gl.graphics.GlVertexUploader
 import arc.graphics.DrawerMode
+import arc.graphics.ImmediateVertexArray
 import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexFormat
+import arc.graphics.vertex.readOnlySnapshot
 import com.ditchoom.buffer.PlatformBuffer
-import org.lwjgl.opengl.GL30.glBindVertexArray
-import org.lwjgl.opengl.GL30.glDeleteVertexArrays
-import org.lwjgl.opengl.GL30.glGenVertexArrays
+import org.lwjgl.opengl.GL33C as GL
 
 internal class GlVertexArrayBuffer(
     override val mode: DrawerMode,
-    override val format: VertexFormat,
+    format: VertexFormat,
     buffer: PlatformBuffer,
     vertices: Int,
 ) : GlContextResource(), VertexArrayBuffer {
 
-    val data = GlVertexBuffer(mode, format, buffer, vertices)
+    override val format = format.readOnlySnapshot().also { requireCurrentContext() }
+    private val array = ImmediateVertexArray(Commands, ::isCurrentContext) {
+        GlVertexBuffer(mode, this.format, buffer, vertices)
+    }
+    val data get() = array.data
     override val size get() = data.size
     override val vertices get() = data.vertices
-    private var bindingId = glGenVertexArrays()
-
-    init {
-        try {
-            GlRenderContext.beginScopedPass(emptySet()).use {
-                bind()
-                data.bind()
-                GlVertexUploader.bindAttributes(format)
-            }
-        } catch (failure: Throwable) {
-            cleanup()
-            throw failure
-        }
-    }
 
     override fun bind() {
         requireCurrentContext()
-        check(bindingId >= 0) { "Vertex array is closed" }
-        glBindVertexArray(bindingId)
+        array.bind()
     }
 
     override fun unbind() {
         requireCurrentContext()
-        glBindVertexArray(0)
+        GL.glBindVertexArray(0)
     }
 
     override fun write(buffer: PlatformBuffer, vertices: Int) = data.write(buffer, vertices)
 
     override fun cleanup() {
-        if (bindingId >= 0) {
-            if (isCurrentContext()) glDeleteVertexArrays(bindingId)
-            bindingId = -1
+        array.close()
+    }
+
+    private object Commands : ImmediateVertexArray.Commands {
+
+        override fun array() = GL.glGetInteger(GL.GL_VERTEX_ARRAY_BINDING)
+
+        override fun buffer() = GL.glGetInteger(GL.GL_ARRAY_BUFFER_BINDING)
+
+        override fun create() = GL.glGenVertexArrays()
+
+        override fun bindArray(name: Int) {
+            GL.glBindVertexArray(name)
         }
-        data.cleanup()
+
+        override fun bindBuffer(name: Int) {
+            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, name)
+        }
+
+        override fun attributes(format: VertexFormat) {
+            GlVertexUploader.bindAttributes(format)
+        }
+
+        override fun delete(name: Int) {
+            GL.glDeleteVertexArrays(name)
+        }
     }
 
     object Factory : VertexArrayBuffer.Factory {
