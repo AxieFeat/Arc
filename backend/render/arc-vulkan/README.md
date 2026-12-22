@@ -3,6 +3,14 @@
 The desktop backend requires Vulkan 1.1, a window driver with Vulkan surface support and `VK_KHR_swapchain`.
 The device must support RGBA8 rendering, a depth/stencil attachment and a blit to the swapchain.
 
+Devices advertising `VK_KHR_portability_subset` (such as MoltenVK) report their own
+[vertex stride alignment](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDevicePortabilitySubsetPropertiesKHR.html)
+and [triangle fan support](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDevicePortabilitySubsetFeaturesKHR.html).
+Arc enables triangle fans only when supported and rejects unsupported fans or misaligned active
+vertex streams before native pipeline creation. Pad the vertex records to the reported alignment
+or use a triangle list when fans are unavailable. These checks cover primitive assembly and vertex
+input only. Conformant Vulkan devices keep the ordinary rules.
+
 ## Run the demo
 
 ```powershell

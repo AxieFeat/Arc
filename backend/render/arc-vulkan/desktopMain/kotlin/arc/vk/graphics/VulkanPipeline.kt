@@ -48,6 +48,7 @@ internal object VulkanPipeline {
             val mesh = VK_SHADER_STAGE_VERTEX_BIT !in modules
             val patches = org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT in modules
             val topology = if (patches) org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_PATCH_LIST else key.mode.nativeValue()
+            if (!mesh) device.physical.profile.portability?.requireTopology(topology)
             val input = if (mesh) null else vertexInput(stack, device, key.vertices)
             val assembly = if (mesh) null else VkPipelineInputAssemblyStateCreateInfo.calloc(stack).`sType$Default`().topology(topology)
             val viewport = VkPipelineViewportStateCreateInfo.calloc(stack).`sType$Default`().viewportCount(1).scissorCount(1)
@@ -138,6 +139,7 @@ internal object VulkanPipeline {
 
         val binding = VkVertexInputBindingDescription.calloc(layout.bindings.size, stack)
         layout.bindings.forEachIndexed { index, stream ->
+            device.physical.profile.portability?.requireStride(stream.index, stream.stride)
             val rate = if (stream.instanced) VK_VERTEX_INPUT_RATE_INSTANCE else VK_VERTEX_INPUT_RATE_VERTEX
             binding[index].binding(stream.index).stride(stream.stride).inputRate(rate)
         }
