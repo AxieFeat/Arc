@@ -71,24 +71,25 @@ class Chunk(
                 if (dx == 0 && dz == 0) continue
                 val neighbour = world.getChunk(x + dx, z + dz) ?: continue
                 if (!neighbour.isLoaded) continue
-                val dirty = BooleanArray(sections.size)
+                var dirty = 0
                 for ((sy, section) in sections.withIndex()) {
                     if (section == null) continue
-                    for (block in section.blocks) {
-                        if (block == null) continue
-                        if (dx != 0 && block.x and 15 != (if (dx < 0) 0 else 15)) continue
-                        if (dz != 0 && block.z and 15 != (if (dz < 0) 0 else 15)) continue
-                        dirty[sy] = true
-                        if (sy > 0 && block.y and 15 == 0) dirty[sy - 1] = true
-                        if (sy < dirty.lastIndex && block.y and 15 == 15) dirty[sy + 1] = true
-                    }
+                    val levels = boundaryLevels(section.blocks, dx, dz)
+                    if (levels and BOUNDARY_PRESENT == 0) continue
+                    dirty = dirty or (1 shl sy)
+                    if (sy > 0 && levels and BOUNDARY_BELOW != 0) dirty = dirty or (1 shl (sy - 1))
+                    if (sy < sections.lastIndex && levels and BOUNDARY_ABOVE != 0) dirty = dirty or (1 shl (sy + 1))
                 }
-                dirty.forEachIndexed { index, changed -> if (changed) neighbour.getSection(index)?.rebuildModel() }
+                while (dirty != 0) {
+                    val index = dirty.countTrailingZeroBits()
+                    dirty = dirty and (dirty - 1)
+                    neighbour.getSection(index)?.rebuildModel()
+                }
             }
         }
     }
 
     fun isEmpty(): Boolean {
-        return sections.filterNotNull().isEmpty()
+        return sections.all { it == null }
     }
 }
