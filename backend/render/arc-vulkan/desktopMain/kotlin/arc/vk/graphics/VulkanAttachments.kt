@@ -6,8 +6,6 @@ import arc.vk.device.VulkanDevice
 import arc.vk.device.VulkanImage
 import arc.vk.util.VkUtils.vkCheck
 import org.lwjgl.system.MemoryStack
-import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-import org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
 import org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
 import org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
 import org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT
@@ -75,12 +73,8 @@ internal class VulkanAttachments(
     }
 
     fun begin(command: VkCommandBuffer, renderPass: VulkanPass = pass, clear: FloatArray? = null) {
-        for (image in images) {
-            val layout = if (image.depth) VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL else VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-            image.transition(command, layout)
-        }
-
         MemoryStack.stackPush().use { stack ->
+            VulkanImage.transitionAttachments(stack, command, images)
             val info = VkRenderPassBeginInfo.calloc(stack).`sType$Default`()
                 .renderPass(renderPass.handle)
                 .framebuffer(framebuffer)
