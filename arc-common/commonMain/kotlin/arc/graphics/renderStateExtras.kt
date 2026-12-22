@@ -6,7 +6,12 @@ package arc.graphics
  * @param state State to apply to subsequent draws.
  */
 fun RenderCapabilities.requireRaster(state: RasterState) {
-    require(state.polygonMode == PolygonMode.FILL || nonSolidFill) { "Unsupported polygon mode" }
+    val polygonSupported = when (state.polygonMode) {
+        PolygonMode.FILL -> true
+        PolygonMode.LINE -> linePolygonMode
+        PolygonMode.POINT -> pointPolygonMode
+    }
+    require(polygonSupported) { "Unsupported polygon mode ${state.polygonMode}" }
     require(!state.logicOperation || logicOperations) { "Logic operations are unsupported" }
     require(!state.sampleCoverage || sampleCoverage) { "Sample coverage is unsupported" }
     require(!state.sampleMask || sampleMask) { "Sample masks are unsupported" }
