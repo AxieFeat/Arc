@@ -1,5 +1,6 @@
 #include "dxgi.hpp"
 #include "bufferCopy.hpp"
+#include "rawBufferViews.hpp"
 #include <bit>
 #include <d3d11_4.h>
 #include <d3dcompiler.h>
@@ -10,6 +11,13 @@ namespace {
         ComPtr<ID3D11ShaderResourceView> srv;
         ComPtr<ID3D11RenderTargetView> rtv;
         ComPtr<ID3D11DepthStencilView> depth;
+    };
+
+    using RawViews = d3d11::RawBufferViews<ComPtr<ID3D11UnorderedAccessView>>;
+
+    struct Buffer {
+        ComPtr<ID3D11Buffer> resource;
+        std::unique_ptr<RawViews> views;
     };
 
     struct Program {
@@ -44,7 +52,7 @@ struct Device : Surface {
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Buffer> copyScratch;
     UINT copyScratchSize = 0;
-    std::unordered_map<UINT, ComPtr<ID3D11Buffer>> buffers;
+    std::unordered_map<UINT, Buffer> buffers;
     std::unordered_map<UINT, Texture> textures;
     std::unordered_map<UINT, Program> programs;
     std::unordered_map<UINT, State> states;
@@ -200,12 +208,13 @@ struct Device : Surface {
         }
         ComPtr<ID3D11Buffer> resource;
         DX(device->CreateBuffer(&desc, nullptr, &resource));
-        buffers.emplace(id, std::move(resource));
+        Buffer buffer{std::move(resource), (flags & 16) ? std::make_unique<RawViews>(bytes) : nullptr};
+        require(buffers.try_emplace(id, std::move(buffer)).second, "Buffer handle already exists");
     }
 
     void write(UINT id, UINT offset, const void* data, UINT size) {
         D3D11_BOX range{offset, 0, 0, offset + size, 1, 1};
-        context->UpdateSubresource(buffers.at(id).Get(), 0, &range, data, 0, 0);
+        context->UpdateSubresource(buffers.at(id).resource.Get(), 0, &range, data, 0, 0);
     }
 
     ID3D11Buffer* scratch(UINT bytes) {
@@ -225,12 +234,12 @@ struct Device : Surface {
             D3D11_BOX range{start, 0, 0, start + bytes, 1, 1};
             context->CopySubresourceRegion(destination, 0, offset, 0, 0, source, 0, &range);
         };
-        d3d11::copyBufferRange(buffers.at(src).Get(), from, buffers.at(dst).Get(), to, size,
+        d3d11::copyBufferRange(buffers.at(src).resource.Get(), from, buffers.at(dst).resource.Get(), to, size,
             [this](UINT bytes) { return scratch(bytes); }, region);
     }
 
     bool ready(UINT id) {
-        auto buffer = buffers.at(id).Get();
+        auto buffer = buffers.at(id).resource.Get();
         D3D11_MAPPED_SUBRESOURCE mapped{};
         auto hr = context->Map(buffer, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
         if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return false;
@@ -240,7 +249,7 @@ struct Device : Surface {
     }
 
     Bytes read(UINT id, UINT offset, UINT size) {
-        auto resource = buffers.at(id).Get();
+        auto resource = buffers.at(id).resource.Get();
         D3D11_BUFFER_DESC desc{};
         resource->GetDesc(&desc);
         require(size <= desc.ByteWidth && offset <= desc.ByteWidth - size, "Read exceeds allocation");
@@ -327,10 +336,10 @@ struct Device : Surface {
         }
         context->IASetInputLayout(format.Get());
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY(d.topology));
-        ID3D11Buffer* vertices[] = {buffers.at(d.vertex).Get(), d.secondVertex ? buffers.at(d.secondVertex).Get() : nullptr};
+        ID3D11Buffer* vertices[] = {buffers.at(d.vertex).resource.Get(), d.secondVertex ? buffers.at(d.secondVertex).resource.Get() : nullptr};
         const UINT strides[] = {d.stride, d.secondStride}, offsets[] = {d.offset, d.secondOffset};
         context->IASetVertexBuffers(0, 2, vertices, strides, offsets);
-        if (d.index) context->IASetIndexBuffer(buffers.at(d.index).Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
+        if (d.index) context->IASetIndexBuffer(buffers.at(d.index).resource.Get(), d.indexSize == 2 ? DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, d.indexOffset);
 
         D3D11_MAPPED_SUBRESOURCE mapped{};
         DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
@@ -343,7 +352,7 @@ struct Device : Surface {
         if (d.texture) context->PSSetShaderResources(0, 1, textures.at(d.texture).srv.GetAddressOf());
         context->PSSetSamplers(0, 1, sampler[d.linear != 0].GetAddressOf());
 
-        if (d.indirect) context->DrawIndexedInstancedIndirect(buffers.at(d.indirect).Get(), d.indirectOffset);
+        if (d.indirect) context->DrawIndexedInstancedIndirect(buffers.at(d.indirect).resource.Get(), d.indirectOffset);
         else if (d.index) context->DrawIndexedInstanced(d.count, d.instanceCount, 0, d.baseVertex, d.firstInstance);
         else context->DrawInstanced(d.count, d.instanceCount, d.first, d.firstInstance);
     }
@@ -356,31 +365,40 @@ struct Device : Surface {
     }
 
     void dispatch(UINT id, const UINT* groups, const std::vector<Storage>& slots, const Constants& data) {
+        constexpr unsigned capacity = D3D11_PS_CS_UAV_REGISTER_COUNT;
+        require(!slots.empty() && slots.size() <= capacity, "Invalid D3D11 compute slot count");
+        auto* kernel = kernels.at(id).Get();
+        ComPtr<ID3D11UnorderedAccessView> views[capacity];
+        ID3D11UnorderedAccessView* bindings[capacity]{};
+        for (size_t i = 0; i < slots.size(); ++i) {
+            const auto& slot = slots[i];
+            auto& buffer = buffers.at(slot.buffer);
+            require(buffer.views != nullptr, "Compute requires an unordered-access buffer");
+            views[i] = buffer.views->resolve(slot.start, slot.words, [&](UINT first, UINT words) {
+                D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
+                desc.Format = DXGI_FORMAT_R32_TYPELESS;
+                desc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+                desc.Buffer = {first, words, D3D11_BUFFER_UAV_FLAG_RAW};
+                ComPtr<ID3D11UnorderedAccessView> view;
+                DX(device->CreateUnorderedAccessView(buffer.resource.Get(), &desc, &view));
+                return view;
+            });
+            bindings[i] = views[i].Get();
+        }
+        // Views must not alias an active vertex/index binding. Always preserve this hazard handling on a cache hit.
         ID3D11Buffer* empty[2]{};
         UINT zero[2]{};
         context->IASetVertexBuffers(0, 2, empty, zero, zero);
         context->IASetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
-        ComPtr<ID3D11UnorderedAccessView> views[8];
-        ID3D11UnorderedAccessView* bindings[8]{};
-        for (size_t i = 0; i < slots.size(); ++i) {
-            const auto& slot = slots[i];
-            D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
-            desc.Format = DXGI_FORMAT_R32_TYPELESS;
-            desc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-            desc.Buffer = {slot.start, slot.words, D3D11_BUFFER_UAV_FLAG_RAW};
-            DX(device->CreateUnorderedAccessView(buffers.at(slot.buffer).Get(), &desc, &views[i]));
-            bindings[i] = views[i].Get();
-        }
-
         D3D11_MAPPED_SUBRESOURCE mapped{};
         DX(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
         memcpy(mapped.pData, data.data(), sizeof(data));
         context->Unmap(constants.Get(), 0);
-        context->CSSetShader(kernels.at(id).Get(), nullptr, 0);
+        context->CSSetShader(kernel, nullptr, 0);
         context->CSSetConstantBuffers(0, 1, constants.GetAddressOf());
         context->CSSetUnorderedAccessViews(0, UINT(slots.size()), bindings, nullptr);
         context->Dispatch(groups[0], groups[1], groups[2]);
-        ID3D11UnorderedAccessView* unbound[8]{};
+        ID3D11UnorderedAccessView* unbound[capacity]{};
         context->CSSetUnorderedAccessViews(0, UINT(slots.size()), unbound, nullptr);
     }
 
