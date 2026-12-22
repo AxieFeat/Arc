@@ -502,3 +502,13 @@ tasks.register<JavaExec>("benchmarkInitializedRanges") {
     mainClass.set("arc.samples.InitializedRangesBenchmarkKt")
     jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
 }
+
+tasks.register<JavaExec>("benchmarkShadowMaps") {
+    group = "verification"
+    description = "Measure render-thread heap allocations for 11 OpenGL shadow maps and their fullscreen resolve"
+    configureSample("opengl", "S17", "sdl")
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs)
+    mainClass.set("arc.samples.ShadowAllocationBenchmarkKt")
+    jvmArgs("-Xms192m", "-Xmx192m", "-Xbatch", "-XX:ActiveProcessorCount=2")
+}
