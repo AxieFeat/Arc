@@ -22,9 +22,12 @@ jobs:
   detekt:
     if: ${{ github.event.deleted != true && (github.event_name == 'workflow_dispatch' || github.ref_type != 'tag' || github.event.created == true) }}
     runs-on: ubuntu-latest
+    outputs:
+      source_sha: ${{ steps.source.outputs.commit }}
 
     steps:
       - uses: actions/checkout@v5
+        id: source
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
           fetch-depth: 0
@@ -41,8 +44,55 @@ jobs:
       - name: Detekt
         run: ./gradlew detekt --stacktrace
 
-  publish:
+  windows-native:
     needs: detekt
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.detekt.outputs.source_sha }}
+
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: temurin
+          architecture: x64
+          cache: gradle
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build Direct3D bridges
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $bin = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin'
+          $env:PATH = "$bin;$env:PATH"
+          $compiler = Join-Path $bin 'g++.exe'
+          .\gradlew.bat :arc-d3d11:compileBridge :arc-d3d12:compileBridge --no-daemon --stacktrace "-Parc.d3d.compiler=$compiler"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arc-d3d11-windows-x64
+          path: backend/render/arc-d3d11/build/generated/native/windows-x64/arc-d3d11.dll
+          if-no-files-found: error
+          overwrite: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arc-d3d12-windows-x64
+          path: backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [detekt, windows-native]
     if: ${{ github.event.deleted != true && (github.event_name == 'workflow_dispatch' || github.ref_type != 'tag' || (github.event.created == true && startsWith(github.ref_name, 'v'))) }}
     runs-on: ubuntu-latest
 
@@ -53,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          ref: ${{ needs.detekt.outputs.source_sha }}
           fetch-depth: 0
 
       - uses: actions/checkout@v5
@@ -73,6 +123,24 @@ jobs:
       - name: Validate Gradle Wrapper
         run: ./gradlew --version
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arc-d3d11-windows-x64
+          path: backend/render/arc-d3d11/build/generated/native/windows-x64
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arc-d3d12-windows-x64
+          path: backend/render/arc-d3d12/build/generated/native/windows-x64
+
+      - name: Verify Windows bridges
+        run: |
+          for driver in d3d11 d3d12; do
+            dll="backend/render/arc-$driver/build/generated/native/windows-x64/arc-$driver.dll"
+            test -s "$dll"
+            file -b "$dll" | grep -Eq '^PE32\+ .*[(]DLL[)].*x86-64'
+          done
+
       - name: Check publication rules
         run: node --test .publish-workflow/.github/scripts/publish-coordinates.test.mjs
 
@@ -82,6 +150,19 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_BRANCH: ${{ inputs.branch }}
+
+      - name: Validate all publications locally
+        shell: bash
+        env:
+          PUBLISHING_VERSION: ${{ steps.coordinates.outputs.version }}
+        run: |
+          set -euo pipefail
+          staging="$(mktemp -d "${RUNNER_TEMP:?}/arc-m2.XXXXXX")"
+          trap 'rm -rf -- "$staging"' EXIT
+          node --test .publish-workflow/.github/scripts/verify-staged-publications.test.mjs
+          ./gradlew --no-daemon --stacktrace -I .publish-workflow/.github/scripts/staged-publications.init.gradle \
+            "-Dmaven.repo.local=$staging" "-PpublishingVersion=$PUBLISHING_VERSION" :writeArcPublicationManifest publishToMavenLocal
+          node .publish-workflow/.github/scripts/verify-staged-publications.mjs "$staging" "$PUBLISHING_VERSION"
 
       - name: Publish
         run: ./gradlew publish --no-daemon --stacktrace "-PpublishingVersion=$PUBLISHING_VERSION" "-Preposilite.url=https://repo.arial.su/$PUBLISHING_CHANNEL"
