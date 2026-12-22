@@ -494,3 +494,11 @@ resource use, not audible quality or hardware throughput.
   when JIT escape analysis is disabled, with the same native query and
   results. Eighteen actual OpenAL Soft tests passed including allocation
   opt-in.
+
+Model VBO uploads also use the existing exception-safe owned upload scope.
+In an injected staging-close failure on real GL, GLES and Vulkan, the
+previous handler created two native vertex buffers and released only one.
+The fixed path created and released both, with zero outstanding resources
+on every backend; later real render images remained byte-identical.
+Twenty-three model/ownership checks passed, including primary rendering
+errors with a suppressed staging-close failure.
