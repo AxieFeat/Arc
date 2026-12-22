@@ -85,6 +85,37 @@ internal class CanvasFramesTest {
     }
 
     @Test
+    fun reusesPagesAcrossUniqueFrames() = runTest {
+        val host = recordingHost()
+        val renderer = renderer(host)
+        val values = FloatArray(4)
+        val frames = 300
+        val scenes = 128
+        try {
+            for (frame in 0 until frames) {
+                renderer.begin()
+                values[1] = frame.toFloat()
+                for (i in 0 until scenes) {
+                    values[0] = i.toFloat()
+                    renderer.triangles(0, 1, 1, values)
+                }
+                renderer.end()
+            }
+            assertEquals(8, host.buffers)
+            assertEquals(8, host.groups)
+            assertEquals(0, host.discardedBuffers)
+            assertEquals(frames * scenes, host.writes)
+            assertEquals(frames, host.submitted)
+            for (i in 0 until frames * scenes) {
+                assertEquals((i % scenes).toFloat().toRawBits(), host.sceneWord(i, 0))
+                assertEquals((i / scenes).toFloat().toRawBits(), host.sceneWord(i, 1))
+            }
+        } finally {
+            renderer.close()
+        }
+    }
+
+    @Test
     fun preservesRecordedSceneBytes() = runTest {
         val host = recordingHost()
         val renderer = renderer(host)
