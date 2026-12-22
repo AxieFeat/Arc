@@ -5,13 +5,22 @@ import arc.graphics.DrawBuffer
 import arc.graphics.Drawer
 import arc.graphics.DrawerMode
 import arc.graphics.ModelHandler
+import arc.graphics.RenderTarget
+import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.MeshProvider
+import arc.graphics.vertex.PosedMeshProvider
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexFormat
+import arc.graphics.vertex.forEachPosedMesh
 import arc.model.animation.AnimationChannel
 import arc.model.animation.AnimationLoopMode
 import arc.model.cube.SimpleCube
 import arc.model.texture.ModelTexture
+import arc.renderer.Material
+import arc.renderer.RenderStats
+import arc.renderer.Renderer
 import arc.texture.TextureAtlas
+import arc.util.Color
 import arc.util.provider.register
 import com.ditchoom.buffer.PlatformBuffer
 import korlibs.math.geom.Matrix4
@@ -86,6 +95,57 @@ class ModelHandlerTest {
     }
 
     @Test
+    fun recordsPosedMeshTransforms() {
+        val figure = model(texture) {
+            group("empty") { cube { setTo(1f, 1f, 1f) } }
+            group("arm") { cube { setTo(1f, 1f, 1f); faces(Face.NORTH) {} } }
+            cube { setFrom(3f, 0f, 0f); setTo(4f, 1f, 1f); faces(Face.NORTH) {} }
+            animation("up", 1f) {
+                track("arm") { key(AnimationChannel.POSITION, 1f, Vector3F(0f, 2f, 0f)) }
+            }
+        }
+        val renderer = RecordingRenderer()
+        val parent = Matrix4.IDENTITY.scaled(2f, 3f, 1f)
+        val handler = ModelHandler.of(uploads, figure)
+        handler.use {
+            val material = Material.unlit()
+            var sequentialReads = 0
+            val static = object : MeshProvider {
+                override val meshes = object : List<Mesh> by handler.meshes {
+                    override fun get(index: Int): Mesh {
+                        sequentialReads++
+                        return handler.meshes[index]
+                    }
+                }
+            }
+            renderer.draw(static, material, parent)
+            assertEquals(2, renderer.entries.size)
+            assertTrue(renderer.entries.all { it.second === parent })
+            assertEquals(0, sequentialReads)
+            renderer.entries.clear()
+
+            handler.position(2f, 0f, 0f)
+            handler.playAnimation("up")
+            handler.tick(0.5f)
+            handler.forEachPosedMesh { mesh, pose -> renderer.draw(mesh, material, pose) }
+            val direct = renderer.entries.toList()
+            renderer.entries.clear()
+            renderer.draw(handler, material)
+            assertEquals(2, renderer.entries.size)
+            for (index in handler.meshes.indices) {
+                assertSame(handler.meshes[index], renderer.entries[index].first)
+                assertSame(direct[index].second, renderer.entries[index].second)
+            }
+            renderer.entries.clear()
+            renderer.draw(handler, material, parent)
+            assertEquals(Vector3F(4f, 3f, 0f), renderer.entries[0].second.transform(Vector3F.ZERO))
+            assertEquals(Vector3F(4f, 0f, 0f), renderer.entries[1].second.transform(Vector3F.ZERO))
+            assertFailsWith<IndexOutOfBoundsException> { (handler as PosedMeshProvider).meshTransform(2) }
+        }
+        assertFailsWith<IllegalStateException> { handler.forEachPosedMesh { _, _ -> error("Closed handler was visited") } }
+    }
+
+    @Test
     fun closesPartialSectionUploads() {
         val built = model(texture) {
             for (name in listOf("first", "second")) {
@@ -123,6 +183,20 @@ class ModelHandlerTest {
             handler.position(1f, 2f, 3f)
             assertEquals(Vector3F(1f, 2f, 3f), handler.aabb.min)
             assertEquals(handler.aabb.min, handler.aabb.max)
+        }
+    }
+
+    private class RecordingRenderer : Renderer {
+
+        val entries = mutableListOf<Pair<Mesh, Matrix4>>()
+        override val statistics = RenderStats()
+        override fun begin(viewProjection: Matrix4, target: RenderTarget?) = Unit
+        override fun end() = Unit
+        override fun cancel() = Unit
+        override fun close() = Unit
+
+        override fun draw(mesh: Mesh, material: Material, transform: Matrix4, tint: Color) {
+            entries.add(mesh to transform)
         }
     }
 

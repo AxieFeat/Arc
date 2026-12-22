@@ -1,6 +1,7 @@
 package arc.graphics
 
 import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.PosedMeshProvider
 import arc.math.AABB
 import arc.model.Model
 import arc.model.animation.AnimationClip
@@ -12,7 +13,7 @@ import korlibs.math.geom.Vector3F
 import korlibs.math.geom.degrees
 import kotlin.uuid.Uuid
 
-internal class SimpleModelHandler(override val drawer: Drawer, override val model: Model) : ModelHandler {
+internal class SimpleModelHandler(override val drawer: Drawer, override val model: Model) : ModelHandler, PosedMeshProvider {
 
     private data class Part(val name: String?, val pivot: Vector3F, val cubes: List<Cube>)
 
@@ -49,12 +50,12 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
             return bounds.finish(matrix).also { cachedBounds = it }
         }
 
-    private val restMeshes by lazy {
-        buildList {
-            for (section in sections) {
-                section.buffer?.let { add(Mesh(it)) }
-            }
-        }
+    private val drawableSections by lazy(LazyThreadSafetyMode.NONE) {
+        sections.filter { it.buffer != null }
+    }
+
+    private val restMeshes by lazy(LazyThreadSafetyMode.NONE) {
+        drawableSections.map { Mesh(checkNotNull(it.buffer)) }
     }
 
     override val meshes: List<Mesh>
@@ -62,6 +63,11 @@ internal class SimpleModelHandler(override val drawer: Drawer, override val mode
             checkOpen()
             return restMeshes
         }
+
+    override fun meshTransform(index: Int): Matrix4 {
+        checkOpen()
+        return drawableSections[index].world(matrix)
+    }
 
     override fun tick(delta: Float) {
         checkOpen()

@@ -74,7 +74,7 @@ internal class SimpleModelSection(
         return true
     }
 
-    private fun world(root: Matrix4): Matrix4 {
+    fun world(root: Matrix4): Matrix4 {
         if (cachedRoot !== root) {
             world = if (local === Matrix4.IDENTITY) root else root * local
             cachedRoot = root
