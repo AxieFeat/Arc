@@ -2,7 +2,7 @@ package arc.graphics.vertex
 
 import kotlin.concurrent.Volatile
 
-internal class SimpleVertexFormat : VertexFormat {
+internal class SimpleVertexFormat : VertexFormat, VertexFormat.SnapshotSource {
 
     private val mutableElements = mutableListOf<VertexFormatElement>()
     private val mutableOffsets = mutableListOf<Int>()
@@ -14,6 +14,9 @@ internal class SimpleVertexFormat : VertexFormat {
         private set
 
     private var hasPosition = false
+    private var stableElements = true
+
+    override val layoutSnapshot: VertexFormat? get() = if (stableElements) snapshot() else null
 
     @Volatile
     private var packed: PackedVertexFormat? = null
@@ -23,6 +26,7 @@ internal class SimpleVertexFormat : VertexFormat {
 
         val size = vertexFormatElement.type.size.toLong() * vertexFormatElement.count
         require(size > 0 && size <= Int.MAX_VALUE - nextOffset) { "Invalid size for vertex element ${vertexFormatElement.name}: $size" }
+        if (vertexFormatElement !is SimpleVertexFormatElement) stableElements = false
         mutableElements.add(vertexFormatElement)
         mutableOffsets.add(nextOffset)
         when (vertexFormatElement.usage) {
@@ -51,13 +55,17 @@ internal class SimpleVertexFormat : VertexFormat {
         mutableElements.clear()
         mutableOffsets.clear()
         hasPosition = false
+        stableElements = true
         normalElementOffset = -1
         nextOffset = 0
         packed = null
     }
 
     /** Concurrent readers of a finished format can share a snapshot. Mutating a format needs exclusive access. */
-    fun snapshot(): PackedVertexFormat = packed ?: PackedVertexFormat(this).also { packed = it }
+    fun snapshot(): PackedVertexFormat {
+        if (!stableElements) return PackedVertexFormat(this)
+        return packed ?: PackedVertexFormat(this).also { packed = it }
+    }
 
     private class View<T>(private val source: List<T>) : AbstractList<T>(), RandomAccess {
 

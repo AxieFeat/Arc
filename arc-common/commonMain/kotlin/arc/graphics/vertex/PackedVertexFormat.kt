@@ -4,8 +4,9 @@ package arc.graphics.vertex
  * A read-only layout shared by the CPU packer and its uploaded buffers. Attribute order is the
  * declaration order, even if a custom format stores its bytes in a different order.
  */
-internal class PackedVertexFormat(source: VertexFormat) : VertexFormat {
+internal class PackedVertexFormat(source: VertexFormat) : VertexFormat, VertexFormat.SnapshotSource {
 
+    override val layoutSnapshot: VertexFormat get() = this
     override val nextOffset = source.nextOffset
     override val elements = buildList {
         for (index in 0 until source.count) {

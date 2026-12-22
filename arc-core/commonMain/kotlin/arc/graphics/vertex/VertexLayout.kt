@@ -1,10 +1,15 @@
 package arc.graphics.vertex
 
+import kotlin.concurrent.Volatile
+
 /**
  * Immutable pipeline key. No references to mutable source formats or location maps are retained.
  * @property streams Ordered binding snapshots.
  */
 class VertexLayout private constructor(val streams: List<VertexStream>, private val nextLocation: Int) {
+
+    @Volatile
+    private var prepared: Prepared? = null
 
     constructor(bindings: List<VertexBinding>) : this(buildList(bindings.size) {
         val used = mutableSetOf<Int>()
@@ -14,6 +19,25 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
             first += binding.format.elements.size
         }
     }, bindings.sumOf { it.format.elements.size })
+
+    /**
+     * Append an automatically located instance stream. This layout retains at most one
+     * immutable snapshot/result pair. Mutable formats without a stable snapshot are resolved
+     * on every call; no device limits, buffers or draw ranges are cached.
+     *
+     * @param format Instance attributes to append after the mesh streams.
+     * @return Immutable layout containing the additional stream.
+     */
+    fun withInstances(format: VertexFormat): VertexLayout {
+        val snapshot = (format as? VertexFormat.SnapshotSource)?.layoutSnapshot
+            ?: return withInstances(VertexBinding(format, VertexInputRate.INSTANCE))
+        val previous = prepared
+        if (previous != null && previous.format === snapshot) return previous.layout
+
+        val combined = withInstances(VertexBinding(snapshot, VertexInputRate.INSTANCE))
+        prepared = Prepared(snapshot, combined)
+        return combined
+    }
 
     /**
      * Append an instance stream while preserving explicit locations and padding in the mesh.
@@ -40,6 +64,8 @@ class VertexLayout private constructor(val streams: List<VertexStream>, private 
 
     override fun equals(other: Any?) = other is VertexLayout && streams == other.streams
     override fun hashCode() = streams.hashCode()
+
+    private class Prepared(val format: VertexFormat, val layout: VertexLayout)
 }
 
 private fun VertexBinding.snapshot(first: Int, used: MutableSet<Int>): VertexStream {
