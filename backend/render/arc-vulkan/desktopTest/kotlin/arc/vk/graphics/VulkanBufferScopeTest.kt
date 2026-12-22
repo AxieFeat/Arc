@@ -10,7 +10,7 @@ import org.lwjgl.vulkan.VK10 as VK
 class VulkanBufferScopeTest {
 
     @Test
-    fun indirectVertexAndIndexConsumersAreCoveredWithoutShaderOrHostBarriers() {
+    fun scopesVertexIndexIndirect() {
         val scope = VulkanBufferScope.of(setOf(BufferUsage.VERTEX, BufferUsage.INDEX, BufferUsage.INDIRECT), MemoryUsage.STATIC)
         assertEquals(
             VK.VK_PIPELINE_STAGE_TRANSFER_BIT or VK.VK_PIPELINE_STAGE_VERTEX_INPUT_BIT or VK.VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
@@ -25,7 +25,7 @@ class VulkanBufferScopeTest {
     }
 
     @Test
-    fun shaderWritesAreVisibleToSubsequentCopies() {
+    fun copiesObserveShaderWrites() {
         val scope = VulkanBufferScope.of(setOf(BufferUsage.STORAGE, BufferUsage.TRANSFER_SOURCE), MemoryUsage.DYNAMIC)
         assertEquals(VK.VK_PIPELINE_STAGE_TRANSFER_BIT or VK.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, scope.stages)
         assertEquals(VK.VK_ACCESS_TRANSFER_WRITE_BIT or VK.VK_ACCESS_SHADER_WRITE_BIT, scope.writes)
@@ -33,7 +33,7 @@ class VulkanBufferScopeTest {
     }
 
     @Test
-    fun accelerationStructureBuildReadsGeometryAsShaderInput() {
+    fun scopesGeometryBuildInput() {
         val scope = VulkanBufferScope.of(setOf(BufferUsage.ACCELERATION_STRUCTURE_INPUT), MemoryUsage.STATIC)
         assertEquals(VK.VK_PIPELINE_STAGE_TRANSFER_BIT or VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, scope.stages)
         assertEquals(VK.VK_ACCESS_TRANSFER_WRITE_BIT or VK.VK_ACCESS_SHADER_READ_BIT, scope.access)

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 class VulkanStateTest {
 
     @Test
-    fun repeatedDrawsReuseTheSameFixedState() {
+    fun reusesFixedState() {
         val fixed = VulkanState(stencil = StencilState(enabled = true))
         val dynamic = fixed.copy(stencil = fixed.stencil.copy(reference = 8, writeMask = 3))
         assertSame(fixed, fixed.pipelineState())
@@ -20,7 +20,7 @@ class VulkanStateTest {
     }
 
     @Test
-    fun onlyDynamicStencilValuesAreExcludedFromThePipeline() {
+    fun excludesOnlyDynamicStencil() {
         val state = VulkanState(stencil = StencilState(enabled = true, reference = 1, compareMask = 2))
         val reference = state.copy(stencil = state.stencil.copy(reference = 4, compareMask = 0, writeMask = 1))
         val comparison = state.copy(stencil = state.stencil.copy(comparison = CompareFunction.LESS))

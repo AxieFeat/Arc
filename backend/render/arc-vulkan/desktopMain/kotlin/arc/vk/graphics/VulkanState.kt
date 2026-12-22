@@ -16,11 +16,12 @@ internal data class VulkanState(
     val stencil: StencilState = StencilState()
 ) {
 
-    private var normalized: VulkanState? = null
-
-    // Dynamic stencil values must not produce a new key or pipeline per draw. State belongs to the render thread.
-    fun pipelineState(): VulkanState {
-        if (stencil.reference == 0 && stencil.compareMask == -1 && stencil.writeMask == -1) return this
-        return normalized ?: copy(stencil = stencil.copy(reference = 0, compareMask = -1, writeMask = -1)).also { normalized = it }
+    // Keep an immutable fixed-state key per transition. Fixed states reuse themselves, and draws never allocate a key.
+    private val normalized = if (stencil.reference != 0 || stencil.compareMask != -1 || stencil.writeMask != -1) {
+        copy(stencil = stencil.copy(reference = 0, compareMask = -1, writeMask = -1))
+    } else {
+        null
     }
+
+    fun pipelineState(): VulkanState = normalized ?: this
 }

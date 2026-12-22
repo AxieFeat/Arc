@@ -30,7 +30,7 @@ class UniformPagesTest {
     private fun pages(size: Int = 16, alignment: Long = 8) = UniformPages(size, alignment, ::Page, Page::flush, Page::release)
 
     @Test
-    fun alignsStartsButFlushesOnlyThroughTheLastWrittenByte() {
+    fun flushesOnlyWrittenRange() {
         pages().use { pages ->
             pages.flush()
             assertEquals(0, pages.reserve(3))
@@ -45,7 +45,7 @@ class UniformPagesTest {
     }
 
     @Test
-    fun reusedPagesMustFitTheNewFramesAllocationOrder() {
+    fun reusedPagesFitNewFrame() {
         pages().use { pages ->
             pages.reserve(16)
             val first = pages.current
@@ -65,7 +65,7 @@ class UniformPagesTest {
     }
 
     @Test
-    fun overflowAtTheEndOfAnIntSizedPageMovesToTheNextPage() {
+    fun overflowAdvancesPage() {
         pages(Int.MAX_VALUE, 256).use { pages ->
             assertEquals(0, pages.reserve(Int.MAX_VALUE - 8))
             val first = pages.current
@@ -76,7 +76,7 @@ class UniformPagesTest {
     }
 
     @Test
-    fun failedGrowthKeepsTheUnusedCachedPageAvailable() {
+    fun failedGrowthKeepsCachedPage() {
         val pages = UniformPages(16, 8L, {
             check(it <= 16) { "Synthetic allocation limit" }
             Page(it)
@@ -93,7 +93,7 @@ class UniformPagesTest {
     }
 
     @Test
-    fun rejectsInvalidAllocationSizesAndAlignment() {
+    fun rejectsInvalidAllocation() {
         assertThrows(IllegalArgumentException::class.java) { pages(0) }
         assertThrows(IllegalArgumentException::class.java) { pages(alignment = 0) }
         assertThrows(IllegalArgumentException::class.java) { pages(alignment = 3) }
