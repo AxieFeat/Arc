@@ -157,6 +157,12 @@ and 12 immutable descriptor sets. Each program owns a reusable lookup key: on th
 scratch key/array pairs during drawing become zero, replaced by two keys allocated when the programs
 are created. This count excludes the 12 immutable snapshots, which are still required.
 
+Graphics pipelines are keyed by reflected shader inputs. Unused streams do not create a pipeline
+variant, while participating bindings keep their actual stream indices, formats, offsets, strides and
+input rates. If reflection cannot describe the interface safely, the full mesh layout is retained.
+Nine mesh layouts across three shaders required seven native pipelines instead of 20, and seven
+rather than 20 pipeline binds per submission. All 60 output colors matched across three submissions.
+
 Scoped passes record only the first real change to each texture or sampler unit. Closing a nested
 pass restores its parent's values, including unbound units. With 16 populated units, 24 passes and
 64 draws, the test recorded 24 such changes instead of copying and restoring 744 map entries each.
@@ -166,8 +172,8 @@ host. All 192 sampled colors matched across three submissions.
 The runtime compilation fixture builds 16 distinct Arc graphics programs. In three fresh JVMs per
 version on the Linux test host, median program creation dropped from 1.88 s to 0.19 s. The same 32
 native modules contained byte-identical SPIR-V (18,400 bytes), and all 16 output colors matched. This
-measures shader loading, not rendering or steady-state FPS. Across the native integration test, 69
-shaderc results were still compiled and released; compiler creations/releases went from 38 to one.
+measures shader loading, not rendering or steady-state FPS. In that comparison, 69 shaderc
+results were compiled and released in both versions; compiler creations/releases went from 38 to one.
 
 Explicit uniform blocks compare raw and writer updates by byte value. Unchanged bytes keep the published
 buffer even when an earlier submission still reads it. Changed in-flight data gets its own immutable

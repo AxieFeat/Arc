@@ -10,6 +10,7 @@ import arc.vk.graphics.VulkanPass
 import arc.vk.graphics.VulkanPipeline
 import arc.vk.graphics.VulkanPipelineKey
 import arc.vk.graphics.VulkanState
+import arc.vk.graphics.vertex.VulkanVertexInputs
 import arc.vk.graphics.vertex.VulkanVertexLayout
 import arc.vk.util.VkUtils.asLimit
 import arc.vk.graphics.createModule
@@ -30,7 +31,7 @@ internal class VulkanProgram(
     binary: Pair<ByteArray, ByteArray>? = null
 ) : Cleanable {
 
-    private var inputs: Set<Int>? = null
+    private var inputs: VulkanVertexInputs? = null
     private var vertex = VK10.VK_NULL_HANDLE
     private var fragment = VK10.VK_NULL_HANDLE
     private var descriptors = VK10.VK_NULL_HANDLE
@@ -51,7 +52,7 @@ internal class VulkanProgram(
         try {
             checkLimits()
             if (binary != null) {
-                inputs = spirvVertexLocations(ByteBuffer.wrap(binary.first))
+                readInputs(ByteBuffer.wrap(binary.first))
                 vertex = module(binary.first)
                 fragment = module(binary.second)
             } else {
@@ -94,9 +95,14 @@ internal class VulkanProgram(
 
     private fun compile(code: String, kind: Int, stage: String): Long {
         return device.shaders.compile(code, kind, stage, VulkanShaderCompiler.Profile.GRAPHICS) { bytes ->
-            if (kind == Shaderc.shaderc_glsl_vertex_shader) inputs = spirvVertexLocations(bytes)
+            if (kind == Shaderc.shaderc_glsl_vertex_shader) readInputs(bytes)
             MemoryStack.stackPush().use { stack -> device.handle.createModule(stack, bytes) }
         }
+    }
+
+    private fun readInputs(bytes: ByteBuffer) {
+        // Reflection can conservatively decline unfamiliar layouts. Preserve every attribute and binding in that case.
+        inputs = spirvVertexLocations(bytes)?.let(::VulkanVertexInputs)
     }
 
     private fun createLayout(): FrameDescriptorCache.Key? {
@@ -141,20 +147,16 @@ internal class VulkanProgram(
         statistics: GraphicsStatistics? = null
     ): Long {
         val fixedState = state.pipelineState()
+        val active = inputs?.resolve(vertices) ?: vertices
         // Consecutive draws usually differ only in their buffers, textures and uniforms.
         lastKey?.let {
-            val sameInput = it.mode == mode && it.vertices == vertices
+            val sameInput = it.mode == mode && it.vertices == active
             if (sameInput && it.pass === pass && it.state == fixedState) return lastPipeline
         }
 
-        val key = VulkanPipelineKey(pass, vertices, mode, fixedState)
+        val key = VulkanPipelineKey(pass, active, mode, fixedState)
         lastPipeline = pipelines.getOrPut(key) {
-            val active = inputs?.let { locations ->
-                val attributes = vertices.attributes.filter { it.location in locations }
-                key.copy(vertices = vertices.copy(attributes = attributes))
-            } ?: key
-
-            VulkanPipeline.create(device, active, vertex, fragment, layout).also { statistics?.recordGeometryCacheMiss() }
+            VulkanPipeline.create(device, key, vertex, fragment, layout).also { statistics?.recordGeometryCacheMiss() }
         }
         lastKey = key
         return lastPipeline

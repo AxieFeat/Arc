@@ -38,10 +38,10 @@ import org.lwjgl.vulkan.VK10.VK_FORMAT_R8_UNORM
 internal data class VulkanVertexLayout(
     val stride: Int,
     val attributes: List<Attribute>,
-    val bindings: List<Binding> = listOf(Binding(stride, false))
+    val bindings: List<Binding> = listOf(Binding(0, stride, false))
 ) {
 
-    data class Binding(val stride: Int, val instanced: Boolean)
+    data class Binding(val index: Int, val stride: Int, val instanced: Boolean)
 
     data class Attribute(val location: Int, val format: Int, val offset: Int, val binding: Int = 0)
 
@@ -53,7 +53,7 @@ internal data class VulkanVertexLayout(
                 Attribute(it.location, formats.getValue(it.type)[count - 1], it.offset, binding)
             }
         },
-        layout.streams.map { Binding(it.stride, it.rate == VertexInputRate.INSTANCE) }
+        layout.streams.mapIndexed { index, stream -> Binding(index, stream.stride, stream.rate == VertexInputRate.INSTANCE) }
     )
 
     constructor(format: VertexFormat, limits: GeometryCapabilities) : this(VertexLayout(listOf(VertexBinding(format)))) {
@@ -67,7 +67,7 @@ internal data class VulkanVertexLayout(
 
     companion object {
 
-        val EMPTY = VulkanVertexLayout(0, emptyList())
+        val EMPTY = VulkanVertexLayout(0, emptyList(), emptyList())
 
         private val formats = mapOf(
             VertexType.FLOAT to intArrayOf(
