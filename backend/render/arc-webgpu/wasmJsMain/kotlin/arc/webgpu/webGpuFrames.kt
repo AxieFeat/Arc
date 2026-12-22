@@ -3,26 +3,24 @@ package arc.webgpu
 
 /** Frame encoding owns GPU state, but never the CPU-side shader, geometry or image inputs. */
 @Suppress("LongMethod") // Native handles and their exact uniform words stay on the JavaScript side.
-internal fun webGpuFrames(): JsAny = js("""((device, context, pipeline, points, instances, owner, pages) => {
-    const slots = [], recent = new Array(8), offset = new Uint32Array(1);
+internal fun webGpuFrames(): JsAny = js("""((device, context, pipeline, points, instances, owner, pages, cache) => {
+    const slots = [], offset = new Uint32Array(1);
     const values = new Float32Array(4), words = new Uint32Array(values.buffer);
-    let last = null, active = null, index = 0, count = 0, next = 0;
+    let last = null, active = null, index = 0;
     const matches = slot => slot && slot.x === words[0] && slot.y === words[1] && slot.z === words[2] && slot.w === words[3];
     const bind = pass => {
         if (matches(last)) return;
-        let slot;
-        for (let i=0; i<count; ++i) if (matches(recent[i])) { slot = recent[i]; break; }
+        let slot = cache.find(words[0], words[1], words[2], words[3]);
         if (!slot) {
             // Every changed value keeps its own slot until this frame is submitted or discarded.
             if (index === slots.length) slots.push(pages.allocate());
-            slot = slots[index++];
+            slot = slots[index];
             if (!matches(slot)) {
                 device.queue.writeBuffer(slot.buffer, slot.offset, values);
                 slot.x = words[0]; slot.y = words[1]; slot.z = words[2]; slot.w = words[3];
             }
-            recent[next] = slot;
-            next = (next + 1) % recent.length;
-            if (count < recent.length) ++count;
+            ++index;
+            cache.remember(slot);
         }
         offset[0] = slot.offset;
         pass.setBindGroup(0, slot.group, offset, 0, 1);
@@ -40,7 +38,8 @@ internal fun webGpuFrames(): JsAny = js("""((device, context, pipeline, points, 
             pass.setPipeline(pipeline);
             pass.setVertexBuffer(0, points);
             pass.setVertexBuffer(1, instances);
-            index = count = next = 0;
+            index = 0;
+            cache.reset();
             last = null;
             active = {encoder,pass};
         },
@@ -61,7 +60,7 @@ internal fun webGpuFrames(): JsAny = js("""((device, context, pipeline, points, 
         },
         close() {
             active = last = null;
-            recent.fill(null);
+            cache.clear();
             slots.length = 0;
             pages.clear();
             owner.close();
