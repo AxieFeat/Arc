@@ -12,8 +12,7 @@ import org.lwjgl.opengles.GLES31
  */
 internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
 
-    private val viewport = integers(GLES20.GL_VIEWPORT, 4)
-    private val scissor = integers(GLES20.GL_SCISSOR_BOX, 4)
+    private val viewports = GlesViewportState()
     private val sampleCoverage = GLES20.glGetFloat(GLES20.GL_SAMPLE_COVERAGE_VALUE)
     private val sampleInvert = GLES20.glGetInteger(GLES20.GL_SAMPLE_COVERAGE_INVERT) != 0
     private val hasSampleMask = GLES.getCapabilities().GLES31
@@ -44,7 +43,6 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
     private val blendColor = floats(GLES30.GL_BLEND_COLOR, 4)
     private val depthMask = GLES20.glGetInteger(GLES20.GL_DEPTH_WRITEMASK) != 0
     private val depthFunction = GLES20.glGetInteger(GLES20.GL_DEPTH_FUNC)
-    private val depthRange = floats(GLES20.GL_DEPTH_RANGE, 2)
     private val cullFace = GLES20.glGetInteger(GLES20.GL_CULL_FACE_MODE)
     private val frontFace = GLES20.glGetInteger(GLES20.GL_FRONT_FACE)
     private val clearColor = floats(GLES20.GL_COLOR_CLEAR_VALUE, 4)
@@ -89,8 +87,7 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         )
 
         // Raster, blending, depth and stencil state belong to the caller's pass.
-        GLES20.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
-        GLES20.glScissor(scissor[0], scissor[1], scissor[2], scissor[3])
+        viewports.restore()
         enabled.forEachIndexed { index, flag -> glesToggle(CAPABILITIES[index], flag) }
         if (hasSampleMask) glesToggle(GLES31.GL_SAMPLE_MASK, sampleMaskEnabled)
         GLES20.glSampleCoverage(sampleCoverage, sampleInvert)
@@ -102,7 +99,6 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
 
         GLES20.glDepthMask(depthMask)
         GLES20.glDepthFunc(depthFunction)
-        GLES20.glDepthRangef(depthRange[0], depthRange[1])
         GLES20.glCullFace(cullFace)
         GLES20.glFrontFace(frontFace)
 
@@ -121,7 +117,7 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         private const val STENCIL_PASS_INDEX = 6
 
         private val CAPABILITIES = intArrayOf(
-            GLES20.GL_DEPTH_TEST, GLES20.GL_CULL_FACE, GLES20.GL_SCISSOR_TEST,
+            GLES20.GL_DEPTH_TEST, GLES20.GL_CULL_FACE,
             GLES20.GL_STENCIL_TEST, GLES20.GL_POLYGON_OFFSET_FILL, GLES20.GL_DITHER, GLES30.GL_RASTERIZER_DISCARD,
             GLES20.GL_SAMPLE_ALPHA_TO_COVERAGE, GLES20.GL_SAMPLE_COVERAGE,
         )
@@ -150,8 +146,6 @@ internal class GlesRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable 
         )
 
         private fun integers(parameters: IntArray) = IntArray(parameters.size) { GLES20.glGetInteger(parameters[it]) }
-
-        private fun integers(parameter: Int, count: Int) = IntArray(count).also { GLES20.glGetIntegerv(parameter, it) }
 
         private fun floats(parameter: Int, count: Int) = FloatArray(count).also { GLES20.glGetFloatv(parameter, it) }
 
