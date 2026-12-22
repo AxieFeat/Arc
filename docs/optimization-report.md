@@ -319,3 +319,30 @@ fixtures are now an explicit Linux source-verification requirement on
 revisions that include the portable runner, and GL/GLES test compilation
 guards catch earlier missing test dependencies. Seventeen publication
 and source-verification script fixtures passed.
+
+Further measured readback work removes GL/GLES mapped NIO wrappers and the
+temporary binding getter view. Across 1,024 completed 4 KiB reads on each
+of four real Mesa profiles, the final caller-owned readback path allocated
+zero JVM heap bytes (4,210,688 bytes with fresh output arrays). Forty-nine
+GL checks passed on each desktop profile, forty GLES checks and fifteen
+CPU shared checks passed. Borrowed host maps are not unmapped when our map
+fails; owned maps release exactly once even when delivery throws.
+
+For genuinely distinct WebGPU uniforms, aligned dynamic pages reduce
+128 native buffers and bind groups to eight. At the observed 256-byte
+alignment the requested buffer capacity grows from 2,048 to 30,848 bytes,
+while uploaded payload remains 2,048 bytes. Three real 16×8 grid images
+matched every pixel. A 300-frame stress test encoded 38,400 never-repeated
+colors without application waits, then mapped the complete 153,600 RGBA
+bytes once: all matched their frame-specific colors. Native buffer/group
+counts stayed eight and requested capacity stayed 30,848 bytes throughout,
+with no live resource destruction before close. Closing the Kotlin/Wasm
+renderer releases references to native command wrappers even if the
+facade itself remains alive; forced-GC tests confirm wrapper reachability,
+not an additional GPU-memory measurement.
+
+The per-connection controller DSL can dispatch button edges, held buttons
+and analog axes/sticks in declaration order. It never globally registers a
+device or transfers control to a replacement connection. Seven combined
+analog and callback scope tests passed, including neutral analog callbacks
+after disconnect and receiver closure after configuration failure.
