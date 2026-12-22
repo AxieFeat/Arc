@@ -47,6 +47,7 @@ struct Buffer {
     UINT size = 0;
     bool readback = false;
     UINT64 lastWrite = 0;
+    UINT64 contentRevision = 0;
     UINT64 epoch = 0;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
 };
@@ -212,6 +213,9 @@ struct Commands : Surface {
             require(state == D3D12_RESOURCE_STATE_COPY_DEST, "Invalid access to readback memory");
             buffer.lastWrite = submitted + 1;
         } else {
+            // A GPU copy, CPU upload or possible shader write invalidates an indexed BLAS refit.
+            if ((state == D3D12_RESOURCE_STATE_COPY_DEST || state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) &&
+                    buffer.contentRevision != UINT64_MAX) ++buffer.contentRevision;
             // Buffers decay to COMMON between ExecuteCommandLists calls.
             if (buffer.epoch != submitted) buffer.state = D3D12_RESOURCE_STATE_COMMON;
             barrier(buffer.resource.Get(), buffer.state, state);
