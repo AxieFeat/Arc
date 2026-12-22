@@ -1,0 +1,22 @@
+import groovy.json.JsonOutput
+import org.gradle.api.publish.PublishingExtension
+import org.gradle.api.publish.maven.MavenPublication
+
+// Count declarations, not just files: skipping an entire platform must not produce a green preflight.
+gradle.projectsEvaluated {
+    if (gradle.parent != null) return
+    def location = System.getProperty('maven.repo.local')
+    if (!location || !new File(location).absolute) throw new GradleException('Pass an isolated, absolute -Dmaven.repo.local staging directory')
+    def coordinates = gradle.rootProject.allprojects.collectMany { project ->
+        def publishing = project.extensions.findByType(PublishingExtension)
+        publishing == null ? [] : publishing.publications.withType(MavenPublication).collect {
+            [group: it.groupId, module: it.artifactId, version: it.version]
+        }
+    }
+    gradle.rootProject.tasks.register('writeArcPublicationManifest') {
+        def manifest = new File(location, 'arc-publications.json')
+        inputs.property('coordinates', JsonOutput.toJson(coordinates))
+        outputs.file(manifest)
+        doLast { manifest.text = JsonOutput.toJson(coordinates) }
+    }
+}
