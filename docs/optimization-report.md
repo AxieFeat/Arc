@@ -265,3 +265,57 @@ source-verification script tests passed.
   refreshed lazily only if classified containment is used, so ordinary
   binary culling avoids the extra work. Camera validation is correctness
   work; its cost is not presented as a speedup.
+
+## Tenth integration milestone
+
+- Runtime Vulkan shader compilation retains a lazy per-device shaderc
+  compiler and scoped options. Sixteen genuinely distinct graphics programs
+  built in a median 1,884→187 ms on this Linux software-driver host, across
+  three fresh JVMs per version. All 32 compiled SPIR-V modules (18,400 B)
+  were byte-identical; all 16 colors matched. For the complete tested
+  application lifetime compiler init/free 38→1 and options 30→2; all
+  69 compiler results freed. Thirty-three actual Vulkan checks cover compute
+  and procedural modules, failure retry, and teardown. No physical GPU
+  throughput or runtime rendering FPS is inferred.
+- Caller-owned `GraphicsBuffer.readInto` is implemented directly on GL,
+  GLES, Vulkan and Direct3D. In 1,024 completed 4 KiB reads on GL, JVM
+  bytes allocated 4,276,224→65,536 on DSA, and 4,333,568→122,880 on
+  legacy/ES (4,112 bytes saved per read); invalid and zero requests emit
+  no GL calls and finished fences are not waited again. On Vulkan, 128
+  native 1 KiB reads eliminate all 128 temporary arrays (131,072 B payload),
+  preserving buffers and guard bytes. On Direct3D, 10,000 real checked-JNI
+  recorder reads into reused 4 KiB output reduced JVM allocations
+  41,120,128→128 bytes, zero native heap bytes and exactly one unmap per
+  successful read. Both real Windows bridges cross-linked. Portable
+  native range tests and real-module Kotlin tests cover bounds, zero
+  requests, submit order, guard bytes and the void cleanup path.
+- WebGPU retains uniforms and bind groups only while they are valid
+  for the frame. Real Chromium/SwiftShader rendered 2,000 visible draws
+  per frame for three frames. The first frame used two GPU uniform buffers,
+  groups, writes and binds instead of 2,002 of each; subsequent frames
+  needed zero queue writes and two binds. All 128 actual mapped image
+  pixels per frame matched. The device/abort/error listeners no longer
+  retain upload source arrays and canvas data: forced GC with the live
+  renderer collected 262,340 previously retained input bytes. External
+  images and videos now use their intrinsic source dimensions; all three
+  real 4×2 texture readbacks matched, including a formerly cropped
+  2×1 HTML layout and previously rejected larger layout and VideoFrame.
+  Twenty-one actual Kotlin/Wasm browser tests passed.
+- Embedded draw-buffer state now restores independent blend values on
+  ES3.2 core, EXT and OES routes, preserving the global fallback, and
+  viewport arrays restore fractional coordinates and depth/scissor values
+  where supported. GL/ES default element-buffer binding is restored even
+  when initially zero without mutating unrelated named VAOs. Real native
+  focused tests previously failed and passed after the fixes.
+- Four typed gamepad analog checks passed: optional continuous rescaled
+  dead zones, radial unit-circle movement, nonnegative triggers and
+  neutral nonfinite input. Per-device identity and raw samples remain
+  unchanged.
+
+The actual Gradle wrapper verified the JSpecify compiler fix for both GL
+suites: all 65 opted-in real Mesa tests passed after compiling each suite,
+zero skips. The newer integrated runtime matrix is in progress. Native
+fixtures are now an explicit Linux source-verification requirement on
+revisions that include the portable runner, and GL/GLES test compilation
+guards catch earlier missing test dependencies. Seventeen publication
+and source-verification script fixtures passed.
