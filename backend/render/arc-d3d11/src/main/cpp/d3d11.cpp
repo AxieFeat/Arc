@@ -313,7 +313,7 @@ struct Device : Surface {
         return states.emplace(key, std::move(s)).first->second;
     }
 
-    void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
+    void draw(const Draw& d, std::span<const Attribute> layout, const Constants& data) {
         auto& p = programs.at(d.program);
         auto& target = textures.at(d.target);
         auto& s = state(d.state);
@@ -364,7 +364,7 @@ struct Device : Surface {
         kernels.emplace(id, std::move(result));
     }
 
-    void dispatch(UINT id, const UINT* groups, const std::vector<Storage>& slots, const Constants& data) {
+    void dispatch(UINT id, const UINT* groups, std::span<const Storage> slots, const Constants& data) {
         constexpr unsigned capacity = D3D11_PS_CS_UAV_REGISTER_COUNT;
         require(!slots.empty() && slots.size() <= capacity, "Invalid D3D11 compute slot count");
         auto* kernel = kernels.at(id).Get();

@@ -251,13 +251,13 @@ struct Device : Rays {
         }
     }
 
-    ID3D12PipelineState* state(const Draw& d, const std::vector<Attribute>& layout, bool depth) {
+    ID3D12PipelineState* state(const Draw& d, std::span<const Attribute> layout, bool depth) {
         auto& program = programs.at(d.program);
         static_assert(sizeof(Attribute) == 5 * sizeof(UINT)); // The bridge packet is five contiguous 32-bit words.
         const auto topology = d.topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || d.topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP
             ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         const auto effective = RasterPipelineState::of(d.state, topology, d.linear != 0, depth);
-        const RasterPipelineView view{effective, std::as_bytes(std::span(layout))};
+        const RasterPipelineView view{effective, std::as_bytes(layout)};
         return program.pipelines.resolve(view, [&] {
             auto inputs = elements<D3D12_INPUT_ELEMENT_DESC>(layout);
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
@@ -311,7 +311,7 @@ struct Device : Rays {
         graphicsTable(1, slot);
     }
 
-    void draw(const Draw& d, const std::vector<Attribute>& layout, const Constants& data) {
+    void draw(const Draw& d, std::span<const Attribute> layout, const Constants& data) {
         auto& target = textures.at(d.target);
         require(target.rtv != nullptr, "Drawing requires a render target");
         transition(target, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -376,7 +376,7 @@ struct Device : Rays {
         kernels.emplace(id, std::move(result));
     }
 
-    void dispatch(UINT id, const UINT* groups, const std::vector<Storage>& slots, const Constants& data) {
+    void dispatch(UINT id, const UINT* groups, std::span<const Storage> slots, const Constants& data) {
         require(frame && !slots.empty() && slots.size() <= ComputeUavTables::width, "Invalid D3D12 compute bindings");
         auto* pipeline = kernels.at(id).Get();
         std::array<Buffer*, ComputeUavTables::width> bound{};

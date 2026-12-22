@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <span>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -140,7 +141,7 @@ struct Storage {
 using Constants = std::array<float, 48>;
 
 template<class Element>
-std::vector<Element> elements(const std::vector<Attribute>& attributes) {
+std::vector<Element> elements(std::span<const Attribute> attributes) {
     std::vector<Element> result;
     result.reserve(attributes.size());
     for (const auto& a : attributes) {
