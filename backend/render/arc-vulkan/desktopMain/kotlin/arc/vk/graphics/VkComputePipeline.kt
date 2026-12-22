@@ -41,7 +41,7 @@ internal class VkComputePipeline(
         require(bindings.count { !it.image && !it.sampled } <= context.capabilities.maxStorageBuffers)
         require(bindings.count { it.sampled } <= context.capabilities.maxTextureUnits)
         MemoryStack.stackPush().use { stack ->
-            val shader = device.handle.computeModule(stack, source)
+            val shader = device.computeModule(stack, source)
             try {
                 createLayout(stack)
                 val info = VkComputePipelineCreateInfo.calloc(1, stack).`sType$Default`().layout(layout)

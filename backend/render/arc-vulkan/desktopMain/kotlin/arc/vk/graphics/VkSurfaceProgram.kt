@@ -74,7 +74,7 @@ internal class VkSurfaceProgram(stages: SurfaceStages, data: SurfaceData) : VkRe
             }
             MemoryStack.stackPush().use { stack ->
                 table.create(stack)
-                kernel = VkSurfaceCompiler(device.handle, stack).compile(stages, data.kernel, table.layout, modules)
+                kernel = VkSurfaceCompiler(device, stack).compile(stages, data.kernel, table.layout, modules)
             }
             device.track(this)
         } catch (failure: Throwable) {

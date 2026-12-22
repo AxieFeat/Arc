@@ -36,8 +36,9 @@ class VulkanRenderTest {
         ArcRuntime.configure {
             window(driver)
             graphics(Vulkan)
-            // Negotiate raw driver interop when available; the ordinary rendering checks also run without it.
+            // Exercise available raw interop and procedural stages without requiring either for ordinary rendering checks.
             feature("rayQuery") { it.rayQuery }
+            feature("surfaceStages") { it.stages.procedural }
         }
 
         val application = Application.find()
@@ -52,6 +53,8 @@ class VulkanRenderTest {
             assertEquals(VertexFormatElement.POSITION.size, format.getElementOffset(VertexUsage.COLOR))
             assertThrows(IllegalArgumentException::class.java) { context.bindTexture(null, context.capabilities.maxTextureUnits) }
 
+            VulkanCompilerChecks.verify(application)
+            VulkanProceduralChecks.verify(application)
             VulkanBufferChecks.copyUpdatedRanges(context)
             VulkanReadIntoChecks.verify(context)
             VulkanUploadChecks.verify(context)

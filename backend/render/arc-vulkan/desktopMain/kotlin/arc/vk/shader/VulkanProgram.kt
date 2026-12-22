@@ -55,26 +55,8 @@ internal class VulkanProgram(
                 vertex = module(binary.first)
                 fragment = module(binary.second)
             } else {
-                val compiler = Shaderc.shaderc_compiler_initialize()
-                check(compiler != 0L) { "Could not initialize shaderc" }
-                try {
-                    val options = Shaderc.shaderc_compile_options_initialize()
-                    check(options != 0L) { "Could not initialize shaderc options" }
-                    try {
-                        Shaderc.shaderc_compile_options_set_auto_map_locations(options, true)
-                        Shaderc.shaderc_compile_options_set_optimization_level(options, Shaderc.shaderc_optimization_level_performance)
-                        Shaderc.shaderc_compile_options_set_target_env(
-                            options, Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_1
-                        )
-
-                        vertex = compile(compiler, options, source.vertexCode, Shaderc.shaderc_glsl_vertex_shader, "vertex")
-                        fragment = compile(compiler, options, source.fragmentCode, Shaderc.shaderc_glsl_fragment_shader, "fragment")
-                    } finally {
-                        Shaderc.shaderc_compile_options_release(options)
-                    }
-                } finally {
-                    Shaderc.shaderc_compiler_release(compiler)
-                }
+                vertex = compile(source.vertexCode, Shaderc.shaderc_glsl_vertex_shader, "vertex")
+                fragment = compile(source.fragmentCode, Shaderc.shaderc_glsl_fragment_shader, "fragment")
             }
             descriptorKey = createLayout()
         } catch (failure: Throwable) {
@@ -110,21 +92,10 @@ internal class VulkanProgram(
         require(units.size + buffers + storage.size < limits.maxPerStageResources().asLimit()) { "Too many shader resources" }
     }
 
-    private fun compile(compiler: Long, options: Long, code: String, kind: Int, stage: String): Long {
-        val compiled = Shaderc.shaderc_compile_into_spv(compiler, code, kind, stage, "main", options)
-        check(compiled != 0L) { "Failed to compile $stage shader" }
-        try {
-            check(Shaderc.shaderc_result_get_compilation_status(compiled) == Shaderc.shaderc_compilation_status_success) {
-                "Failed to compile $stage shader: ${Shaderc.shaderc_result_get_error_message(compiled)}"
-            }
-
-            MemoryStack.stackPush().use { stack ->
-                val bytes = checkNotNull(Shaderc.shaderc_result_get_bytes(compiled))
-                if (kind == Shaderc.shaderc_glsl_vertex_shader) inputs = spirvVertexLocations(bytes)
-                return device.handle.createModule(stack, bytes)
-            }
-        } finally {
-            Shaderc.shaderc_result_release(compiled)
+    private fun compile(code: String, kind: Int, stage: String): Long {
+        return device.shaders.compile(code, kind, stage, VulkanShaderCompiler.Profile.GRAPHICS) { bytes ->
+            if (kind == Shaderc.shaderc_glsl_vertex_shader) inputs = spirvVertexLocations(bytes)
+            MemoryStack.stackPush().use { stack -> device.handle.createModule(stack, bytes) }
         }
     }
 
