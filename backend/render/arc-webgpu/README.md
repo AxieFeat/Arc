@@ -20,4 +20,6 @@ When the browser exposes `GPUCanvasContext.getConfiguration()`, a host change to
 
 HTML image uploads use `naturalWidth`/`naturalHeight`, video elements use the intrinsic video size, and `VideoFrame` uses its display size. Changing an element's layout width or height does not crop or enlarge the texture. Missing pixels and dimensions above the device limit are rejected. See the [WebGPU external-image dimensions](https://www.w3.org/TR/webgpu/#external-source-dimensions).
 
+Both browser backends stage CPU RGBA8 and vertex streams into independent typed arrays. Large meshes (at least 32,768 float words on a little-endian host) use a bounded, 16 KiB Wasm scratch block; each chunk is copied out before the scratch is reused. The Wasm runtime can retain grown linear-memory pages. Smaller streams do not need linear-memory growth for this conversion. If the runtime cannot allocate scratch, large meshes use the same four-word path. Raw float words, including signed zero and NaN payloads, are preserved.
+
 Run `./gradlew :arc-webgpu:wasmJsBrowserTest` for the Kotlin/Wasm contracts. The browser test checks real compute-to-raster pixels against CPU colors and counts color-staging allocations; the Linux headless launcher uses SwiftShader. Recording-device tests also check device limits, frame boundaries, exact submitted constant words and canvas ownership.
