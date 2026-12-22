@@ -15,7 +15,7 @@ abstract class AbstractGraphicsBuffer(
     final override val usage = description.usage
     final override val memoryUsage = description.memoryUsage
 
-    private val spans = mutableListOf<LongRange>()
+    private val initialized = InitializedByteRanges()
     private var closed = false
 
     protected fun checkOpen() {
@@ -30,25 +30,14 @@ abstract class AbstractGraphicsBuffer(
 
     final override fun requireInitialized(offset: Long, bytes: Long) {
         validate(offset, bytes)
-        require(bytes == 0L || spans.any { offset >= it.first && offset + bytes - 1 <= it.last }) {
+        require(initialized.contains(offset, offset + bytes)) {
             "Uninitialized buffer range at $offset ($bytes bytes)"
         }
     }
 
     protected fun mark(offset: Long, bytes: Long) {
         validate(offset, bytes)
-        var start = offset
-        var end = offset + bytes
-        for (i in spans.indices.reversed()) {
-            val span = spans[i]
-            if (start >= span.first && end <= span.last + 1) return
-            if (start > span.last + 1 || end < span.first) continue
-
-            start = minOf(start, span.first)
-            end = maxOf(end, span.last + 1)
-            spans.removeAt(i)
-        }
-        spans.add(start until end)
+        initialized.add(offset, offset + bytes)
     }
 
     final override fun write(data: PlatformBuffer, offset: Long, bytes: Int) {
