@@ -12,7 +12,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 class IndexedScissorTest {
 
     @Test
-    fun resolveDoesNotChangeOtherViewportScissors() = withPbuffer {
+    fun preservesOtherScissors() = withPbuffer {
         assumeTrue(NativeGl.glGetInteger(NativeGl.GL_MAX_SAMPLES) >= 2)
         val target = AttachmentStore(Attachment(4, 4, depthStencil = false, samples = 2))
         try {
