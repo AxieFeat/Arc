@@ -19,3 +19,25 @@ These rules apply to the entire repository. Read this document, the nearest exis
 - Keep shader layout/packing, matrix and coordinate conventions, clip/depth conventions, UVs, winding, pixel formats and color spaces consistent with the relevant backend; document differences. Use the existing render contracts instead of bypassing them. Do not silently fake unsupported GPU operations.
 - Add focused regression tests in the module's actual source-set convention. Include boundary/failure cases and resource cleanup where relevant. Use deterministic CPU tests where hardware is unavailable, and label GPU/platform-specific tests that were not run. Preserve existing demos and entry points; do not break or weaken existing tests.
 - Work in a dedicated local worktree/branch. Keep changes scoped to assigned files/modules and coordinate any shared API changes with the integrator first. Never edit unrelated files, generated binaries, credentials, CI publication settings, or user changes. No remote pushes, publications, tags, force operations or releases. Commit small cohesive changes with clear English messages; report commit SHA, changed behavior, tests actually run and any blockers. The integrator merges onto feat/optimization and runs cross-module checks. Fix real bugs and gaps, not cosmetic churn or speculative feature bloat.
+
+## Exact checked-in style overrides (audit checklist)
+
+The rule names below are the project's explicit Detekt overrides, not a replacement for Detekt's defaults. Preserve both shared and per-module configurations; the current values are:
+
+| Rule set | Explicit project choices |
+| --- | --- |
+| Comments | DeprecatedBlockTag, EndOfSentenceFormat, KDocReferencesNonPublicProperty, OutdatedDocumentation active; constructor-property @param allowed. |
+| Complexity | MethodOverloading, NestedScopeFunctions, ReplaceSafeCallChainWithRun and StringLiteralDuplication active. LabeledExpression and NestedBlockDepth disabled. LargeClass and StringLiteralDuplication ignore Catalogue; TooManyFunctions ignores overrides. |
+| Coroutines | GlobalCoroutineUsage and SuspendFunWithCoroutineScopeReceiver active. |
+| Exceptions | NotImplementedDeclaration, ObjectExtendsThrowable and ThrowingExceptionInMain active; TooGenericExceptionCaught and TooGenericExceptionThrown disabled. |
+| Naming | EnumNaming uses `[A-Z0-9_]+`. FunctionMaxLength, FunctionMinLength (minimum 2), LambdaParameterNaming, NonBooleanPropertyPrefixedWithIs, VariableMaxLength and VariableMinLength active; MemberNameEqualsClassName disabled. |
+| Performance | CouldBeSequence active; apply with judgment in hot paths rather than creating needless sequence objects. |
+| Potential bugs | CastToNullableType, Deprecation, DontDowncastCollectionTypes, ElseCaseInsteadOfExhaustiveWhen, ImplicitUnitReturnType (explicit Unit not allowed on expression bodies), LateinitUsage, MissingPackageDeclaration, NullableToStringCall, UnconditionalJumpStatementInLoop active. |
+| Style (structure) | CanBeNonNullable, CascadingCallWrapping, ClassOrdering, CollapsibleIfStatements, DataClassShouldBeImmutable, DestructuringDeclarationWithTooManyEntries (max 3), EqualsOnSignatureLine, MandatoryBracesLoops, MultilineLambdaItParameter, NullableBooleanCheck, BracesOnWhenStatements, RedundantExplicitType, RedundantHigherOrderMapUsage, SpacingBetweenPackageAndImports, ThrowsCount (max 4) and UntilInsteadOfRangeTo active or configured. |
+| Style (cleanup) | ForbiddenVoid (generics excluded), MaxLineLength (150, comments excluded), NoTabs, TrailingWhitespace, UnnecessaryAnnotationUseSiteTarget, UnnecessaryBackticks, UnnecessaryInnerClass, UnnecessaryLet, UnusedImports, UseEmptyCounterpart, UseIfEmptyOrIfBlank and UseIfInsteadOfWhen active. ForbiddenComment, BracesOnIfStatements, ReturnCount and UseCheckOrError disabled. |
+| MagicNumber | Enabled; ignore enums, ranges, named arguments, property and local variable declarations, annotations and `**/test/**`. Allowed literal list: -3, -2, -1, -0.5, 0, 0.5, 1, 2, 3, 4, 8, 16, 32, 64, 90, 99, 180, 360. Use names for other meaningful constants at actual use sites. |
+| Core-specific documentation | UndocumentedPublicClass, UndocumentedPublicFunction and UndocumentedPublicProperty enabled; test paths excluded; ApiStatus.Internal and InternalApi ignored, default companion ignored for classes, Catalogue ignored for properties. |
+| Core-specific complexity | LongParameterList function and constructor threshold 8, MethodOverloading threshold 20, TooManyFunctions threshold 30 in files and 40 in interfaces, with overridden functions ignored. |
+| Tool settings | Configuration validation on, warningsAsErrors false; processors, console reports and output reports active; text and SARIF reports excluded. |
+
+EditorConfig controls all file formats, including IntelliJ continuation indent 8 and smart tabs flag, while the actual indent style is spaces. Preserve local naming, documentation and annotations even where a rule is not explicitly enabled. If a checked-in tool config changes intentionally in a later revision, update this checklist to match it.
