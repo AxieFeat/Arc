@@ -2,6 +2,7 @@ package arc.vk.device
 
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.vulkan.KHRPortabilitySubset.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
+import org.lwjgl.vulkan.VK10.VK_POLYGON_MODE_POINT
 import org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN
 import org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceFeatures2
 import org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2
@@ -13,7 +14,11 @@ import org.lwjgl.vulkan.VkPhysicalDevicePortabilitySubsetPropertiesKHR
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2
 
 /** Physical-device restrictions that apply only when VK_KHR_portability_subset is present. */
-internal data class VulkanGeometryPortability(val minVertexStrideAlignment: Int, val triangleFans: Boolean) {
+internal data class VulkanGeometryPortability(
+    val minVertexStrideAlignment: Int,
+    val triangleFans: Boolean,
+    val pointPolygons: Boolean
+) {
 
     init {
         require(minVertexStrideAlignment > 0 && minVertexStrideAlignment.countOneBits() == 1) {
@@ -33,8 +38,17 @@ internal data class VulkanGeometryPortability(val minVertexStrideAlignment: Int,
         }
     }
 
+    fun requirePolygonMode(mode: Int, discard: Boolean) {
+        require(pointPolygons || discard || mode != VK_POLYGON_MODE_POINT) {
+            "This Vulkan device does not support point polygon rasterization"
+        }
+    }
+
     fun enable(stack: MemoryStack, info: VkDeviceCreateInfo) {
-        info.pNext(VkPhysicalDevicePortabilitySubsetFeaturesKHR.calloc(stack).`sType$Default`().triangleFans(triangleFans))
+        val features = VkPhysicalDevicePortabilitySubsetFeaturesKHR.calloc(stack).`sType$Default`()
+            .triangleFans(triangleFans)
+            .pointPolygons(pointPolygons)
+        info.pNext(features)
     }
 
     companion object {
@@ -46,7 +60,7 @@ internal data class VulkanGeometryPortability(val minVertexStrideAlignment: Int,
             vkGetPhysicalDeviceProperties2(device, VkPhysicalDeviceProperties2.calloc(stack).`sType$Default`().pNext(properties))
             val features = VkPhysicalDevicePortabilitySubsetFeaturesKHR.calloc(stack).`sType$Default`()
             vkGetPhysicalDeviceFeatures2(device, VkPhysicalDeviceFeatures2.calloc(stack).`sType$Default`().pNext(features))
-            return VulkanGeometryPortability(properties.minVertexInputBindingStrideAlignment(), features.triangleFans())
+            return VulkanGeometryPortability(properties.minVertexInputBindingStrideAlignment(), features.triangleFans(), features.pointPolygons())
         }
     }
 }

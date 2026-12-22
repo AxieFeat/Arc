@@ -5,11 +5,12 @@ The device must support RGBA8 rendering, a depth/stencil attachment and a blit t
 
 Devices advertising `VK_KHR_portability_subset` (such as MoltenVK) report their own
 [vertex stride alignment](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDevicePortabilitySubsetPropertiesKHR.html)
-and [triangle fan support](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDevicePortabilitySubsetFeaturesKHR.html).
-Arc enables triangle fans only when supported and rejects unsupported fans or misaligned active
-vertex streams before native pipeline creation. Pad the vertex records to the reported alignment
-or use a triangle list when fans are unavailable. These checks cover primitive assembly and vertex
-input only. Conformant Vulkan devices keep the ordinary rules.
+and [triangle fan and point polygon support](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDevicePortabilitySubsetFeaturesKHR.html).
+Arc enables the two features independently. It rejects unsupported fans, point rasterization or
+misaligned active streams before native pipeline creation. A device can support wireframe without
+supporting point polygons. Pad records to the reported stride alignment, and use a triangle list
+when fans are unavailable. These checks do not imply support for other optional subset features.
+Conformant Vulkan devices keep the ordinary rules.
 
 ## Run the demo
 
