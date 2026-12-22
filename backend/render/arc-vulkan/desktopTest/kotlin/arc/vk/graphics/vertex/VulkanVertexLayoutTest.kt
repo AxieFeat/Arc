@@ -24,7 +24,7 @@ class VulkanVertexLayoutTest {
     }
 
     @Test
-    fun legacyAndMultiStreamPathsFetchTheSameNormalWidth() {
+    fun matchesLegacyNormalWidth() {
         val format = VertexFormat.builder().add(VertexFormatElement.NORMAL).add(VertexFormatElement.PADDING).build()
         assertFormat(format, VK_FORMAT_R8G8B8A8_SNORM)
 
@@ -47,7 +47,7 @@ class VulkanVertexLayoutTest {
     }
 
     @Test
-    fun rejectsInvalidAttributesBeforeCreatingABuffer() {
+    fun validatesBeforeAllocating() {
         val format = VertexFormat.builder().add(VertexFormatElement.POSITION).build()
         val outOfBounds = object : VertexFormat by format {
             override fun getOffset(index: Int) = 4

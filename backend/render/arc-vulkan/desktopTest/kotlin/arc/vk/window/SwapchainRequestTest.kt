@@ -13,13 +13,13 @@ class SwapchainRequestTest {
     private val request = SwapchainRequest(metrics, vsync = true)
 
     @Test
-    fun variableExtentUsesDrawablePixelsNotLogicalWindowUnits() {
+    fun usesDrawableExtent() {
         assertEquals(1600, request.width(-1, 1, 4096))
         assertEquals(1200, request.height(-1, 1, 4096))
     }
 
     @Test
-    fun fixedAndClampedExtentsDoNotInvalidateAnUnchangedRequest() {
+    fun retainsUnchangedRequest() {
         assertEquals(1280, request.width(1280, 1, 4096))
         assertEquals(768, request.height(-1, 1, 768))
         assertTrue(request.matches(metrics, true))
@@ -27,7 +27,7 @@ class SwapchainRequestTest {
     }
 
     @Test
-    fun resizeScaleAndVsyncChangesInvalidateTheRequest() {
+    fun detectsSwapchainChanges() {
         assertFalse(request.matches(metrics.copy(framebufferWidth = 1200), true))
         assertFalse(request.matches(metrics.copy(framebufferHeight = 600), true))
         assertFalse(request.matches(metrics, false))

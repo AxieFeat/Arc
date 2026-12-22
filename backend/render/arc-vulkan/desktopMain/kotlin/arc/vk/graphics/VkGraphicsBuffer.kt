@@ -7,10 +7,15 @@ import arc.graphics.BufferUsage
 import arc.graphics.MemoryUsage
 import arc.vk.device.VulkanBuffer
 import com.ditchoom.buffer.PlatformBuffer
+import org.lwjgl.system.MemoryStack
+import org.lwjgl.vulkan.VK10 as VK
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_INDEX_BUFFER_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_DST_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_TRANSFER_SRC_BIT
 import org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
+import org.lwjgl.vulkan.VkBufferCopy
+import org.lwjgl.vulkan.VkBufferMemoryBarrier
+import org.lwjgl.vulkan.VkCommandBuffer
 
 internal class VkGraphicsBuffer(
     owner: VkGraphicsDevice,
@@ -91,7 +96,7 @@ internal class VkGraphicsBuffer(
         if (pending.isNotEmpty()) {
             val frame = context.transferFrame
             for ((staging, offset) in pending) {
-                frame.command.copyBuffer(staging.handle, 0, null, storage.handle, offset.toLong(), copyScope, staging.size.toLong())
+                frame.command.copyFrom(staging.handle, 0, null, offset.toLong(), staging.size.toLong())
                 gpu.defer(staging::cleanup)
             }
             pending.clear()
@@ -103,7 +108,11 @@ internal class VkGraphicsBuffer(
     override fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long) {
         val frame = context.transferFrame
         val target = destination as VkGraphicsBuffer
-        frame.command.copyBuffer(useHandle(), sourceOffset, copyScope, target.useHandle(), destinationOffset, target.copyScope, bytes)
+        val source = useHandle()
+        target.useHandle() // Flush pending target uploads and mark both allocations in use before recording the copy.
+        with(target) {
+            frame.command.copyFrom(source, sourceOffset, this@VkGraphicsBuffer.copyScope, destinationOffset, bytes)
+        }
         if (target.memoryUsage == MemoryUsage.READBACK) target.readback = frame
     }
 
@@ -112,6 +121,40 @@ internal class VkGraphicsBuffer(
         check(checkNotNull(readback).complete(lastUse, true))
         storage.invalidate()
         return ByteArray(bytes).also { storage.mapped.get(offset, it) }
+    }
+
+    /** A null source scope denotes newly flushed staging memory, visible to the device on queue submission. */
+    private fun VkCommandBuffer.copyFrom(
+        source: Long,
+        sourceOffset: Long,
+        sourceScope: VulkanBufferScope?,
+        destinationOffset: Long,
+        bytes: Long
+    ) {
+        val destination = storage.handle
+        MemoryStack.stackPush().use { stack ->
+            val barriers = VkBufferMemoryBarrier.calloc(if (sourceScope == null) 1 else 2, stack)
+            val target = barriers[0].range(destination, destinationOffset, bytes)
+            target.srcAccessMask(copyScope.writes).dstAccessMask(VK.VK_ACCESS_TRANSFER_WRITE_BIT)
+            if (sourceScope != null) {
+                barriers[1]
+                    .range(source, sourceOffset, bytes)
+                    .srcAccessMask(sourceScope.writes)
+                    .dstAccessMask(VK.VK_ACCESS_TRANSFER_READ_BIT)
+            }
+
+            // Include readers in the execution scopes so their reads finish before the same bytes are overwritten.
+            val transferStages = copyScope.stages or (sourceScope?.stages ?: 0)
+            VK.vkCmdPipelineBarrier(this, transferStages, VK.VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, barriers, null)
+
+            val region = VkBufferCopy.calloc(1, stack).srcOffset(sourceOffset).dstOffset(destinationOffset).size(bytes)
+            VK.vkCmdCopyBuffer(this, source, destination, region)
+
+            // Only the destination needs visibility; a later writer of the source needs execution ordering only.
+            target.srcAccessMask(VK.VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(copyScope.access)
+            barriers.limit(1)
+            VK.vkCmdPipelineBarrier(this, VK.VK_PIPELINE_STAGE_TRANSFER_BIT, transferStages, 0, null, barriers, null)
+        }
     }
 
     private fun discardPending() {
@@ -124,4 +167,13 @@ internal class VkGraphicsBuffer(
         discardPending()
         gpu.release(this, storage::cleanup)
     }
+}
+
+private fun VkBufferMemoryBarrier.range(buffer: Long, offset: Long, bytes: Long): VkBufferMemoryBarrier {
+    return `sType$Default`()
+        .srcQueueFamilyIndex(VK.VK_QUEUE_FAMILY_IGNORED)
+        .dstQueueFamilyIndex(VK.VK_QUEUE_FAMILY_IGNORED)
+        .buffer(buffer)
+        .offset(offset)
+        .size(bytes)
 }

@@ -17,24 +17,8 @@ internal class VulkanBufferScope private constructor(val stages: Int, val access
             var stages = VK.VK_PIPELINE_STAGE_TRANSFER_BIT
             var access = VK.VK_ACCESS_TRANSFER_WRITE_BIT
             for (use in usage) {
-                stages = stages or when (use) {
-                    BufferUsage.TRANSFER_SOURCE, BufferUsage.TRANSFER_DESTINATION -> VK.VK_PIPELINE_STAGE_TRANSFER_BIT
-                    BufferUsage.VERTEX, BufferUsage.INDEX -> VK.VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
-                    BufferUsage.INDIRECT -> VK.VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT
-                    BufferUsage.ACCELERATION_STRUCTURE_INPUT -> VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
-                    // A storage buffer may be bound in graphics, compute or optional ray shader stages.
-                    BufferUsage.UNIFORM, BufferUsage.STORAGE -> VK.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
-                }
-                access = access or when (use) {
-                    BufferUsage.TRANSFER_SOURCE -> VK.VK_ACCESS_TRANSFER_READ_BIT
-                    BufferUsage.TRANSFER_DESTINATION -> VK.VK_ACCESS_TRANSFER_WRITE_BIT
-                    BufferUsage.VERTEX -> VK.VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
-                    BufferUsage.INDEX -> VK.VK_ACCESS_INDEX_READ_BIT
-                    BufferUsage.INDIRECT -> VK.VK_ACCESS_INDIRECT_COMMAND_READ_BIT
-                    BufferUsage.ACCELERATION_STRUCTURE_INPUT -> VK.VK_ACCESS_SHADER_READ_BIT
-                    BufferUsage.UNIFORM -> VK.VK_ACCESS_UNIFORM_READ_BIT
-                    BufferUsage.STORAGE -> VK.VK_ACCESS_SHADER_READ_BIT or VK.VK_ACCESS_SHADER_WRITE_BIT
-                }
+                stages = stages or use.pipelineStages
+                access = access or use.accessMask
             }
             if (memoryUsage == MemoryUsage.READBACK) {
                 stages = stages or VK.VK_PIPELINE_STAGE_HOST_BIT
@@ -44,3 +28,25 @@ internal class VulkanBufferScope private constructor(val stages: Int, val access
         }
     }
 }
+
+private val BufferUsage.pipelineStages: Int
+    get() = when (this) {
+        BufferUsage.TRANSFER_SOURCE, BufferUsage.TRANSFER_DESTINATION -> VK.VK_PIPELINE_STAGE_TRANSFER_BIT
+        BufferUsage.VERTEX, BufferUsage.INDEX -> VK.VK_PIPELINE_STAGE_VERTEX_INPUT_BIT
+        BufferUsage.INDIRECT -> VK.VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT
+        BufferUsage.ACCELERATION_STRUCTURE_INPUT -> VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR
+        // A storage buffer may be bound in graphics, compute or optional ray shader stages.
+        BufferUsage.UNIFORM, BufferUsage.STORAGE -> VK.VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+    }
+
+private val BufferUsage.accessMask: Int
+    get() = when (this) {
+        BufferUsage.TRANSFER_SOURCE -> VK.VK_ACCESS_TRANSFER_READ_BIT
+        BufferUsage.TRANSFER_DESTINATION -> VK.VK_ACCESS_TRANSFER_WRITE_BIT
+        BufferUsage.VERTEX -> VK.VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT
+        BufferUsage.INDEX -> VK.VK_ACCESS_INDEX_READ_BIT
+        BufferUsage.INDIRECT -> VK.VK_ACCESS_INDIRECT_COMMAND_READ_BIT
+        BufferUsage.ACCELERATION_STRUCTURE_INPUT -> VK.VK_ACCESS_SHADER_READ_BIT
+        BufferUsage.UNIFORM -> VK.VK_ACCESS_UNIFORM_READ_BIT
+        BufferUsage.STORAGE -> VK.VK_ACCESS_SHADER_READ_BIT or VK.VK_ACCESS_SHADER_WRITE_BIT
+    }
