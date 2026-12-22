@@ -26,11 +26,16 @@ import org.lwjgl.openal.AL10.alSourcef
 import org.lwjgl.openal.AL10.alSourcei
 import java.nio.ShortBuffer
 
-internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
+internal class AlSound private constructor(upload: (Int) -> Unit) : Sound {
+
+    constructor(pcm: ShortBuffer, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
+
+    constructor(pcm: ShortArray, format: Int, sampleRate: Int) : this({ buffer -> alBufferData(buffer, format, pcm, sampleRate) })
 
     private var buffer = 0
     private var source = 0
     private var onEnd: (Sound.() -> Unit)? = null
+    private var playback = 0L
 
     @Volatile
     override var isPaused = false
@@ -40,37 +45,53 @@ internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
     override var isPlaying = false
         private set
 
+    @Volatile
     override var volume = 1f
         set(value) {
             require(value.isFinite() && value >= 0f)
-            update {
+            synchronized(AlSoundEngine) {
+                checkOpen()
+                if (field == value) return
                 alSourcef(source, AL_GAIN, value)
+                checkError()
                 field = value
             }
         }
 
+    @Volatile
     override var pitch = 1f
         set(value) {
             require(value.isFinite() && value > 0f)
-            update {
+            synchronized(AlSoundEngine) {
+                checkOpen()
+                if (field == value) return
                 alSourcef(source, AL_PITCH, value)
+                checkError()
                 field = value
             }
         }
 
+    @Volatile
     override var position = Vector3F(0f, 0f, 0f)
         set(value) {
-            require(value.x.isFinite() && value.y.isFinite() && value.z.isFinite())
-            update {
+            requireFinite(value)
+            synchronized(AlSoundEngine) {
+                checkOpen()
+                if (field == value) return
                 alSource3f(source, AL_POSITION, value.x, value.y, value.z)
+                checkError()
                 field = value
             }
         }
 
+    @Volatile
     override var isLoop = false
         set(value) {
-            update {
+            synchronized(AlSoundEngine) {
+                checkOpen()
+                if (field == value) return
                 alSourcei(source, AL_LOOPING, if (value) AL_TRUE else AL_FALSE)
+                checkError()
                 field = value
             }
         }
@@ -82,7 +103,7 @@ internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
             try {
                 buffer = alGenBuffers()
                 check(buffer != 0) { "OpenAL buffer allocation failed: ${alGetError()}" }
-                alBufferData(buffer, format, pcm, sampleRate)
+                upload(buffer)
                 checkError()
 
                 source = alGenSources()
@@ -102,37 +123,48 @@ internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
         check(error == AL_NO_ERROR) { "OpenAL error $error" }
     }
 
-    private inline fun update(action: () -> Unit) {
-        synchronized(AlSoundEngine) {
-            check(source != 0) { "Sound is closed" }
-            action()
-            checkError()
-        }
+    private fun checkOpen() {
+        check(source != 0) { "Sound is closed" }
+    }
+
+    private fun requireFinite(position: Vector3F) {
+        require(position.x.isFinite() && position.y.isFinite() && position.z.isFinite()) { "Sound position must be finite" }
     }
 
     override fun play(volume: Float, pitch: Float, position: Vector3F, loop: Boolean, end: Sound.() -> Unit) {
-        update {
-            this.volume = volume
-            this.pitch = pitch
-            this.position = position
-            this.isLoop = loop
+        synchronized(AlSoundEngine) {
+            checkOpen()
+            require(volume.isFinite() && volume >= 0f && pitch.isFinite() && pitch > 0f) { "Invalid sound volume or pitch" }
+            requireFinite(position)
+
+            // Validate the entire request before modifying an already-playing source.
+            if (this.volume != volume) this.volume = volume
+            if (this.pitch != pitch) this.pitch = pitch
+            if (this.position != position) this.position = position
+            if (isLoop != loop) isLoop = loop
 
             alSourcePlay(source)
             checkError()
+            playback++
             onEnd = end
             isPaused = false
             isPlaying = true
+            AlSoundEngine.activate(this)
         }
     }
 
     override fun stop() {
         synchronized(AlSoundEngine) {
+            // Stop also cancels a completion already collected by the monitor but not yet dispatched.
+            playback++
+            onEnd = null
             if (!isPlaying && !isPaused) return
 
             alSourceStop(source)
-            onEnd = null
+            checkError()
             isPlaying = false
             isPaused = false
+            AlSoundEngine.deactivate(this)
         }
     }
 
@@ -141,8 +173,10 @@ internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
             if (!isPlaying) return
 
             alSourcePause(source)
+            checkError()
             isPaused = true
             isPlaying = false
+            AlSoundEngine.deactivate(this)
         }
     }
 
@@ -152,24 +186,43 @@ internal class AlSound(pcm: ShortBuffer, format: Int, sampleRate: Int) : Sound {
         isPlaying = false
         val callback = onEnd ?: return null
         onEnd = null
+        val completed = playback
 
-        return { callback(this) }
+        return {
+            // Callbacks run outside the engine lock and may replace, stop or close other sounds in this batch.
+            val deliver = synchronized(AlSoundEngine) { source != 0 && playback == completed }
+            if (deliver) callback(this)
+        }
     }
 
     override fun close() {
         synchronized(AlSoundEngine) {
             if (source == 0) return
 
-            stop()
-            release()
-            AlSoundEngine.unregister(this)
+            try {
+                stop()
+            } finally {
+                try {
+                    release()
+                } finally {
+                    AlSoundEngine.unregister(this)
+                }
+            }
         }
     }
 
     private fun release() {
-        if (source != 0) alDeleteSources(source)
-        if (buffer != 0) alDeleteBuffers(buffer)
-        source = 0
-        buffer = 0
+        try {
+            if (source != 0) alDeleteSources(source)
+        } finally {
+            source = 0
+            isPlaying = false
+            isPaused = false
+            try {
+                if (buffer != 0) alDeleteBuffers(buffer)
+            } finally {
+                buffer = 0
+            }
+        }
     }
 }

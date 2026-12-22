@@ -20,6 +20,29 @@ interface SoundEngine {
     val isLoaded: Boolean
 
     /**
+     * Whether this backend can create sounds directly from interleaved signed 16-bit PCM samples.
+     * This reports backend capability, not whether the engine has been started.
+     */
+    val supportsPcm16: Boolean get() = false
+
+    /**
+     * Upload PCM samples without encoding them as an audio file. The engine must be started.
+     * The backend copies the data before returning; the caller can then modify or reuse [samples].
+     * Do not modify the array concurrently with this call.
+     *
+     * @param samples Non-empty complete frames in [layout] order.
+     * @param sampleRate Number of frames per second, greater than zero.
+     * @param layout Mono by default; stereo is interleaved left/right.
+     * @return An owned sound. Close it to release backend resources.
+     * @throws UnsupportedOperationException If this backend does not support raw PCM upload.
+     * @throws IllegalArgumentException For an invalid sample rate, partial frame or unsupported buffer size.
+     * @throws IllegalStateException If the engine has not been started.
+     */
+    fun createPcm16(samples: ShortArray, sampleRate: Int, layout: PcmLayout = PcmLayout.MONO): Sound {
+        throw UnsupportedOperationException("This sound backend does not support PCM16 uploads")
+    }
+
+    /**
      * Starts the engine. It will be set [isLoaded] to `true`
      */
     fun start()
