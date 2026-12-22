@@ -114,3 +114,57 @@ synthetic 16³ occupancy/AO fixture reduced source-map queries from 21,888 to
 3,513 with matching checksum, yet the warmed elapsed time increased from
 about 120 µs to 184 µs per scan. Avoided map calls alone are not sufficient
 reason to add a cache; the actual CPU loop must improve.
+
+## Seventh integration milestone
+
+- Gamepad connections are exposed independently via `InputEngine.gamepads` for
+  GLFW and SDL3. Sixteen pinned-runtime tests cover two real virtual SDL
+  controllers with the same name, separate button/axis state, detach/reconnect,
+  neutral disconnect, subsystem ownership and GLFW callback chaining. The
+  warmed GLFW no-controller fixture made zero presence/mapping/state queries
+  across 1,024 idle polls (before: 16,384 mapping queries). Changed slots
+  queried exactly once. No physical input device or separate keyboard/mouse
+  identity is implied by these tests.
+- The recovered instancing change was additionally checked in twelve real
+  software GL/GLES/Vulkan scene runs (forest and forward lighting). All 30
+  corresponding 720×420 images matched byte-for-byte; the forest rendered
+  10,000 instances in one draw and changed one 68-byte record without a
+  geometry-cache rebuild.
+- Vulkan small graphics push constants now reuse command-buffer-local values.
+  In 96 actual draws, native Arc graphics pushes fell to 21, while deliberate
+  raw graphics overwrites and compute pushes still execute. Compute pipeline
+  binds 96→3 and descriptor binds 96→24 in 96 actual dispatches, preserving
+  all 192 memory barriers and 96 compute pushes. Thirty-one driver tests
+  passed with sync validation; the fixtures check interleaved programs,
+  changed resources, raw API invalidation and exact samples.
+- D3D11 shares the allocation-free input layout lookup with D3D12 (20,000
+  warmed lookups, zero heap keys). Ten thousand identical textured draws
+  need two attachment setter recordings instead of 40,000; feedback
+  transitions still explicitly clear the offending sampled attachment.
+  Actual JNI capture and readback tests allocate no 4 MiB intermediate
+  buffer (previously 4,194,304 bytes); padded 1023×1024 capture uses at most
+  65,472 bytes rather than 4,190,208. Forced Java OOM unmaps once and a
+  subsequent read succeeds. A separate forced JVM profile-string OOM now
+  leaves zero native devices alive instead of one, allowing a reopen.
+  Twenty portable fixtures, sanitizers on new helpers and full Win64 bridge
+  cross-compilation passed; this is not physical D3D GPU performance.
+- Scoped `DrawBuffer.buildAndClose { ... }` and `buildArrayAndClose { ... }`
+  transfer ownership only after writer close succeeds, and release an
+  uploaded result on close failure. Seven CPU tests include actual failures
+  of the old cleanup path. Fullscreen triangle scratch reduced from 256 to
+  nine words; reusable texture-unit sets and sampler names lowered warmed
+  GLES allocations from about 8,976 to 8,520 bytes/draw on 10,000 actual
+  draws, preserving all pixels. Scoped GL and GLES indexed UBO snapshots
+  now query ranges only for bound buffers: native 64-bit queries 180→4
+  per nested pass with two of 90 slots bound, with correct restoration.
+- Frusta accept typed zero-to-one clip depth for matrices that encode
+  Vulkan/Direct3D conventions while preserving the original default.
+  Five classification tests pass with near plane boundary and legacy
+  implementation compatibility.
+
+Hosted publication preflight now retries only transient dependency download
+errors from known repositories, using at most three isolated local staging
+attempts and preserving deterministic or mixed failures. Actual Maven Central
+HTTP 429 previously prevented terrain staging before external publishing.
+The external Publish step is not automatically repeated. All fourteen
+publication-coordinate/staging tests passed.
