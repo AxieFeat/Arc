@@ -54,6 +54,7 @@ class VulkanRenderTest {
             VulkanImageChecks.verifyComputeImageAliases(context)
             VulkanAttachmentChecks.verifyAttachmentTransitions(context)
             VulkanDescriptorChecks.verifyDynamicDraws(application)
+            VulkanGeometryChecks.verifyStreamBindings(application)
             VulkanUniformChecks.verifyWriterRollback(application)
             VulkanDrawChecks.renderFrames(application)
             VulkanStateChecks.verifyScreenshot(application, directory)
