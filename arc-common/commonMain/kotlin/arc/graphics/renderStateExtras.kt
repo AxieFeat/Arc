@@ -31,5 +31,13 @@ fun PixelRect.intersect(other: PixelRect): PixelRect {
     val right = minOf(x.toLong() + width, other.x.toLong() + other.width)
     val top = minOf(y.toLong() + height, other.y.toLong() + other.height)
 
-    return PixelRect(left, bottom, (right - left).coerceAtLeast(0L).toInt(), (top - bottom).coerceAtLeast(0L).toInt())
+    val clippedWidth = (right - left).coerceAtLeast(0L).toInt()
+    val clippedHeight = (top - bottom).coerceAtLeast(0L).toInt()
+    fun unchanged(region: PixelRect): Boolean {
+        val sameOrigin = left == region.x && bottom == region.y
+        return sameOrigin && clippedWidth == region.width && clippedHeight == region.height
+    }
+    if (unchanged(this)) return this
+    if (unchanged(other)) return other
+    return PixelRect(left, bottom, clippedWidth, clippedHeight)
 }
