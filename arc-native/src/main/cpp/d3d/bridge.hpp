@@ -1,4 +1,5 @@
 #pragma once
+#include "deviceProfile.hpp"
 #include "rgbaRows.hpp"
 #include "packetWords.hpp"
 #include <bit>
@@ -47,9 +48,7 @@ template<typename... Options>
 jstring openDevice(JNIEnv* env, jlong hwnd, jboolean debug, Options... options) {
     require(!current, "A Direct3D device is already active");
     auto device = std::make_unique<Device>(reinterpret_cast<HWND>(hwnd), debug, options...);
-    auto info = device->profile();
-    current = std::move(device);
-    return env->NewStringUTF(info.c_str());
+    return publishDeviceProfile(current, std::move(device), [&](const char* profile) { return env->NewStringUTF(profile); });
 }
 
 JNI_CALL(void, close) {
