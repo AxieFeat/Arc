@@ -13,3 +13,15 @@ lines. Supported spaces count toward width even at the end of a line; missing
 glyphs are skipped. Supplementary characters look up one Unicode code point,
 not two UTF-16 units. These are logical line boxes, not tight bounds of the
 painted pixels; the bitmap backend does not perform shaping or automatic wrapping.
+
+The built-in atlas indexes character aliases and Unicode code points once.
+Contiguous alphabets use a compact directly indexed range; sparse fonts use
+primitive buckets and links rather than a table stretching to the largest
+code point. Missing glyphs still advance by zero, and duplicate aliases still
+resolve to the first supplied glyph.
+
+For a reproducible HotSpot heap check, set
+`JAVA_TOOL_OPTIONS=-Darc.tests.bitmapGlyphAllocations=true` before running
+`:arc-extensions:arc-font:arc-font-simple:desktopTest`. The probe walks long
+Cyrillic and mixed supplementary labels, including characters missing from a
+Latin-only bitmap font. It checks lookup allocations, not FPS.
