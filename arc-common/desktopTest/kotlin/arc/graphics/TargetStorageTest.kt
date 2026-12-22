@@ -6,10 +6,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private const val RELEASE_ERROR = "release"
+
 class TargetStorageTest {
 
     @Test
-    fun keepsOldAllocationAndOriginalExceptionWhenNewAllocationFails() {
+    fun keepsOldOnAllocationFailure() {
         val target = Storage()
         assertTrue(target.resizeStorage(4, 4, 8))
         val old = target.framebuffer()
@@ -18,7 +20,7 @@ class TargetStorageTest {
 
         val failure = assertFailsWith<IllegalStateException> { target.resizeStorage(8, 8, 8) }
         assertEquals("allocate", failure.message)
-        assertEquals("release", failure.suppressedExceptions.single().message)
+        assertEquals(RELEASE_ERROR, failure.suppressedExceptions.single().message)
         assertEquals(old, target.framebuffer())
         assertEquals(listOf(2), target.released)
 
@@ -29,7 +31,7 @@ class TargetStorageTest {
     }
 
     @Test
-    fun refusesToDestroyBoundStorageAndDoesNotReleaseTwiceOnFailure() {
+    fun destroyChecksBoundAndClosed() {
         val target = Storage()
         assertTrue(target.resizeStorage(4, 4, 8))
         assertFalse(target.resizeStorage(4, 4, 8))
@@ -49,7 +51,7 @@ class TargetStorageTest {
     }
 
     @Test
-    fun cannotReplaceOrDestroyWhileResolvedFramebufferIsBound() {
+    fun rejectsBoundResolveTarget() {
         val target = Storage()
         target.resizeStorage(4, 4, 8)
         target.bound = -target.framebuffer()
@@ -61,7 +63,7 @@ class TargetStorageTest {
     }
 
     @Test
-    fun rejectsInvalidAttachmentWithoutResolvingAndResolvesOnceAfterDrawing() {
+    fun resolvesValidReadsOnce() {
         val target = Storage()
         target.resizeStorage(4, 4, 8)
         target.framebuffer()
@@ -77,12 +79,12 @@ class TargetStorageTest {
     }
 
     @Test
-    fun discardsNewAllocationIfOldAllocationCannotBeReleased() {
+    fun discardsNewOnReleaseFailure() {
         val target = Storage()
         target.resizeStorage(4, 4, 8)
         target.failRelease = true
         val error = assertFailsWith<IllegalStateException> { target.resizeStorage(8, 8, 8) }
-        assertEquals("release", error.message)
+        assertEquals(RELEASE_ERROR, error.message)
         assertEquals(1, error.suppressedExceptions.size)
         assertEquals(listOf(1, 2), target.released)
         target.destroyStorage()
@@ -107,7 +109,7 @@ class TargetStorageTest {
 
         override fun release(old: Allocation) {
             released.add(old.draw)
-            check(!failRelease) { "release" }
+            check(!failRelease) { RELEASE_ERROR }
         }
 
         override fun active(framebuffer: Int): Boolean = bound == framebuffer

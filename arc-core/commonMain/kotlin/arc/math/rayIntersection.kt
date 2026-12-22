@@ -28,7 +28,8 @@ fun Ray.intersectionParameter(box: AABB, maxParameter: Double = Double.POSITIVE_
         val high = maximum[axis].toDouble()
         val coordinate = start[axis].toDouble()
         val step = delta[axis].toDouble()
-        if (!low.isFinite() || !high.isFinite() || !coordinate.isFinite() || !step.isFinite() || low > high) return null
+        if (!low.isFinite() || !high.isFinite() || low > high) return null
+        if (!coordinate.isFinite() || !step.isFinite()) return null
         if (step == 0.0) {
             if (coordinate < low || coordinate > high) return null
             continue
