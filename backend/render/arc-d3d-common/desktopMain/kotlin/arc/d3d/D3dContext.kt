@@ -60,6 +60,8 @@ internal class D3dContext(
         textures = TextureCapabilities(rgba8 = true, targets = true)
     )
 
+    val uploads = D3dUploads(bridge)
+
     override val device = D3dDevice(this)
     override val drawer = D3dDrawer(this)
     override val shader get() = checkNotNull(state.shader) { "Bind a Direct3D program first" }
@@ -90,6 +92,7 @@ internal class D3dContext(
     fun invalidate() {
         checkActive()
         passes.clear()
+        uploads.clear()
         state = D3dState()
         active = false
     }
