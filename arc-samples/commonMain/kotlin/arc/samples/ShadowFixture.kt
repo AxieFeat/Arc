@@ -56,6 +56,15 @@ private class ShadowFixture(private val sample: GeometrySample) {
         val translated = uncached("translated", leaf.copy(transform = leaf.transform.translated(0.7f, 0f, 0f)))
         check(!cutout.pixels.contentEquals(translated.pixels))
         sample.report["shadowMaps"] = "initial=11 cached=0 point=6 camera=4"
+        checkViewLifetime()
+    }
+
+    private fun checkViewLifetime() {
+        check(shadows.depth(0) === shadows.depth(0))
+        check(runCatching { shadows.depth(profile.maps) }.exceptionOrNull() is IllegalArgumentException)
+        shadows.close()
+        check(runCatching { shadows.depth(0) }.exceptionOrNull() is IllegalStateException)
+        check(runCatching { shadows.project(screen, Matrix4.IDENTITY) }.exceptionOrNull() is IllegalStateException)
     }
 
     private fun projections(x: Float, camera: Float): List<Matrix4> {

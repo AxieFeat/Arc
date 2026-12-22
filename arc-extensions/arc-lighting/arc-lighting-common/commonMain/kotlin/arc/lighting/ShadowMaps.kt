@@ -9,6 +9,7 @@ import arc.graphics.Subresource
 import arc.graphics.TextureDescription
 import arc.renderer.Fullscreen
 import arc.renderer.program
+import arc.texture.Texture
 import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.degrees
@@ -27,7 +28,11 @@ class ShadowMaps(
     private val size = config.resolution
     private val matrices = arrayOfNulls<Matrix4>(config.maps)
     private val revisions = arrayOfNulls<Long>(config.maps)
+    private val keys = Array(config.maps, ::view)
+    private val matrixNames = Array(config.maps) { "light$it" }
     private val resolve = shadowReceiver(config)
+    private var depthInputs: Array<Texture>? = null
+    private var closed = false
     private val lifetime = DriverLifetime()
     private val views = lifetime.acquire {
         RenderTexture(context.device, TextureDescription(Attachment(size, size), layers = config.maps, cube = true))
@@ -58,9 +63,10 @@ class ShadowMaps(
         revision: ((Int) -> Long)? = null,
         visible: (Int, ShadowCaster) -> Boolean = { _, _ -> true }
     ) {
+        checkOpen()
         require(projections.size == matrices.size)
         updates = 0
-        context.beginScopedPass(setOf(0)).use {
+        context.beginScopedPass(MASK_UNIT).use {
             context.setViewport(0, 0, size, size)
             context.enableDepthTest()
             context.depthMask(true)
@@ -72,7 +78,7 @@ class ShadowMaps(
                 if (stamp != null && matrices[i] == projections[i] && revisions[i] == stamp) continue
 
                 matrices[i] = null
-                context.bindTarget(views[view(i)])
+                context.bindTarget(views[keys[i]])
                 context.clearTarget(0f, 0f, 0f, 1f, depth = true)
                 caster.setUniform("light", projections[i])
                 for (item in casters) {
@@ -90,7 +96,17 @@ class ShadowMaps(
         }
     }
 
-    fun depth(index: Int) = checkNotNull(views[view(index)].depthTexture)
+    /**
+     * Borrow the depth texture of one map, allocating only that target on first access.
+     *
+     * @param index Map in cascade, spot, then point-face order.
+     * @return Depth view owned by these shadow maps. Do not close it separately.
+     */
+    fun depth(index: Int): Texture {
+        checkOpen()
+        require(index in keys.indices) { "Invalid shadow map $index" }
+        return depthInputs?.get(index) ?: checkNotNull(views[keys[index]].depthTexture)
+    }
 
     /**
      * Resolve shadow visibility on a receiver plane, from local [-1,1] coordinates to world space.
@@ -101,21 +117,33 @@ class ShadowMaps(
      * @param normalBias Offset along the surface normal.
      */
     fun project(screen: Fullscreen, plane: Matrix4, bias: Float = 0.001f, normalBias: Float = 0.002f) {
-        screen.drawTextures(resolve, Array(config.maps, ::depth)) {
+        checkOpen()
+        // The targets never resize. Publish only a complete array so a failed lookup can be retried.
+        val inputs = depthInputs ?: Array(config.maps, ::depth).also { depthInputs = it }
+        screen.drawTextures(resolve, inputs) {
             setUniform("plane", plane)
             setUniform("bias", bias)
             setUniform("normalBias", normalBias)
             for (i in matrices.indices) {
-                setUniform("light$i", checkNotNull(matrices[i]))
+                setUniform(matrixNames[i], checkNotNull(matrices[i]))
             }
         }
     }
 
     override fun close() {
+        if (closed) return
+        closed = true
+        depthInputs = null
         lifetime.close()
     }
 
+    private fun checkOpen() {
+        check(!closed) { "Shadow maps are closed" }
+    }
+
     companion object {
+
+        private val MASK_UNIT = setOf(0)
 
         fun cascade(lightView: Matrix4, center: Vector3F, radius: Float, resolution: Int): Matrix4 {
             require(radius > 0f && resolution > 0)
