@@ -25,20 +25,24 @@ data class Attachment(
     }
 
     /**
-     * Choose the best supported configuration without silently dropping required depth testing.
+     * Keep the extent and requested depth/stencil attachment. Prefer the requested color format,
+     * then the number of outputs, then the largest supported power-of-two sample count no greater
+     * than requested. Arc only resolves multisampling for one RGBA8 output.
      *
      * @param profile Texture capabilities reported by the selected backend.
-     *
-     * @return Attachment description adjusted to the available texture features.
+     * @return This description when already supported, or a supported fallback otherwise.
+     * @throws IllegalArgumentException If the profile cannot create even a single RGBA8 target.
      */
     fun supportedBy(profile: TextureCapabilities): Attachment {
-        require(profile.targets)
-        val hdr = format == PixelFormat.RGBA16F && profile.hdr
-        return copy(
-            format = if (hdr) format else PixelFormat.RGBA8,
-            colors = colors.coerceAtMost(profile.maxColors),
-            samples = if (hdr || colors > 1) 1 else samples.coerceAtMost(profile.maxSamples)
-        )
+        require(profile.targets && profile.maxColors > 0 && profile.maxSamples > 0) { "No usable color attachments" }
+        val resolvedFormat = if (format == PixelFormat.RGBA16F && !profile.hdr) PixelFormat.RGBA8 else format
+        val resolvedColors = minOf(colors, profile.maxColors)
+        val resolvedSamples = if (resolvedFormat == PixelFormat.RGBA8 && resolvedColors == 1) {
+            minOf(samples, profile.maxSamples.takeHighestOneBit())
+        } else 1
+
+        if (resolvedFormat == format && resolvedColors == colors && resolvedSamples == samples) return this
+        return copy(format = resolvedFormat, colors = resolvedColors, samples = resolvedSamples)
     }
 }
 

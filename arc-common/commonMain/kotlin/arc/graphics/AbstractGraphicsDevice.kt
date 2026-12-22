@@ -53,7 +53,7 @@ abstract class AbstractGraphicsDevice(private val context: RenderContext) : Grap
 
     final override fun createRenderTarget(description: Attachment): RenderTarget {
         checkCurrent()
-        require(description.supportedBy(capabilities.textures) == description) { "Unsupported attachments: $description" }
+        require(capabilities.textures.supports(description)) { "Unsupported attachments: $description" }
         return allocateTarget(description)
     }
 

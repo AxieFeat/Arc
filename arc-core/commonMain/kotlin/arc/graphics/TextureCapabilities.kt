@@ -7,7 +7,7 @@ package arc.graphics
  * @property depthSampling Expose a depth-only view.
  * @property hdr Render and sample half-float colors.
  * @property maxColors Maximum color outputs.
- * @property maxSamples Maximum supported RGBA8 sample count for automatic resolve.
+ * @property maxSamples Upper bound on power-of-two RGBA8 sample counts for automatic resolve.
  */
 data class TextureCapabilities(
     val rgba8: Boolean = false,
@@ -44,6 +44,17 @@ data class TextureCapabilities(
             TextureUsage.DEPTH_STENCIL_ATTACHMENT -> targets && format == PixelFormat.DEPTH_STENCIL && filtering == null
         }
     }
+
+    /**
+     * Test the whole color/depth configuration without creating a fallback or allocating a target.
+     * The texture profile describes formats and sample counts, not maximum target dimensions.
+     *
+     * @param attachment Exact configuration, including its number of color outputs.
+     * @return True when no format, output-count or sample-count fallback is needed.
+     */
+    fun supports(attachment: Attachment): Boolean = attachment.colors <= maxColors &&
+            (attachment.colors == 1 || attachment.samples == 1) &&
+            supports(attachment.format, TextureUsage.COLOR_ATTACHMENT, samples = attachment.samples)
 
     private fun renderable(format: PixelFormat, samples: Int): Boolean =
         format == PixelFormat.RGBA8 || format == PixelFormat.RGBA16F && hdr && samples == 1
