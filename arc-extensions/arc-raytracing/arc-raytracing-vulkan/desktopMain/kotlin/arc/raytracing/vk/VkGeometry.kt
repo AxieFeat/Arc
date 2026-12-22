@@ -43,7 +43,7 @@ internal class VkGeometry(
                 triangles.indexType(if (indices.type == IndexType.UINT16) VK.VK_INDEX_TYPE_UINT16 else VK.VK_INDEX_TYPE_UINT32)
                 triangles.indexData().deviceAddress(index)
             }
-            structure.build(stack, geometry, mesh.count / 3, !topologyChanged)
+            structure.build(stack, geometry, mesh.count / 3, !topologyChanged, input.vertexCount - 1)
         }
         version++
     }
