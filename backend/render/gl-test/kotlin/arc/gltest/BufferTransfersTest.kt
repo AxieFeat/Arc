@@ -2,12 +2,14 @@ package arc.gltest
 
 import arc.ArcObjectProvider
 import arc.graphics.BufferDescription
+import arc.graphics.BufferRange
 import arc.graphics.BufferUsage
 import arc.graphics.GraphicsBuffer
 import arc.graphics.MemoryUsage
 import com.ditchoom.buffer.DirectJvmBuffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -43,7 +45,12 @@ class BufferTransfersTest {
                     bytes[2] = 1
                     bytes[3] = 2
                     upload.copyTo(download, BUFFER_SIZE - 2L, sourceOffset = 1L, destinationOffset = 2L)
-                    assertArrayEquals(bytes.copyOfRange(1, bytes.lastIndex), download.read(2L, BUFFER_SIZE - 2))
+                    val expected = bytes.copyOfRange(1, bytes.lastIndex)
+                    val output = ByteArray(BUFFER_SIZE) { -1 }
+                    rejectInvalidReads(download, output)
+                    BufferRange(download, 2L, expected.size.toLong()).readInto(output, destinationOffset = 1, bytes = expected.size)
+                    assertArrayEquals(ByteArray(BUFFER_SIZE) { -1 }.also { expected.copyInto(it, 1) }, output)
+                    assertArrayEquals(expected, download.read(2L, BUFFER_SIZE - 2))
                     assertHost(NativeGl.GL_COPY_READ_BUFFER, write)
                     assertHost(NativeGl.GL_COPY_WRITE_BUFFER, read)
                 }
@@ -54,6 +61,16 @@ class BufferTransfersTest {
             NativeGl.glDeleteBuffers(write)
             NativeGl.glDeleteBuffers(read)
         }
+    }
+
+    private fun rejectInvalidReads(buffer: GraphicsBuffer, output: ByteArray) {
+        val snapshot = output.copyOf()
+        assertThrows(IllegalArgumentException::class.java) { buffer.readInto(output, 2L, output.lastIndex, 2) }
+        assertThrows(IllegalArgumentException::class.java) { buffer.readInto(output, 0L, 0, 1) } // Uninitialized prefix.
+        assertThrows(IllegalArgumentException::class.java) { buffer.readInto(output, Long.MAX_VALUE, 0, 1) }
+        assertThrows(IllegalArgumentException::class.java) { BufferRange(buffer, 2L, 1L).readInto(output, bytes = 2) }
+        buffer.readInto(output, sourceOffset = buffer.size, destinationOffset = output.size, bytes = 0)
+        assertArrayEquals(snapshot, output)
     }
 
     private fun sendUploads(buffer: GraphicsBuffer, bytes: ByteArray) {
