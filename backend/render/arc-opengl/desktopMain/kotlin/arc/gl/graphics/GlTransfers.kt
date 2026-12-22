@@ -3,13 +3,14 @@ package arc.gl.graphics
 import arc.graphics.MemoryUsage
 import arc.graphics.checkedReadbackLength
 import arc.graphics.copyReadbackAddress
+import arc.graphics.queryTransferBinding
 import arc.graphics.TransferCommands
 import org.lwjgl.opengl.GL33C as GL
 import java.nio.ByteBuffer
 
 internal object GlTransfers : TransferCommands {
 
-    override fun binding(target: Int) = GL.glGetInteger(target)
+    override fun binding(target: Int) = queryTransferBinding { GL.nglGetIntegerv(target, it) }
     override fun bind(target: Int, id: Int) = GL.glBindBuffer(target, id)
 
     override fun reserve(size: Long, memory: MemoryUsage) {

@@ -2,6 +2,8 @@ package arc.graphics
 
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.system.MemoryUtil.memAddress
+import org.lwjgl.system.MemoryUtil.memGetInt
+import org.lwjgl.system.MemoryUtil.memPutInt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -45,6 +47,20 @@ class MappedReadbackTest {
         assertEquals(1, maps)
         assertEquals(0, unmaps)
         assertContentEquals(byteArrayOf(-1, -1), output)
+    }
+
+    @Test
+    fun scopesNativeBindingOutput() {
+        val stack = MemoryStack.stackGet()
+        val previous = stack.pointer
+        assertEquals(4, queryTransferBinding { output ->
+            assertEquals(0, memGetInt(output))
+            memPutInt(output, 4)
+        })
+        assertEquals(previous, stack.pointer)
+        val fault = IllegalStateException("Driver getter failed")
+        assertSame(fault, assertFailsWith<IllegalStateException> { queryTransferBinding { throw fault } })
+        assertEquals(previous, stack.pointer)
     }
 
     @Test
