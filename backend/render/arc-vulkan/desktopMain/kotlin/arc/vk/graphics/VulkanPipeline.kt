@@ -52,12 +52,7 @@ internal object VulkanPipeline {
             val input = if (mesh) null else vertexInput(stack, device, key.vertices)
             val assembly = if (mesh) null else VkPipelineInputAssemblyStateCreateInfo.calloc(stack).`sType$Default`().topology(topology)
             val viewport = VkPipelineViewportStateCreateInfo.calloc(stack).`sType$Default`().viewportCount(1).scissorCount(1)
-            val raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).`sType$Default`()
-                .rasterizerDiscardEnable(state.raster.discard)
-                .polygonMode(state.raster.polygonMode.nativeValue())
-                .cullMode(state.cull.nativeValue())
-                .frontFace(VK_FRONT_FACE_CLOCKWISE)
-                .lineWidth(1f)
+            val raster = rasterization(stack, device, state)
             val samples = VkPipelineMultisampleStateCreateInfo.calloc(stack).`sType$Default`()
                 .rasterizationSamples(key.pass.config.samples)
                 .alphaToCoverageEnable(state.raster.alphaToCoverage)
@@ -112,6 +107,17 @@ internal object VulkanPipeline {
             stages[index].`sType$Default`().stage(kind).module(shader).pName(main)
         }
         return stages
+    }
+
+    private fun rasterization(stack: MemoryStack, device: VulkanDevice, state: VulkanState): VkPipelineRasterizationStateCreateInfo {
+        val mode = state.raster.polygonMode.nativeValue()
+        device.physical.profile.portability?.requirePolygonMode(mode, state.raster.discard)
+        return VkPipelineRasterizationStateCreateInfo.calloc(stack).`sType$Default`()
+            .rasterizerDiscardEnable(state.raster.discard)
+            .polygonMode(mode)
+            .cullMode(state.cull.nativeValue())
+            .frontFace(VK_FRONT_FACE_CLOCKWISE)
+            .lineWidth(1f)
     }
 
     private fun colorBlend(stack: MemoryStack, state: VulkanState, count: Int): VkPipelineColorBlendStateCreateInfo {

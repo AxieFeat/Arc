@@ -52,6 +52,7 @@ internal object VulkanPortabilityChecks {
             val trianglePixels = render(application, shader, triangle, odd)
             assertEquals(if (odd) setOf(WHITE, BLACK) else setOf(BLACK), trianglePixels.toSet())
         }
+        VulkanPolygonModeChecks.verify(application)
     }
 
     private fun render(application: Application, shader: ShaderInstance, mesh: Mesh, supported: Boolean): List<Int> {
