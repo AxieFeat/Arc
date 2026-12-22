@@ -13,6 +13,8 @@ internal class KorlibsFrustum : Frustum {
     private val matrixColumns = FloatArray(16)
     private val classificationPlanes = DoubleArray(24)
     private var validClassification = false
+    private var classificationDirty = false
+    private var clipDepth = ClipDepthRange.NEGATIVE_ONE_TO_ONE
 
     override fun isBoxInFrustum(aabb: AABB): Boolean = isBoxInFrustum(
         aabb.min.x, aabb.min.y, aabb.min.z,
@@ -39,6 +41,7 @@ internal class KorlibsFrustum : Frustum {
         minX: Float, minY: Float, minZ: Float,
         maxX: Float, maxY: Float, maxZ: Float
     ): FrustumIntersection {
+        if (classificationDirty) refreshClassification()
         if (!validClassification) return FrustumIntersection.INTERSECTING
         if (!finiteRange(minX, maxX) || !finiteRange(minY, maxY) || !finiteRange(minZ, maxZ)) {
             return FrustumIntersection.INTERSECTING
@@ -69,17 +72,33 @@ internal class KorlibsFrustum : Frustum {
 
     override fun update(matrix: Matrix4, depthRange: ClipDepthRange) {
         matrix.copyToColumns(matrixColumns)
-        validClassification = matrixColumns.all { it.isFinite() } && matrixColumns.any { it != 0f }
+        clipDepth = depthRange
+        classificationDirty = true
         for (axis in 0..2) {
+            val zeroNear = axis == 2 && depthRange == ClipDepthRange.ZERO_TO_ONE
             for (column in 0..3) {
                 val offset = column * COLUMN_SIZE
                 val clip = matrixColumns[offset + CLIP_ROW]
                 val value = matrixColumns[offset + axis]
-                val zeroNear = axis == 2 && depthRange == ClipDepthRange.ZERO_TO_ONE
                 planes[axis * 8 + column] = if (zeroNear) value else clip + value
                 planes[axis * 8 + 4 + column] = clip - value
-                classificationPlanes[axis * 8 + column] = if (zeroNear) value.toDouble() else clip.toDouble() + value
-                classificationPlanes[axis * 8 + 4 + column] = clip.toDouble() - value
+            }
+        }
+    }
+
+    private fun refreshClassification() {
+        classificationDirty = false
+        validClassification = matrixColumns.all { it.isFinite() } && matrixColumns.any { it != 0f }
+        if (!validClassification) return
+        // Ordinary binary culling never pays for a second set of double planes.
+        for (axis in 0..2) {
+            val zeroNear = axis == 2 && clipDepth == ClipDepthRange.ZERO_TO_ONE
+            for (column in 0..3) {
+                val offset = column * COLUMN_SIZE
+                val clip = matrixColumns[offset + CLIP_ROW].toDouble()
+                val value = matrixColumns[offset + axis].toDouble()
+                classificationPlanes[axis * 8 + column] = if (zeroNear) value else clip + value
+                classificationPlanes[axis * 8 + 4 + column] = clip - value
             }
         }
     }
