@@ -48,15 +48,19 @@ internal class WindowInputState {
                 keys.add(event.physicalCode)
             }
 
-            is PointerButton -> if (event.action == KeyAction.RELEASE) {
-                buttons.remove(event.button)
-                val previous = blockedButtons.remove(event.button)
-                if (previous != null && previous == dragBoundary) {
-                    dragBoundary = blockedButtons.values.reduceOrNull(::tighter)
-                }
-            } else if (event.action == KeyAction.PRESS) {
-                buttons.add(event.button)
+            is PointerButton -> updateButton(event)
+        }
+    }
+
+    private fun updateButton(event: PointerButton) {
+        if (event.action == KeyAction.RELEASE) {
+            buttons.remove(event.button)
+            val previous = blockedButtons.remove(event.button)
+            if (previous != null && previous == dragBoundary) {
+                dragBoundary = blockedButtons.values.reduceOrNull(::tighter)
             }
+        } else if (event.action == KeyAction.PRESS) {
+            buttons.add(event.button)
         }
     }
 
@@ -115,12 +119,8 @@ internal class WindowInputState {
         blockedButtons.clear()
         dragBoundary = null
     }
+}
 
-    private fun tighter(first: Boundary?, second: Boundary): Boundary = when {
-        first == null -> second
-        first.priority > second.priority -> first
-        first.priority < second.priority -> second
-        first.order < second.order -> first
-        else -> second
-    }
+private fun tighter(first: WindowInputState.Boundary?, second: WindowInputState.Boundary): WindowInputState.Boundary {
+    return if (first == null || first.allows(second.priority, second.order)) second else first
 }

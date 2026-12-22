@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class WindowMaskTest : WindowInputFixture() {
 
     @Test
-    fun raisesMaskForAlreadyConsumedGestures() {
+    fun raisesConsumedGestureMask() {
         var seen = 0
         events.subscribe(1) { seen++; false }
         val menu = events.subscribe { true }
@@ -48,9 +48,12 @@ class WindowMaskTest : WindowInputFixture() {
     }
 
     @Test
-    fun consumptionCannotWeakenAMaskInstalledDuringDispatch() {
+    fun preservesStrongerDispatchMask() {
         var moves = 0
-        events.subscribe(1) { if (it is PointerMotion) moves++; false }
+        events.subscribe(1) { event ->
+            if (event is PointerMotion) moves++
+            false
+        }
         events.subscribe {
             events.maskAll(2)
             true
@@ -69,7 +72,7 @@ class WindowMaskTest : WindowInputFixture() {
     }
 
     @Test
-    fun releasesGestureEvenWhenCleanupListenerThrows() {
+    fun clearsMaskAfterReleaseFailure() {
         var fail = false
         val owner = events.subscribe {
             if (fail) error("Release callback failed")
@@ -90,10 +93,13 @@ class WindowMaskTest : WindowInputFixture() {
     }
 
     @Test
-    fun dragUsesTheTightestRemainingButtonBoundary() {
+    fun dragUsesTightestButton() {
         var moves = 0
         events.subscribe(2) { it is PointerButton && it.button == KeyCode.MOUSE_RIGHT.id }
-        events.subscribe(1) { if (it is PointerMotion) moves++; false }
+        events.subscribe(1) { event ->
+            if (event is PointerMotion) moves++
+            false
+        }
         events.subscribe { it is PointerButton && it.button == KeyCode.MOUSE_LEFT.id }
 
         val left = button(KeyAction.PRESS)

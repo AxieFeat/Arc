@@ -23,7 +23,7 @@ class InputBindingsTest : WindowInputFixture() {
     private val click = KeyCode.MOUSE_LEFT
 
     @Test
-    fun chordAcceptsEitherLastDeviceButNotRepeatsOrMaskedPresses() {
+    fun chordHonorsEdgeAndMask() {
         var completed = 0
         input.bindings {
             onChord("inspect", control, click) { completed++ }
@@ -58,7 +58,7 @@ class InputBindingsTest : WindowInputFixture() {
     }
 
     @Test
-    fun receivesPhysicalControlsAndRemovesOnlyOwnedBindings() {
+    fun removesOnlyOwnedBindings() {
         val down = mutableListOf<KeyCode>()
         val up = mutableListOf<KeyCode>()
         var scroll = 0.0
@@ -92,7 +92,7 @@ class InputBindingsTest : WindowInputFixture() {
     }
 
     @Test
-    fun queuedCallbacksCannotEscapeTheirBindingOrOwningWindow() {
+    fun queuedEventsStayScoped() {
         val work = mutableListOf<() -> Unit>()
         val delivered = mutableListOf<String>()
         WindowInputEngine { action -> work.add(action) }.use { delayed ->
@@ -125,7 +125,7 @@ class InputBindingsTest : WindowInputFixture() {
     }
 
     @Test
-    fun removalInsideSynchronousDispatchSkipsLaterBinding() {
+    fun removingDuringDispatch() {
         var calls = 0
         input.bindings {
             onPress("remove", control) { input.keyboard.unbind("later") }
@@ -138,7 +138,7 @@ class InputBindingsTest : WindowInputFixture() {
     }
 
     @Test
-    fun failedConfigurationReleasesPartialCrossDeviceRegistration() {
+    fun rollsBackPartialBindings() {
         input.bindings {
             onPress("taken", click) {}
         }.use {
@@ -154,7 +154,7 @@ class InputBindingsTest : WindowInputFixture() {
     }
 
     @Test
-    fun rejectsNonPhysicalOrDuplicateChordControlsBeforeRegistering() {
+    fun rejectsInvalidChordControls() {
         val invalid = listOf(KeyCode.ANY_KEY, KeyCode.ANY_MOUSE, KeyCode.UNKNOWN, KeyCode.MOUSE_SCROLL, control)
         for (code in invalid) {
             assertFailsWith<IllegalArgumentException> { input.bindings { onChord("bad", control, code) {} } }
