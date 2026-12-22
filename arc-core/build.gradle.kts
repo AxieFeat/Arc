@@ -22,8 +22,14 @@ kotlin {
             implementation(libs.kotlinx.coroutines)
         }
 
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+
         desktopMain.dependencies {
             api(libs.bundles.logging)
         }
     }
 }
+
+tasks.withType<Test>().configureEach { useJUnitPlatform() }
