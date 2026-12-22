@@ -1,0 +1,31 @@
+package arc.util
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class SimpleColorTest {
+
+    @Test
+    fun interpolationPreservesEndpointsAndBlendsAlphaInEitherDirection() {
+        val opaque = SimpleColor(0, 0, 0, 1.0)
+        val transparent = SimpleColor(255, 255, 255, 0.0)
+        val midpoint = SimpleColor(128, 128, 128, 0.5)
+
+        assertEquals(opaque, opaque.interpolate(transparent, 0f))
+        assertEquals(transparent, opaque.interpolate(transparent, 1f))
+        assertEquals(midpoint, opaque.interpolate(transparent, 0.5f))
+        assertEquals(midpoint, transparent.interpolate(opaque, 0.5f))
+        assertEquals(opaque, opaque.interpolate(opaque, 0.5f))
+        assertFailsWith<IllegalArgumentException> { opaque.interpolate(transparent, Float.NaN) }
+    }
+
+    @Test
+    fun multiplicationScalesAlphaBeforeSaturating() {
+        val color = SimpleColor(80, 120, 200, 0.25)
+
+        assertEquals(SimpleColor(160, 240, 255, 0.5), color * 2.0)
+        assertEquals(SimpleColor(255, 255, 255, 1.0), color * 8.0)
+        assertEquals(SimpleColor(0, 0, 0, 0.0), color * -1.0)
+    }
+}
