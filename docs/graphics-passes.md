@@ -68,3 +68,28 @@ Use `mesh.layout.withInstances(instances.format)` for automatic locations. The o
 `./gradlew :arc-samples:benchmarkVertexLayout` reports per-thread JVM bytes for 100,000 prepared commands per round across two alternating meshes, in addition to the explicit-binding comparison. This probe includes the command object and does not render.
 
 Pipeline layout keys compute their structural hash when the immutable snapshot is created. The same probe also times 2,000,000 JVM map lookups per round with retained layouts and independently constructed equal layouts. A matching hash never substitutes for structural equality. The timings are CPU work, not GPU throughput.
+
+## Nonblocking GPU measurements
+
+A backend with GPU timestamps can allocate a bounded timer, then run ordinary
+render commands in a scoped interval. The scope still executes when the timer
+has no free timestamp pair, so instrumentation never drops a frame.
+
+```kotlin
+import arc.graphics.measure
+
+device.createGpuTimer(capacity = 8).use { timer ->
+    // Inside each drawable frame:
+    timer.measure {
+        renderer.render(camera) {
+            // Draw the scene.
+        }
+    }
+    val completeNanoseconds = timer.poll()
+}
+```
+
+In a real application keep the timer across frames and poll its completed FIFO
+without blocking. Timings are GPU timestamp intervals, not CPU submission time.
+Read the capability before creating a timer; desktop OpenGL and Vulkan
+provide native implementations, ordinary GLES does not claim support here.
