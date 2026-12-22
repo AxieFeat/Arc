@@ -134,13 +134,10 @@ struct Device : Surface {
     }
 
     void begin(UINT w, UINT h) {
-        if (width == w && height == h) return;
-
-        context->ClearState();
-        finish();
-        textures.erase(0);
-        resize(w, h);
-        texture(0, w, h, true, {});
+        prepareTarget(w, h, textures, [this] {
+            context->ClearState();
+            finish();
+        }, [this, w, h] { texture(0, w, h, true, {}); });
     }
 
     void present(bool vsync) {

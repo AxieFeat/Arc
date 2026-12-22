@@ -85,12 +85,7 @@ struct Device : Rays {
     }
 
     void begin(UINT w, UINT h) {
-        if (width != w || height != h) {
-            finish();
-            textures.erase(0);
-            resize(w, h);
-            texture(0, w, h, true, {});
-        }
+        prepareTarget(w, h, textures, [this] { finish(); }, [this, w, h] { texture(0, w, h, true, {}); });
         record();
     }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "surfaceTarget.hpp"
+
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -37,12 +39,11 @@ constexpr auto colorFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr auto depthFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 constexpr UINT frames = 2;
 
-struct Surface {
+struct Surface : SurfaceTarget {
     HWND window;
     ComPtr<IDXGIFactory4> factory;
     ComPtr<IDXGIAdapter1> adapter;
     ComPtr<IDXGISwapChain3> swap;
-    UINT width = 0, height = 0;
     bool tearing = false;
     std::string renderer;
 
@@ -92,10 +93,11 @@ struct Surface {
         DX(chain.As(&swap));
     }
 
-    void resize(UINT w, UINT h) {
-        DX(swap->ResizeBuffers(frames, w, h, colorFormat, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0));
-        width = w;
-        height = h;
+    template<class Targets, class Synchronize, class Create>
+    void prepareTarget(UINT w, UINT h, Targets& targets, Synchronize synchronize, Create create) {
+        ensureTarget(w, h, targets, synchronize, [this, w, h] {
+            DX(swap->ResizeBuffers(frames, w, h, colorFormat, tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0));
+        }, create);
     }
 
     template<class T>
