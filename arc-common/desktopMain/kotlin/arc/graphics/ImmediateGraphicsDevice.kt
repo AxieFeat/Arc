@@ -89,10 +89,14 @@ abstract class ImmediateGraphicsDevice(context: RenderContext) : ImmediateBuffer
     }
 
     final override fun close() {
-        arrays.values.forEach(::deleteArray)
-        arrays.clear()
-        spareLookup = null
-        buffers.toList().forEach { it.cleanup() }
+        try {
+            releaseBackendResources()
+        } finally {
+            arrays.values.forEach(::deleteArray)
+            arrays.clear()
+            spareLookup = null
+            buffers.toList().forEach { it.cleanup() }
+        }
     }
 
     protected abstract fun legacyId(buffer: VertexBuffer): Int

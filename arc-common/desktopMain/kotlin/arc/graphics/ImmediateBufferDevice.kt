@@ -11,4 +11,9 @@ abstract class ImmediateBufferDevice(context: RenderContext) : AbstractGraphicsD
     protected abstract fun fence(): Long
     protected abstract fun await(fence: Long, block: Boolean): Boolean
     protected abstract fun deleteFence(fence: Long)
+
+    /** Releases backend-specific objects while this device is still current. */
+    protected open fun releaseBackendResources() {
+        // Most immediate devices have no additional owned objects.
+    }
 }
