@@ -1,5 +1,6 @@
 package arc.lighting
 
+import arc.DriverLifetime
 import arc.graphics.RenderContext
 import arc.graphics.vertex.Mesh
 import arc.shader.ShaderInstance
@@ -7,8 +8,9 @@ import korlibs.math.geom.Matrix4
 
 internal class Surfaces(private val context: RenderContext) : AutoCloseable {
 
-    private val white = context.createRgbaTexture(1, 1, byteArrayOf(-1, -1, -1, -1))
-    private val flat = context.createRgbaTexture(1, 1, byteArrayOf(-128, -128, -1, -1))
+    private val lifetime = DriverLifetime()
+    private val white = lifetime.acquire { context.createRgbaTexture(1, 1, byteArrayOf(-1, -1, -1, -1)) }
+    private val flat = lifetime.acquire { context.createRgbaTexture(1, 1, byteArrayOf(-128, -128, -1, -1)) }
 
     fun draw(shader: ShaderInstance, mesh: Mesh, surface: PbrMaterial, model: Matrix4) {
         context.bindTexture(surface.normal ?: flat)
@@ -23,7 +25,6 @@ internal class Surfaces(private val context: RenderContext) : AutoCloseable {
     }
 
     override fun close() {
-        flat.cleanup()
-        white.cleanup()
+        lifetime.close()
     }
 }

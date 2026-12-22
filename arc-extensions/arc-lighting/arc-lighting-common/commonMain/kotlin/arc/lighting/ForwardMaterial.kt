@@ -1,5 +1,6 @@
 package arc.lighting
 
+import arc.DriverLifetime
 import arc.graphics.RenderContext
 import arc.graphics.vertex.Mesh
 import arc.renderer.program
@@ -12,11 +13,12 @@ class ForwardMaterial(
     lightBudget: Int = context.device.capabilities.maxUniformBlockSize
 ) : AutoCloseable {
 
+    private val lifetime = DriverLifetime()
     private val limit = minOf(context.device.capabilities.maxUniformBlockSize, lightBudget) / ForwardLights.STRIDE
     private val records = limit.coerceIn(1, if (embedded) EMBEDDED_LIGHTS else DESKTOP_LIGHTS)
-    private val shader = program(SURFACE_VERTEX, forwardFragment(records), embedded)
-    val lights = ForwardLights(context.device, shader, lightBudget)
-    private val surfaces = Surfaces(context)
+    private val shader = lifetime.acquire { program(SURFACE_VERTEX, forwardFragment(records), embedded) }
+    val lights = lifetime.acquire { ForwardLights(context.device, shader, lightBudget) }
+    private val surfaces = lifetime.acquire { Surfaces(context) }
 
     fun render(scene: Lighting, camera: Matrix4, eye: Vector3F, block: ForwardMaterial.() -> Unit) {
         context.beginScopedPass(setOf(0, 1)).use {
@@ -38,9 +40,7 @@ class ForwardMaterial(
     }
 
     override fun close() {
-        lights.close()
-        surfaces.close()
-        shader.cleanup()
+        lifetime.close()
     }
 
     companion object {

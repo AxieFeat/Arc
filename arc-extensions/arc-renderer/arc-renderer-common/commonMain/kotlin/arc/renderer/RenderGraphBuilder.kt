@@ -9,6 +9,7 @@ class RenderGraphBuilder {
 
     var color = "color"
 
+    private val names = mutableSetOf<String>()
     internal val passes = mutableListOf<GraphPass>()
     internal val imports = mutableMapOf<String, RenderTarget?>()
     internal val external = mutableMapOf<String, Any>()
@@ -34,9 +35,37 @@ class RenderGraphBuilder {
         descriptions[name] = description
     }
 
+    /**
+     * Declare a pass and conservatively preserve all texture units it may change.
+     *
+     * @param name Unique pass name used in diagnostics.
+     * @param reads Names of inputs, ordered by the iteration order of this set.
+     * @param output Imported or transient resource produced by the pass.
+     * @param execute Commands recorded after all producers have run.
+     */
     fun pass(name: String, reads: Set<String>, output: String, execute: PassScope.() -> Unit) {
-        require(passes.none { it.name == name }) { "Duplicate pass $name" }
-        passes.add(GraphPass(name, reads.toSet(), output, execute))
+        addPass(name, reads, output, null, execute)
+    }
+
+    /**
+     * Declare the texture units this pass may modify, for drivers that can capture less state.
+     * Include units used by callbacks and include zero for a texture bound without an explicit unit.
+     * An empty set means this pass does not modify texture units.
+     *
+     * @param name Unique pass name.
+     * @param reads Names of inputs.
+     * @param output Resource produced by the pass.
+     * @param textureUnits Nonnegative texture unit indices; copied when declaring the pass.
+     * @param execute Commands recorded after all producers have run.
+     */
+    fun pass(name: String, reads: Set<String>, output: String, textureUnits: Set<Int>, execute: PassScope.() -> Unit) {
+        require(textureUnits.all { it >= 0 }) { "$name: negative texture unit" }
+        addPass(name, reads, output, textureUnits.toSet(), execute)
+    }
+
+    private fun addPass(name: String, reads: Set<String>, output: String, textureUnits: Set<Int>?, execute: PassScope.() -> Unit) {
+        require(names.add(name)) { "Duplicate pass $name" }
+        passes.add(GraphPass(name, reads.toSet(), output, textureUnits, execute))
     }
 
     fun order(): List<String> = compile().map { it.name }
