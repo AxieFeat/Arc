@@ -1,6 +1,7 @@
 package arc.renderer
 
 import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.MeshBounds
 import arc.util.Color
 import korlibs.math.geom.Matrix4
 
@@ -52,8 +53,7 @@ internal class RenderQueue(private val stats: RenderStats) {
         command.group = if (last != null && last.compatible(command)) last.group
         else groups.getOrPut(material) { mutableMapOf() }.getOrPut(mesh) { nextGroup++ }
         if (material.transparent) {
-            val m = checkNotNull(projected)
-            command.depth = m.v23 / m.v33
+            command.depth = checkNotNull(projected).transparentDepth(bounds)
         }
         entries.add(command)
     }
@@ -61,6 +61,29 @@ internal class RenderQueue(private val stats: RenderStats) {
     fun sorted(): List<Command> {
         entries.sortWith(ORDER)
         return entries
+    }
+
+    private fun Matrix4.transparentDepth(bounds: MeshBounds?): Float {
+        val clipZ: Float
+        val clipW: Float
+        if (bounds == null) {
+            clipZ = v23
+            clipW = v33
+        } else {
+            // Halving before addition keeps finite endpoints from overflowing.
+            val x = bounds.min.x * 0.5f + bounds.max.x * 0.5f
+            val y = bounds.min.y * 0.5f + bounds.max.y * 0.5f
+            val z = bounds.min.z * 0.5f + bounds.max.z * 0.5f
+            clipZ = v20 * x + v21 * y + v22 * z + v23
+            clipW = v30 * x + v31 * y + v32 * z + v33
+            if (clipW <= 0f) return -Float.MAX_VALUE
+        }
+        val depth = clipZ / clipW
+        return when {
+            !clipW.isFinite() || !depth.isFinite() -> -Float.MAX_VALUE
+            depth == 0f -> 0f // Signed zero denotes one depth and must keep submission order.
+            else -> depth
+        }
     }
 
     private fun mirrored(m: Matrix4): Boolean {
