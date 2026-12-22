@@ -1,5 +1,6 @@
 package arc.gltest
 
+import arc.ArcObjectProvider
 import arc.graphics.BufferDescription
 import arc.graphics.BufferUsage
 import arc.graphics.MemoryUsage
@@ -17,6 +18,8 @@ class BufferReadbackTest {
 
     @Test
     fun pollsAfterBlockingRead() = withPbuffer {
+        ArcObjectProvider.install()
+        ArcObjectProvider.bootstrap()
         val device = NativeContext.device
         val size = 8
         try {
