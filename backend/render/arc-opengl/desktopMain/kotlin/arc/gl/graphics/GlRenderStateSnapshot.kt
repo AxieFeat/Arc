@@ -46,18 +46,12 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
     private val drawFramebuffer = query.integer(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
     private val readFramebuffer = query.integer(GL30.GL_READ_FRAMEBUFFER_BINDING)
     private val renderbuffer = query.integer(GL30.GL_RENDERBUFFER_BINDING)
-    private val blendSource = query.integer(GL14.GL_BLEND_SRC_RGB)
-    private val blendDestination = query.integer(GL14.GL_BLEND_DST_RGB)
-    private val blendSourceAlpha = query.integer(GL14.GL_BLEND_SRC_ALPHA)
-    private val blendDestinationAlpha = query.integer(GL14.GL_BLEND_DST_ALPHA)
-    private val blendEquation = query.integer(GL20.GL_BLEND_EQUATION_RGB)
-    private val blendAlphaEquation = query.integer(GL20.GL_BLEND_EQUATION_ALPHA)
+    private val drawOutputs = GlDrawOutputState(query.stack)
     private val blendColor = floats(GL14.GL_BLEND_COLOR, 4)
     private val depthMask = query.integer(GL11.GL_DEPTH_WRITEMASK) != 0
     private val depthFunction = query.integer(GL11.GL_DEPTH_FUNC)
     private val cullFace = query.integer(GL11.GL_CULL_FACE_MODE)
     private val frontFace = query.integer(GL11.GL_FRONT_FACE)
-    private val colorMask = integers(GL11.GL_COLOR_WRITEMASK, 4)
     private val clearColor = floats(GL11.GL_COLOR_CLEAR_VALUE, 4)
     private val clearDepth = GL11.glGetDouble(GL11.GL_DEPTH_CLEAR_VALUE)
     private val clearStencil = query.integer(GL11.GL_STENCIL_CLEAR_VALUE)
@@ -114,15 +108,13 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
         sampleMasks.forEachIndexed { index, value -> GL32.glSampleMaski(index, value) }
         GL11.glPolygonOffset(offsetFactor, offsetUnits)
 
-        GL14.glBlendFuncSeparate(blendSource, blendDestination, blendSourceAlpha, blendDestinationAlpha)
-        GL20.glBlendEquationSeparate(blendEquation, blendAlphaEquation)
+        drawOutputs.restore()
         GL14.glBlendColor(blendColor[0], blendColor[1], blendColor[2], blendColor[3])
 
         GL11.glDepthMask(depthMask)
         GL11.glDepthFunc(depthFunction)
         GL11.glCullFace(cullFace)
         GL11.glFrontFace(frontFace)
-        GL11.glColorMask(colorMask[0] != 0, colorMask[1] != 0, colorMask[2] != 0, colorMask[3] != 0)
 
         GL11.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3])
         GL11.glClearDepth(clearDepth)
@@ -163,7 +155,7 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
         private const val STENCIL_PASS_INDEX = 6
 
         private val CAPABILITIES = intArrayOf(
-            GL11.GL_BLEND, GL11.GL_DEPTH_TEST, GL11.GL_CULL_FACE,
+            GL11.GL_DEPTH_TEST, GL11.GL_CULL_FACE,
             GL11.GL_STENCIL_TEST, GL11.GL_POLYGON_OFFSET_FILL, GL11.GL_DITHER, GL30.GL_RASTERIZER_DISCARD,
             GL11.GL_COLOR_LOGIC_OP, GL13.GL_SAMPLE_ALPHA_TO_COVERAGE, GL13.GL_SAMPLE_COVERAGE, GL32.GL_SAMPLE_MASK,
         )
