@@ -50,7 +50,7 @@ class LegacyVertexArrayTest {
                 assertEquals(array.data.id, attribute(0, NativeGl.GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING))
                 assertEquals(NativeGl.GL_UNSIGNED_BYTE, attribute(1, NativeGl.GL_VERTEX_ATTRIB_ARRAY_TYPE))
                 assertEquals(1, attribute(1, NativeGl.GL_VERTEX_ATTRIB_ARRAY_NORMALIZED))
-                assertEquals(STRIDE, attribute(1, NativeGl.GL_VERTEX_ATTRIB_ARRAY_STRIDE))
+                checkVertexStride(1, STRIDE)
                 drawRedTriangle()
             }
             assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
@@ -59,6 +59,34 @@ class LegacyVertexArrayTest {
             NativeGl.glDeleteBuffers(hostBuffer)
             NativeGl.glDeleteVertexArrays(host)
         }
+    }
+
+    @Test
+    fun feedsMixedInputsAcrossPadding() = withPassContext {
+        val format = VertexFormat.builder()
+                .add(VertexFormatElement.POSITION)
+                .add(VertexFormatElement.of("Pad", 0, VertexType.INT, VertexUsage.PADDING, 1))
+                .add(VertexFormatElement.of("Light", 0, VertexType.SHORT, VertexUsage.GENERIC, 2))
+                .add(VertexFormatElement.of("Pair", 0, VertexType.INT, VertexUsage.GENERIC, 2))
+                .add(VertexFormatElement.of("Mask", 0, VertexType.UINT, VertexUsage.GENERIC, 1))
+                .add(VertexFormatElement.COLOR)
+                .build()
+        val bytes = ByteBuffer.allocateDirect(format.nextOffset * 3).order(ByteOrder.nativeOrder())
+        for ((x, y) in listOf(-1f to -1f, 3f to -1f, -1f to 3f)) {
+            bytes.putFloat(x).putFloat(y).putFloat(0f).putInt(-1)
+            bytes.putShort(-2).putShort(LIGHT).putInt(SIGNED).putInt(UNSIGNED)
+            bytes.putInt(Int.MIN_VALUE).put(-1).put(0).put(0).put(-1)
+        }
+        bytes.flip()
+        LegacyArray(DrawerMode.TRIANGLES, format, DirectJvmBuffer(bytes), 3).use { array ->
+            array.bind()
+            assertEquals(0, attribute(1, NativeGl.GL_VERTEX_ATTRIB_ARRAY_ENABLED))
+            assertEquals(1, attribute(3, NativeGl.GL_VERTEX_ATTRIB_ARRAY_INTEGER))
+            assertEquals(1, attribute(4, NativeGl.GL_VERTEX_ATTRIB_ARRAY_INTEGER))
+            checkVertexStride(2, format.nextOffset)
+            drawRedTriangle(MIXED_VERTEX_SHADER)
+        }
+        assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
     }
 
     @Test
@@ -99,10 +127,9 @@ class LegacyVertexArrayTest {
         return value[0]
     }
 
-    private fun drawRedTriangle() {
+    private fun drawRedTriangle(vertex: String = COLOR_VERTEX_SHADER) {
         val shader = NativeShader(
-            shaderProfile + "layout(location=0) in vec3 p; layout(location=1) in vec4 c; out vec4 paint;" +
-                    "void main() { gl_Position = vec4(p,1.0); paint = c; }",
+            shaderProfile + vertex,
             shaderProfile + "in vec4 paint; out vec4 color; void main() { color = paint; }",
             testShaderSettings,
         )
@@ -123,6 +150,15 @@ class LegacyVertexArrayTest {
 
     private companion object {
 
+        const val LIGHT: Short = 12
+        const val SIGNED = -7
+        const val UNSIGNED = 1_024
+        const val COLOR_VERTEX_SHADER = "layout(location=0) in vec3 p; layout(location=1) in vec4 c; out vec4 paint;" +
+                "void main() { gl_Position = vec4(p,1.0); paint = c; }"
+        const val MIXED_VERTEX_SHADER = "layout(location=0) in vec3 p; layout(location=2) in vec2 light; " +
+                "layout(location=3) in ivec2 pair; layout(location=4) in uint mask; layout(location=5) in vec4 c; out vec4 paint;" +
+                "void main(){ gl_Position=vec4(p,1.0); bool ok=all(equal(light,vec2(-2,12))) && all(equal(pair,ivec2(-7,1024)))" +
+                " && mask==0x80000000u; paint=ok ? c : vec4(0,1,0,1); }"
         const val MAX_CHANNEL = 255
         const val INVALID_COMPONENTS = 5
         const val STRIDE = 16

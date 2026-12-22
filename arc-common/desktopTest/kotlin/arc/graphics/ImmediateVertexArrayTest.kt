@@ -26,6 +26,31 @@ class ImmediateVertexArrayTest {
     }
 
     @Test
+    fun namedSetupNeverBindsOrQueries() {
+        val driver = Driver()
+        driver.named = true
+        driver.construct().use {
+            assertEquals(1, driver.selectedArray)
+            assertEquals(listOf(CREATE, NAMED), driver.calls)
+        }
+        assertEquals(0, driver.reads)
+        assertEquals(listOf(DELETE_ARRAY, RELEASE), driver.calls.takeLast(2))
+    }
+
+    @Test
+    fun namedSetupRollsBackOnFailure() {
+        val driver = Driver()
+        driver.named = true
+        val primary = IllegalStateException(NAMED)
+        driver.errors[NAMED] = primary
+        driver.errors[DELETE_ARRAY] = IllegalStateException(DELETE_ARRAY)
+        assertSame(primary, assertFailsWith<IllegalStateException> { driver.construct() })
+        assertSame(driver.errors[DELETE_ARRAY], primary.suppressed.single())
+        assertEquals(listOf(CREATE, NAMED, DELETE_ARRAY, RELEASE), driver.calls)
+        assertEquals(0, driver.reads)
+    }
+
+    @Test
     fun failedGenerationReleasesUpload() {
         for (throws in listOf(false, true)) {
             val driver = Driver()
@@ -89,8 +114,10 @@ class ImmediateVertexArrayTest {
         assertEquals(0, failure.suppressed.size)
     }
 
-    private class Driver : ImmediateVertexArray.Commands {
+    private class Driver : ImmediateVertexArray.Commands<VertexBuffer> {
 
+        var named = false
+        var reads = 0
         var selectedArray = 1
         private var selectedBuffer = 2
         var name = 3
@@ -125,9 +152,22 @@ class ImmediateVertexArrayTest {
             }
         }
 
-        override fun array() = selectedArray
+        override fun array(): Int {
+            reads++
+            return selectedArray
+        }
 
-        override fun buffer() = selectedBuffer
+        override fun buffer(): Int {
+            reads++
+            return selectedBuffer
+        }
+
+        override fun configureNamed(name: Int, data: VertexBuffer): Boolean {
+            if (!named) return false
+            assertSame(layout, data.format)
+            event(NAMED)
+            return true
+        }
 
         override fun create(): Int {
             event(CREATE)
@@ -165,6 +205,7 @@ class ImmediateVertexArrayTest {
 
         const val RELEASE = "release"
         const val CREATE = "create"
+        const val NAMED = "named"
         const val ATTRIBUTES = "attributes"
         const val RESTORE_BUFFER = "buffer:2"
         const val RESTORE_ARRAY = "array:1"

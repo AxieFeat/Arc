@@ -4,24 +4,16 @@ import arc.graphics.DrawerMode
 import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.VertexType
 import arc.graphics.vertex.forEachAttribute
 import java.util.WeakHashMap
 import org.lwjgl.opengl.ARBVertexArrayObject.glBindVertexArray
 import org.lwjgl.opengl.ARBVertexArrayObject.glGenVertexArrays
 import org.lwjgl.opengl.GL
-import org.lwjgl.opengl.GL11.GL_BYTE
-import org.lwjgl.opengl.GL11.GL_FLOAT
-import org.lwjgl.opengl.GL11.GL_INT
 import org.lwjgl.opengl.GL11.GL_LINES
 import org.lwjgl.opengl.GL11.GL_LINE_STRIP
-import org.lwjgl.opengl.GL11.GL_SHORT
 import org.lwjgl.opengl.GL11.GL_TRIANGLES
 import org.lwjgl.opengl.GL11.GL_TRIANGLE_FAN
 import org.lwjgl.opengl.GL11.GL_TRIANGLE_STRIP
-import org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE
-import org.lwjgl.opengl.GL11.GL_UNSIGNED_INT
-import org.lwjgl.opengl.GL11.GL_UNSIGNED_SHORT
 import org.lwjgl.opengl.GL11.glDrawArrays
 import org.lwjgl.opengl.GL20.glDisableVertexAttribArray
 import org.lwjgl.opengl.GL20.glEnableVertexAttribArray
@@ -75,21 +67,11 @@ internal object GlVertexUploader {
         format.forEachAttribute { index, element, offset ->
             glEnableVertexAttribArray(index)
 
-            val type = when (element.type) {
-                VertexType.FLOAT -> GL_FLOAT
-                VertexType.INT -> GL_INT
-                VertexType.UINT -> GL_UNSIGNED_INT
-                VertexType.SHORT -> GL_SHORT
-                VertexType.USHORT -> GL_UNSIGNED_SHORT
-                VertexType.BYTE -> GL_BYTE
-                VertexType.UBYTE -> GL_UNSIGNED_BYTE
-            }
-
-            if (element.type == VertexType.INT || element.type == VertexType.UINT) {
+            val type = element.type.nativeScalar
+            if (element.type.isIntegerInput) {
                 glVertexAttribIPointer(index, element.count, type, format.nextOffset, offset.toLong())
             } else {
-                val normalized = element.type == VertexType.BYTE || element.type == VertexType.UBYTE
-                glVertexAttribPointer(index, element.count, type, normalized, format.nextOffset, offset.toLong())
+                glVertexAttribPointer(index, element.count, type, element.type.isNormalizedInput, format.nextOffset, offset.toLong())
             }
         }
     }

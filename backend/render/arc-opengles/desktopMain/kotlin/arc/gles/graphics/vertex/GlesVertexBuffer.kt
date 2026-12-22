@@ -5,6 +5,7 @@ import arc.gles.graphics.GlesRenderContext
 import arc.graphics.DrawerMode
 import arc.graphics.vertex.VertexBuffer
 import arc.graphics.vertex.VertexFormat
+import arc.graphics.vertex.defineVertexStore
 import arc.graphics.vertex.readOnlySnapshot
 import arc.graphics.vertex.requireAttributeLocations
 import arc.graphics.vertex.vertexCapacityFor
@@ -69,13 +70,12 @@ internal class GlesVertexBuffer(
         val previous = glGetInteger(GL_ARRAY_BUFFER_BINDING)
         try {
             glBindBuffer(GL_ARRAY_BUFFER, id)
-            // Redefining storage keeps data referenced by in-flight draws intact.
-            if (active.hasRemaining() && active.remaining() == capacity) {
-                glBufferData(GL_ARRAY_BUFFER, active, GL_STREAM_DRAW)
-            } else {
-                glBufferData(GL_ARRAY_BUFFER, capacity.toLong(), GL_STREAM_DRAW)
-                if (active.hasRemaining()) glBufferSubData(GL_ARRAY_BUFFER, 0, active)
-            }
+            active.defineVertexStore(
+                capacity,
+                initialize = { glBufferData(GL_ARRAY_BUFFER, it, GL_STREAM_DRAW) },
+                reserve = { glBufferData(GL_ARRAY_BUFFER, it, GL_STREAM_DRAW) },
+                update = { glBufferSubData(GL_ARRAY_BUFFER, 0, it) },
+            )
         } finally {
             glBindBuffer(GL_ARRAY_BUFFER, previous)
         }

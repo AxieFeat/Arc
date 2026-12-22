@@ -1,6 +1,7 @@
 package arc.gl.graphics.vertex
 
 import arc.gl.graphics.GlContextResource
+import arc.gl.graphics.GlDirectVertices
 import arc.gl.graphics.GlVertexUploader
 import arc.graphics.DrawerMode
 import arc.graphics.ImmediateVertexArray
@@ -40,13 +41,15 @@ internal class GlVertexArrayBuffer(
         array.close()
     }
 
-    private object Commands : ImmediateVertexArray.Commands {
+    private object Commands : ImmediateVertexArray.Commands<GlVertexBuffer> {
 
         override fun array() = GL.glGetInteger(GL.GL_VERTEX_ARRAY_BINDING)
 
         override fun buffer() = GL.glGetInteger(GL.GL_ARRAY_BUFFER_BINDING)
 
-        override fun create() = GL.glGenVertexArrays()
+        override fun create() = GlDirectVertices.createArray()
+
+        override fun configureNamed(name: Int, data: GlVertexBuffer) = GlDirectVertices.configure(name, data)
 
         override fun bindArray(name: Int) {
             GL.glBindVertexArray(name)
