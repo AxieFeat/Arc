@@ -13,67 +13,68 @@ import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL31
 import org.lwjgl.opengl.GL32
 import org.lwjgl.opengl.GL33
+import org.lwjgl.system.MemoryStack
 
 /**
  * One native snapshot per lexical pass. Ordinary draws and state setters never query the driver.
  */
-internal class GlRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
+internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?, query: ScalarQueries) : AutoCloseable {
 
     private val viewport = integers(GL11.GL_VIEWPORT, 4)
     private val scissor = integers(GL11.GL_SCISSOR_BOX, 4)
     private val polygonMode = integers(GL11.GL_POLYGON_MODE, 2)
-    private val logicMode = GL11.glGetInteger(GL11.GL_LOGIC_OP_MODE)
+    private val logicMode = query.integer(GL11.GL_LOGIC_OP_MODE)
     private val sampleCoverage = GL11.glGetFloat(GL13.GL_SAMPLE_COVERAGE_VALUE)
-    private val sampleInvert = GL11.glGetInteger(GL13.GL_SAMPLE_COVERAGE_INVERT) != 0
-    private val sampleMasks = IntArray(GL11.glGetInteger(GL32.GL_MAX_SAMPLE_MASK_WORDS)) { GL30.glGetIntegeri(GL32.GL_SAMPLE_MASK_VALUE, it) }
+    private val sampleInvert = query.integer(GL13.GL_SAMPLE_COVERAGE_INVERT) != 0
+    private val sampleMasks = IntArray(query.integer(GL32.GL_MAX_SAMPLE_MASK_WORDS)) { query.indexed(GL32.GL_SAMPLE_MASK_VALUE, it) }
     private val offsetFactor = GL11.glGetFloat(GL11.GL_POLYGON_OFFSET_FACTOR)
     private val offsetUnits = GL11.glGetFloat(GL11.GL_POLYGON_OFFSET_UNITS)
     private val enabled = BooleanArray(CAPABILITIES.size) { GL11.glIsEnabled(CAPABILITIES[it]) }
-    private val clipDistances = BooleanArray(GL11.glGetInteger(GL30.GL_MAX_CLIP_DISTANCES)) { GL11.glIsEnabled(GL30.GL_CLIP_DISTANCE0 + it) }
-    private val program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
-    private val vertexArray = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
-    private val arrayBuffer = GL11.glGetInteger(GL15.GL_ARRAY_BUFFER_BINDING)
-    private val elementBuffer = GL11.glGetInteger(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING)
-    private val uniformBuffer = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING)
+    private val clipDistances = BooleanArray(query.integer(GL30.GL_MAX_CLIP_DISTANCES)) { GL11.glIsEnabled(GL30.GL_CLIP_DISTANCE0 + it) }
+    private val program = query.integer(GL20.GL_CURRENT_PROGRAM)
+    private val vertexArray = query.integer(GL30.GL_VERTEX_ARRAY_BINDING)
+    private val arrayBuffer = query.integer(GL15.GL_ARRAY_BUFFER_BINDING)
+    private val elementBuffer = query.integer(GL15.GL_ELEMENT_ARRAY_BUFFER_BINDING)
+    private val uniformBuffer = query.integer(GL31.GL_UNIFORM_BUFFER_BINDING)
     private val uniformBindings = IndexedBufferBindings.capture(
-        GL11.glGetInteger(GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS),
-        name = { GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, it) },
-        start = { GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_START, it) },
-        size = { GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_SIZE, it) },
+        query.integer(GL31.GL_MAX_UNIFORM_BUFFER_BINDINGS),
+        name = { query.indexed(GL31.GL_UNIFORM_BUFFER_BINDING, it) },
+        start = { query.wide(GL31.GL_UNIFORM_BUFFER_START, it) },
+        size = { query.wide(GL31.GL_UNIFORM_BUFFER_SIZE, it) },
     )
-    private val pixelPackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING)
-    private val pixelUnpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
-    private val drawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
-    private val readFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
-    private val renderbuffer = GL11.glGetInteger(GL30.GL_RENDERBUFFER_BINDING)
-    private val blendSource = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB)
-    private val blendDestination = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB)
-    private val blendSourceAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA)
-    private val blendDestinationAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA)
-    private val blendEquation = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB)
-    private val blendAlphaEquation = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA)
+    private val pixelPackBuffer = query.integer(GL21.GL_PIXEL_PACK_BUFFER_BINDING)
+    private val pixelUnpackBuffer = query.integer(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+    private val drawFramebuffer = query.integer(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
+    private val readFramebuffer = query.integer(GL30.GL_READ_FRAMEBUFFER_BINDING)
+    private val renderbuffer = query.integer(GL30.GL_RENDERBUFFER_BINDING)
+    private val blendSource = query.integer(GL14.GL_BLEND_SRC_RGB)
+    private val blendDestination = query.integer(GL14.GL_BLEND_DST_RGB)
+    private val blendSourceAlpha = query.integer(GL14.GL_BLEND_SRC_ALPHA)
+    private val blendDestinationAlpha = query.integer(GL14.GL_BLEND_DST_ALPHA)
+    private val blendEquation = query.integer(GL20.GL_BLEND_EQUATION_RGB)
+    private val blendAlphaEquation = query.integer(GL20.GL_BLEND_EQUATION_ALPHA)
     private val blendColor = floats(GL14.GL_BLEND_COLOR, 4)
-    private val depthMask = GL11.glGetInteger(GL11.GL_DEPTH_WRITEMASK) != 0
-    private val depthFunction = GL11.glGetInteger(GL11.GL_DEPTH_FUNC)
+    private val depthMask = query.integer(GL11.GL_DEPTH_WRITEMASK) != 0
+    private val depthFunction = query.integer(GL11.GL_DEPTH_FUNC)
     private val depthRange = DoubleArray(2).also { GL11.glGetDoublev(GL11.GL_DEPTH_RANGE, it) }
-    private val cullFace = GL11.glGetInteger(GL11.GL_CULL_FACE_MODE)
-    private val frontFace = GL11.glGetInteger(GL11.GL_FRONT_FACE)
+    private val cullFace = query.integer(GL11.GL_CULL_FACE_MODE)
+    private val frontFace = query.integer(GL11.GL_FRONT_FACE)
     private val colorMask = integers(GL11.GL_COLOR_WRITEMASK, 4)
     private val clearColor = floats(GL11.GL_COLOR_CLEAR_VALUE, 4)
     private val clearDepth = GL11.glGetDouble(GL11.GL_DEPTH_CLEAR_VALUE)
-    private val clearStencil = GL11.glGetInteger(GL11.GL_STENCIL_CLEAR_VALUE)
-    private val stencilFront = integers(FRONT_STENCIL_PARAMETERS)
-    private val stencilBack = integers(BACK_STENCIL_PARAMETERS)
-    private val activeTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
-    private val pixelStore = integers(PIXEL_STORE_PARAMETERS)
+    private val clearStencil = query.integer(GL11.GL_STENCIL_CLEAR_VALUE)
+    private val stencilFront = query.integers(FRONT_STENCIL_PARAMETERS)
+    private val stencilBack = query.integers(BACK_STENCIL_PARAMETERS)
+    private val activeTexture = query.integer(GL13.GL_ACTIVE_TEXTURE)
+    private val pixelStore = query.integers(PIXEL_STORE_PARAMETERS)
     private val textures = TextureUnitBindings.select(
         textureUnits, activeTexture - GL13.GL_TEXTURE0,
-        available = GL11.glGetInteger(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS),
+        available = query.integer(GL20.GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS),
     ).capture(
         targets = TEXTURE_BINDINGS.size,
         select = { GL13.glActiveTexture(GL13.GL_TEXTURE0 + it) },
-        texture = { GL11.glGetInteger(TEXTURE_BINDINGS[it].second) },
-        sampler = { GL11.glGetInteger(GL33.GL_SAMPLER_BINDING) },
+        texture = { query.integer(TEXTURE_BINDINGS[it].second) },
+        sampler = { query.integer(GL33.GL_SAMPLER_BINDING) },
     )
 
     override fun close() {
@@ -136,6 +137,30 @@ internal class GlRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
         pixelStore.forEachIndexed { index, value -> GL11.glPixelStorei(PIXEL_STORE_PARAMETERS[index], value) }
     }
 
+    /** Stack-backed scalar outputs are shared only while this snapshot is being constructed. */
+    private class ScalarQueries(stack: MemoryStack) {
+
+        private val scalar = stack.callocInt(1)
+        private val range = stack.callocLong(1)
+
+        fun integer(parameter: Int): Int {
+            GL11.glGetIntegerv(parameter, scalar)
+            return scalar[0]
+        }
+
+        fun indexed(parameter: Int, index: Int): Int {
+            GL30.glGetIntegeri_v(parameter, index, scalar)
+            return scalar[0]
+        }
+
+        fun wide(parameter: Int, index: Int): Long {
+            GL32.glGetInteger64i_v(parameter, index, range)
+            return range[0]
+        }
+
+        fun integers(parameters: IntArray) = IntArray(parameters.size) { integer(parameters[it]) }
+    }
+
     companion object {
 
         private const val STENCIL_DEPTH_FAIL_INDEX = 5
@@ -176,7 +201,9 @@ internal class GlRenderStateSnapshot(textureUnits: Set<Int>?) : AutoCloseable {
             GL32.GL_TEXTURE_2D_MULTISAMPLE_ARRAY to GL32.GL_TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY,
         )
 
-        private fun integers(parameters: IntArray) = IntArray(parameters.size) { GL11.glGetInteger(parameters[it]) }
+        fun capture(textureUnits: Set<Int>?): GlRenderStateSnapshot = MemoryStack.stackPush().use { stack ->
+            GlRenderStateSnapshot(textureUnits, ScalarQueries(stack))
+        }
 
         private fun integers(parameter: Int, count: Int) = IntArray(count).also { GL11.glGetIntegerv(parameter, it) }
 

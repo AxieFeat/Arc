@@ -43,7 +43,7 @@ internal object GlRenderContext : AbstractImmediateRenderContext() {
 
     override fun queryCapabilities() = glCapabilities()
 
-    override fun captureState(textureUnits: Set<Int>?): AutoCloseable = GlRenderStateSnapshot(textureUnits)
+    override fun captureState(textureUnits: Set<Int>?): AutoCloseable = GlRenderStateSnapshot.capture(textureUnits)
 
     override fun setScissor(rectangle: PixelRect?) {
         glToggle(GL11.GL_SCISSOR_TEST, rectangle != null)
