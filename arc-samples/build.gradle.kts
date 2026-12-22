@@ -493,3 +493,12 @@ tasks.register<JavaExec>("benchmarkVertexLayout") {
     mainClass.set("arc.samples.VertexLayoutAllocationBenchmarkKt")
     jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
 }
+
+tasks.register<JavaExec>("benchmarkInitializedRanges") {
+    group = "verification"
+    description = "Measure initialized buffer range bookkeeping without uploading to a GPU"
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, inputRuntime)
+    mainClass.set("arc.samples.InitializedRangesBenchmarkKt")
+    jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
+}
