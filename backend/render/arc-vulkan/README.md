@@ -85,6 +85,12 @@ Check `renderContext.capabilities` for texture limits, non-solid polygon modes a
 The current Vulkan targets are single-sampled. Sample coverage, sample masks and dynamic clip distances
 are unavailable. Requesting an unsupported raster state throws before changing the current state.
 
+A `READBACK` buffer's `readInto(destination, sourceOffset, destinationOffset, bytes)` waits for the
+submitted copy, then reads mapped Vulkan memory directly into the caller's array. Use it when polling
+many ranges into the same allocation; `read()` still returns a fresh array. The repeated-read fixture
+checks 128 one-KiB intervals and untouched guards without a temporary payload array. On noncoherent
+heaps, only the requested allocation-relative range is invalidated, with VMA handling atom alignment.
+
 ## Migrating shared rendering code
 
 - Use resource objects directly. Native IDs and numeric primitive constants have left the shared API.
