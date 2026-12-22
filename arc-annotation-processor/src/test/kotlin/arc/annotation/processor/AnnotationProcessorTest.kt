@@ -15,7 +15,7 @@ import java.io.File
 class AnnotationProcessorTest {
 
     @Test
-    fun acceptsOrdinaryGettersRecordsAndNestedFactories(@TempDir directory: File) {
+    fun acceptsGettersAndFactories(@TempDir directory: File) {
         val result = runProcessor(directory, """
             @ImmutableType interface Frame {
                 val bytes: ByteArray
@@ -30,7 +30,7 @@ class AnnotationProcessorTest {
     }
 
     @Test
-    fun identifiesDeclaredAndInheritedMutableProperties(@TempDir directory: File) {
+    fun rejectsWritableProperties(@TempDir directory: File) {
         val result = runProcessor(directory, """
             interface Writable { var inherited: Int }
             @ImmutableType interface Frame : Writable { var local: Int }
@@ -44,7 +44,7 @@ class AnnotationProcessorTest {
     }
 
     @Test
-    fun rechecksAnUnresolvedSupertypeAfterGeneration(@TempDir directory: File) {
+    fun rechecksGeneratedSupertypes(@TempDir directory: File) {
         val generator = KspProvider { environment ->
             object : KspProcessor {
                 private var generated = false
@@ -67,7 +67,7 @@ class AnnotationProcessorTest {
     }
 
     @Test
-    fun reportsInvalidClassAndFactoryTogether(@TempDir directory: File) {
+    fun reportsAllInvalidTypes(@TempDir directory: File) {
         val result = runProcessor(directory, """
             @ImmutableType data class Size(val width: Int)
             @TypeFactory interface Broken { val property: Int }
