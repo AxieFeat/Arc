@@ -56,8 +56,10 @@ internal class KorlibsCamera(
     private var appliedFar = Float.NaN
     private var cameraView = view
     private var cameraProjection = projection
+    private val matrixScratch = FloatArray(16)
 
     override fun rotate(pitch: Float, yaw: Float, roll: Float) {
+        require(pitch.isFinite() && yaw.isFinite() && roll.isFinite()) { "Camera rotation angles must be finite" }
         if (pitch == 0f && yaw == 0f && roll == 0f) return
         this.pitch = (this.pitch + pitch).coerceIn(MIN_CAMERA_PITCH, MAX_CAMERA_PITCH)
         this.yaw = (this.yaw + yaw) % 360f
@@ -78,33 +80,62 @@ internal class KorlibsCamera(
         val lensChanged = fov != appliedFov || aspect != appliedAspect || zNear != appliedNear || zFar != appliedFar
         val poseChanged = position != appliedPosition || orientation != appliedOrientation
 
-        if (lensChanged) {
-            cameraProjection = Matrix4.perspective(fov.degrees, aspect, zNear, zFar)
-            appliedFov = fov
-            appliedAspect = aspect
-            appliedNear = zNear
-            appliedFar = zFar
-        }
-        if (poseChanged) {
-            // Korlibs lookAt constructs orientation only, without the eye translation.
-            cameraView = Matrix4.fromRows(
-                right.x, right.y, right.z, -right.dot(position),
-                up.x, up.y, up.z, -up.dot(position),
-                -front.x, -front.y, -front.z, front.dot(position),
-                0f, 0f, 0f, 1f
-            )
-            if (ray.origin != position || ray.direction != front) {
-                ray = ray.withOriginAndDirection(position, front)
-            }
-            appliedPosition = position
-            appliedOrientation = orientation
+        if (lensChanged || poseChanged) {
+            val nextProjection = if (lensChanged) buildProjection() else cameraProjection
+            val nextView = if (poseChanged) buildView() else cameraView
+            val nextCombined = requireFinite(nextProjection * nextView)
+            // Publish the complete snapshot only after the new matrices are valid.
+            cameraProjection = nextProjection
+            cameraView = nextView
+            combined = nextCombined
+            if (lensChanged) applyLens()
+            if (poseChanged) applyPose()
         }
 
         // update() replaces manual view/projection overrides just as a full recomputation would.
         view = cameraView
         projection = cameraProjection
-        if (poseChanged || lensChanged) combined = cameraProjection * cameraView
         frustum.update(combined)
+    }
+
+    private fun buildProjection(): Matrix4 {
+        require(fov.isFinite() && fov > 0f && fov < 180f) { "Camera FOV must be between zero and 180 degrees" }
+        require(aspect.isFinite() && aspect > 0f) { "Camera aspect must be finite and positive" }
+        require(zNear.isFinite() && zNear > 0f) { "Camera near plane must be finite and positive" }
+        require(zFar.isFinite() && zFar > zNear) { "Camera far plane must be finite and beyond the near plane" }
+        return requireFinite(Matrix4.perspective(fov.degrees, aspect, zNear, zFar))
+    }
+
+    private fun buildView(): Matrix4 {
+        require(position.x.isFinite() && position.y.isFinite() && position.z.isFinite()) { "Camera position must be finite" }
+        // Korlibs lookAt constructs orientation only, without the eye translation.
+        return requireFinite(Matrix4.fromRows(
+            right.x, right.y, right.z, -right.dot(position),
+            up.x, up.y, up.z, -up.dot(position),
+            -front.x, -front.y, -front.z, front.dot(position),
+            0f, 0f, 0f, 1f
+        ))
+    }
+
+    private fun requireFinite(matrix: Matrix4): Matrix4 {
+        matrix.copyToColumns(matrixScratch)
+        require(matrixScratch.all { it.isFinite() }) { "Camera matrix exceeds the finite float range" }
+        return matrix
+    }
+
+    private fun applyLens() {
+        appliedFov = fov
+        appliedAspect = aspect
+        appliedNear = zNear
+        appliedFar = zFar
+    }
+
+    private fun applyPose() {
+        if (ray.origin != position || ray.direction != front) {
+            ray = ray.withOriginAndDirection(position, front)
+        }
+        appliedPosition = position
+        appliedOrientation = orientation
     }
 
     override fun updateAspect(width: Int, height: Int) {

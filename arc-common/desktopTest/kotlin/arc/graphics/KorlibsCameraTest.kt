@@ -8,6 +8,7 @@ import korlibs.math.geom.degrees
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
@@ -78,6 +79,70 @@ class KorlibsCameraTest {
 
         camera.updateAspect(width = 600, height = 600)
         assertNotSame(projection, camera.projection)
+    }
+
+    @Test
+    fun invalidLensKeepsPublishedState() {
+        val camera = Camera.of(60f, 800f, 600f)
+        camera.update()
+        val projection = camera.projection
+        val combined = camera.combined
+        val ray = camera.ray
+        val fov = camera.fov
+        val near = camera.zNear
+        val far = camera.zFar
+        camera.fov = Float.NaN
+        assertFailsWith<IllegalArgumentException> { camera.update() }
+        assertSame(projection, camera.projection)
+        assertSame(combined, camera.combined)
+        assertSame(ray, camera.ray)
+
+        camera.fov = fov
+        camera.zNear = 0f
+        assertFailsWith<IllegalArgumentException> { camera.update() }
+        camera.zNear = near
+        camera.zFar = camera.zNear
+        assertFailsWith<IllegalArgumentException> { camera.update() }
+        camera.zFar = far
+        camera.update()
+        assertSame(projection, camera.projection)
+        assertSame(combined, camera.combined)
+    }
+
+    @Test
+    fun rejectsInvalidPose() {
+        val camera = Camera.of(60f, 800f, 600f)
+        camera.update()
+        val rotation = camera.rotation
+        val view = camera.view
+        val ray = camera.ray
+        assertFailsWith<IllegalArgumentException> { camera.rotate(0f, Float.NaN, 0f) }
+        assertEquals(rotation, camera.rotation)
+        camera.position = Vector3F(Float.POSITIVE_INFINITY, 0f, 0f)
+        assertFailsWith<IllegalArgumentException> { camera.update() }
+        assertSame(view, camera.view)
+        assertSame(ray, camera.ray)
+        camera.position = Vector3F.ZERO
+        camera.update()
+        assertSame(view, camera.view)
+        assertSame(ray, camera.ray)
+    }
+
+    @Test
+    fun rejectsOverflowingMatrices() {
+        val camera = Camera.of(60f, 800f, 600f)
+        camera.update()
+        val combined = camera.combined
+        val projection = camera.projection
+        val view = camera.view
+        camera.position = Vector3F(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        assertFailsWith<IllegalArgumentException> { camera.update() }
+        assertSame(combined, camera.combined)
+        assertSame(view, camera.view)
+        assertSame(projection, camera.projection)
+        camera.position = Vector3F.ZERO
+        camera.update()
+        assertSame(combined, camera.combined)
     }
 
     private companion object {

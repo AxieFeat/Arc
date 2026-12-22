@@ -61,17 +61,17 @@ interface Camera {
     var rotation: Quaternion
 
     /**
-     * Field of view of camera.
+     * Field of view in degrees, strictly between zero and 180.
      */
     var fov: Float
 
     /**
-     * Z near for matrix.
+     * Finite positive near plane distance.
      */
     var zNear: Float
 
     /**
-     * Z far for matrix.
+     * Finite far plane distance, greater than the near plane.
      */
     var zFar: Float
 
@@ -81,11 +81,14 @@ interface Camera {
      * @param pitch Rotation around the local X axis.
      * @param yaw Rotation around the local Y axis.
      * @param roll Rotation around the local Z axis.
+     * @throws IllegalArgumentException If any angle is nonfinite.
      */
     fun rotate(pitch: Float, yaw: Float, roll: Float)
 
     /**
-     * Update matrices of camera.
+     * Updates the camera matrices and ray.
+     *
+     * @throws IllegalArgumentException If the lens or position is invalid or the matrices are nonfinite.
      */
     fun update()
 
@@ -98,7 +101,7 @@ interface Camera {
     fun updateAspect(width: Int, height: Int)
 
     /**
-     * Reset all settings in the camera.
+     * Reset pose and matrices while retaining the configured lens and viewport.
      */
     fun reset()
 
