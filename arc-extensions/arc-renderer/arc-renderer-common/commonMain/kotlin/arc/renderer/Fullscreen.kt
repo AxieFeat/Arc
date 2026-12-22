@@ -53,13 +53,13 @@ class Fullscreen(private val context: RenderContext, private val embedded: Boole
         val shader = programs.getOrPut(fragment) {
             program(VERTEX, fragment, embedded).also { lifetime.defer(it::close) }
         }
-        context.beginScopedPass(textures.indices.toSet()).use {
+        context.beginScopedPass(fullscreenTextureUnits(textures.size)).use {
             context.disableCull()
             context.disableDepthTest()
             context.disableBlend()
             shader.bind()
             textures.forEachIndexed { index, texture ->
-                shader.setUniform("source$index", index)
+                shader.setUniform(fullscreenSourceUniform(index), index)
                 context.bindTexture(texture, index)
                 context.bindSampler(nearest, index)
             }
