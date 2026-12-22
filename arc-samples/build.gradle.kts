@@ -484,3 +484,12 @@ tasks.register<JavaExec>("verifyDxr") {
     mainClass.set("arc.samples.RayCheckKt")
     args(rayReports.get().asFile)
 }
+
+tasks.register<JavaExec>("benchmarkVertexLayout") {
+    group = "verification"
+    description = "Measure JVM allocated bytes per instance-layout append without a graphics context"
+    val tests = kotlin.targets.getByName("desktop").compilations.getByName("test")
+    classpath(tests.output.allOutputs, desktop.output.allOutputs, inputRuntime)
+    mainClass.set("arc.samples.VertexLayoutAllocationBenchmarkKt")
+    jvmArgs("-Xms96m", "-Xmx96m", "-XX:ActiveProcessorCount=2")
+}
