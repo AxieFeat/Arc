@@ -4,12 +4,6 @@ import arc.model.cube.Cube
 import arc.model.cube.CubeFace
 import arc.model.texture.ModelTexture
 
-/** Limits implicit receivers to the current model, cube or face builder. */
-@DslMarker
-@Target(AnnotationTarget.TYPE)
-@Retention(AnnotationRetention.BINARY)
-annotation class ModelDsl
-
 /**
  * Builds a local-space model using the installed model provider.
  *
