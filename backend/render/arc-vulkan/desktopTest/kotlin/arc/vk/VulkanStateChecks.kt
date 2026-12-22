@@ -28,6 +28,7 @@ internal object VulkanStateChecks {
         assertEquals(0xFFFF0000.toInt(), image.getRGB(4, 4))
         assertEquals(0xFFFFFF00.toInt(), image.getRGB(4, image.height - 5))
         assertEquals(0xFFFFFFFF.toInt(), image.getRGB(image.width / 2, image.height / 2))
+        VulkanCompletionChecks.verify(application)
     }
 
     fun testState(application: Application, directory: File) {

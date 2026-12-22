@@ -57,7 +57,7 @@ internal class VkGpuTimer(capacity: Int) : VkResource(), GpuTimer {
 
     override fun poll(): Long? {
         checkOpen()
-        if (size == 0 || serials[first] > device.completed) return null
+        if (size == 0 || !context.isSubmissionComplete(serials[first])) return null
         MemoryStack.stackPush().use { stack ->
             val result = stack.mallocLong(2)
             val status = VK.vkGetQueryPoolResults(device.handle, pool, first * 2, 2, result, Long.SIZE_BYTES.toLong(), VK.VK_QUERY_RESULT_64_BIT)

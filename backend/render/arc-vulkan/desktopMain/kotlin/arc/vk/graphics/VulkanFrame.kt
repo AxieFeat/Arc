@@ -20,7 +20,8 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
     private var pool = VK10.VK_NULL_HANDLE
     private var fence = VK10.VK_NULL_HANDLE
     private var serial = 0L
-    private var submitted = 0L
+    var submitted = 0L
+        private set
     private val retired = mutableListOf<() -> Unit>()
 
     private class ComputeBatch(val command: VkCommandBuffer, val signal: Long)
@@ -63,9 +64,9 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
             return false
         }
 
-        val result = VK10.vkWaitForFences(device.handle, fence, true, if (wait) -1L else 0L)
-        if (result == VK10.VK_TIMEOUT) return false
-        vkCheck(result, "Wait for readback")
+        val result = if (wait) VK10.vkWaitForFences(device.handle, fence, true, -1L) else VK10.vkGetFenceStatus(device.handle, fence)
+        if (result == VK10.VK_NOT_READY || result == VK10.VK_TIMEOUT) return false
+        vkCheck(result, "Check frame completion")
         device.completed = maxOf(device.completed, submitted)
         return true
     }
@@ -161,6 +162,8 @@ internal class VulkanFrame(private val device: VulkanDevice) : Cleanable {
                     val submit = VkSubmitInfo.calloc(stack).`sType$Default`().pCommandBuffers(stack.pointers(copy))
                     vkCheck(VK10.vkQueueSubmit(device.graphics, submit, VK10.VK_NULL_HANDLE), "Submit screenshot")
                     vkCheck(VK10.vkQueueWaitIdle(device.graphics), "Wait for screenshot")
+                    // A newer frame may already be recording, but only submitted work is known to have finished.
+                    device.completed = maxOf(device.completed, submitted)
                     buffer.invalidate()
                     save(image.width, image.height, buffer.mapped)
                 } finally {

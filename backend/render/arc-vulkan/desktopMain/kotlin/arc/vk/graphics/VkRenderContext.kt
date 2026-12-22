@@ -165,6 +165,16 @@ internal class VkRenderContext(
         started = false
     }
 
+    /** Poll the owning submission without waiting, advancing a frame or accepting an old query result. */
+    fun isSubmissionComplete(ticket: Long): Boolean {
+        if (ticket <= gpu.completed) return true
+        for (frame in frames) {
+            if (frame.submitted == ticket) return frame.complete(ticket, wait = false)
+        }
+        // A ticket assigned by beginFrame does not have a fence until endFrame submits it.
+        return false
+    }
+
     fun readPixels(save: (Int, Int, ByteBuffer) -> Unit) {
         gpu.checkThread()
         checkNotNull(previous) { "Present a frame before taking a screenshot" }.readPixels(save)
