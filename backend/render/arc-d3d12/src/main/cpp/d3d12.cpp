@@ -1,8 +1,10 @@
 #include "commands.hpp"
+#include "sampledDescriptor.hpp"
 
 struct Texture {
     Resource image, depth;
     Heap rtv, dsv;
+    SampledDescriptor sampled;
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
 };
 
@@ -16,6 +18,7 @@ struct Program {
 struct Device : Rays {
     ComPtr<ID3D12RootSignature> roots[2];
     ComPtr<ID3D12CommandSignature> indirect;
+    SampledDescriptor nullSampled;
     std::unordered_map<UINT, Program> programs;
     ComPtr<ID3D12RootSignature> computeRoot;
     std::unordered_map<UINT, ComPtr<ID3D12PipelineState>> kernels;
@@ -271,23 +274,27 @@ struct Device : Rays {
     }
 
     void bind(UINT texture) {
-        require(frame->cursor < capacity, "Frame descriptor capacity exceeded");
-        auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+        auto* source = texture ? &textures.at(texture) : nullptr;
+        // A cached descriptor is still valid after rendering to the texture; the resource state is not.
+        if (source) transition(*source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+        auto& sampled = source ? source->sampled : nullSampled;
+        auto slot = sampled.resolve(submitted + 1, frame->cursor, capacity, [&](UINT index) {
+            auto cpu = frame->descriptors->GetCPUDescriptorHandleForHeapStart();
+            cpu.ptr += index * increment;
+            if (source) {
+                device->CreateShaderResourceView(source->image.Get(), nullptr, cpu);
+            } else {
+                D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
+                nullView.Format = colorFormat;
+                nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                nullView.Texture2D.MipLevels = 1;
+                device->CreateShaderResourceView(nullptr, &nullView, cpu);
+            }
+        });
         auto gpu = frame->descriptors->GetGPUDescriptorHandleForHeapStart();
-        cpu.ptr += frame->cursor * increment;
-        gpu.ptr += frame->cursor++ * increment;
-        if (texture) {
-            auto& source = textures.at(texture);
-            transition(source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            device->CreateShaderResourceView(source.image.Get(), nullptr, cpu);
-        } else {
-            D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
-            nullView.Format = colorFormat;
-            nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            nullView.Texture2D.MipLevels = 1;
-            device->CreateShaderResourceView(nullptr, &nullView, cpu);
-        }
+        gpu.ptr += slot * increment;
         list->SetGraphicsRootDescriptorTable(1, gpu);
     }
 
