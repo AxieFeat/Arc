@@ -34,10 +34,10 @@ private fun browserGpu(): JsAny = js("""({
 
 internal suspend fun createRenderer(canvas: JsAny, program: CanvasProgram, lost: (String) -> Unit, platform: JsAny): CanvasRenderer {
     val request = DeviceRequest()
-    val data = program.vertices.toJsFloats()
-    val colors = program.packedColors()
+    val colors = if (program.compute.isNullOrEmpty()) program.packedColors() else null
+    val streams = vertexStreams(program.vertices.toJsFloats(), colors, program.instanceCount)
     val shaders = sources(program.vertex, program.fragment, program.compute)
-    val result = create(canvas, request, shaders, data, colors, program.image, lost, platform, runtime)
+    val result = create(canvas, request, shaders, streams, program.image, lost, platform, runtime)
     return try {
         BrowserRenderer("WebGPU", result.await(), program)
     } catch (failure: Throwable) {
@@ -49,13 +49,15 @@ internal suspend fun createRenderer(canvas: JsAny, program: CanvasProgram, lost:
 @Suppress("UnusedParameter") // JavaScript reads the parameters by name inside the js expression.
 private fun sources(vertex: String, fragment: String, compute: String?): JsAny = js("({vertex, fragment, compute})")
 
+@Suppress("UnusedParameter") // Generated colors have a count but no CPU staging array.
+private fun vertexStreams(vertices: JsAny, colors: JsAny?, instanceCount: Int): JsAny = js("({vertices, colors, instanceCount})")
+
 @Suppress("UnusedParameter", "LongParameterList", "LongMethod") // JavaScript reads the parameters by name inside the js expression.
 private fun create(
     canvas: JsAny,
     request: DeviceRequest,
     sources: JsAny,
-    vertices: JsAny,
-    colors: JsAny,
+    streams: JsAny,
     image: JsAny,
     lost: (String) -> Unit,
     platform: JsAny,
@@ -79,6 +81,13 @@ private fun create(
             if (extent.some(value => !Number.isInteger(value) || value < 1 || value > device.limits.maxTextureDimension2D)) {
                 throw Error('Image dimensions are outside the WebGPU texture limits');
             }
+            const {vertices, colors, instanceCount} = streams;
+            // Keep byte arithmetic in JS Number: a valid Kotlin Int count can exceed a signed 32-bit byte size.
+            const colorBytes = instanceCount * 4, workgroups = Math.ceil(instanceCount / 64);
+            const {maxBufferSize, maxStorageBufferBindingSize, maxComputeWorkgroupsPerDimension} = device.limits;
+            if (vertices.byteLength > maxBufferSize || colorBytes > maxBufferSize) throw Error('Vertex streams exceed the WebGPU buffer limit');
+            if (sources.compute && colorBytes > maxStorageBufferBindingSize) throw Error('Instance colors exceed the WebGPU storage binding limit');
+            if (sources.compute && workgroups > maxComputeWorkgroupsPerDimension) throw Error('Instance colors exceed the WebGPU dispatch limit');
             device.pushErrorScope('validation');
             const queue = device.queue;
             const format = gpu.getPreferredCanvasFormat();
@@ -89,7 +98,7 @@ private fun create(
             };
             const points = upload(vertices, GPUBufferUsage.VERTEX);
             const instances = sources.compute
-                ? device.createBuffer({size:colors.byteLength, usage:GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE})
+                ? device.createBuffer({size:colorBytes, usage:GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE})
                 : upload(colors, GPUBufferUsage.VERTEX);
             if (sources.compute) {
                 const kernel = await device.createComputePipelineAsync({
@@ -101,7 +110,7 @@ private fun create(
                 const pass = commands.beginComputePass();
                 pass.setPipeline(kernel);
                 pass.setBindGroup(0, group);
-                pass.dispatchWorkgroups(Math.ceil(colors.length / 64));
+                pass.dispatchWorkgroups(workgroups);
                 pass.end();
                 queue.submit([commands.finish()]);
             }

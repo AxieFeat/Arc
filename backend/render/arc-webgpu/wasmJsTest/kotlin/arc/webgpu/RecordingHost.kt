@@ -35,6 +35,8 @@ internal external interface RecordingHost : JsAny {
 
     val draws: Int
 
+    fun limitStreams(bufferBytes: Int, storageBytes: Int, workgroups: Int)
+
     fun failNextGroup()
 
     fun awaitUploadRelease(): Promise<JsAny>
@@ -48,10 +50,10 @@ internal external interface RecordingHost : JsAny {
     fun replaceExternally()
 }
 
-internal fun recordingHost(): RecordingHost = createHost(recordingIo())
+internal fun recordingHost(): RecordingHost = createHost(recordingIo(), recordingLimits())
 
 @Suppress("UnusedParameter") // JavaScript owns the recording device.
-private fun createHost(io: JsAny): RecordingHost = js("""{
+private fun createHost(io: JsAny, streamLimits: JsAny): RecordingHost = js("""{
     let active, configuration, destroyed = 0, unconfigured = 0, submitted = 0;
     let buffers = 0, groups = 0, writes = 0, binds = 0, draws = 0, discarded = 0, failGroup = false;
     const scenes = [], uploads = [], imageSize = [0,0];
@@ -64,6 +66,7 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
             return {createView:() => active};
         }
     };
+    const {limits, limitStreams} = streamLimits;
     const listeners = [];
     const noop = () => {};
     const make = () => ({});
@@ -74,7 +77,7 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
             addEventListener(name, callback) { if (name === 'uncapturederror') listeners.push(callback); },
             removeEventListener(name, callback) { const i = listeners.indexOf(callback); if (i >= 0) listeners[i] = null; },
             pushErrorScope:noop, popErrorScope:async () => null,
-            limits:{minUniformBufferOffsetAlignment:256, maxUniformBufferBindingSize:65536, maxBufferSize:268435456, maxTextureDimension2D:8192},
+            limits,
             createBuffer({size, usage}) {
                 if (!(usage & 4)) return {};
                 ++buffers;
@@ -91,13 +94,11 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
         };
         return owner;
     };
-    const gpu = {
-        requestAdapter:async () => ({requestDevice:async () => device()}),
-        getPreferredCanvasFormat:() => 'rgba8unorm'
-    };
+    const gpu = io.gpu(device);
     return {
         canvas:{getContext:() => context}, image:{width:1,height:1},
         platform:{gpu, stages:{VERTEX:1,FRAGMENT:2}, buffers:{COPY_DST:1,VERTEX:2,UNIFORM:4}, textures:{COPY_DST:1,TEXTURE_BINDING:2,RENDER_ATTACHMENT:4}},
+        limitStreams,
         get imageWidth() { return imageSize[0]; }, get imageHeight() { return imageSize[1]; },
         get listening() { return listeners.filter(Boolean).length; },
         awaitUploadRelease:() => io.released(uploads),
@@ -111,7 +112,18 @@ private fun createHost(io: JsAny): RecordingHost = js("""{
     };
 }""")
 
+private fun recordingLimits(): JsAny = js("""{
+    const limits = {
+        minUniformBufferOffsetAlignment:256, maxUniformBufferBindingSize:65536, maxBufferSize:268435456,
+        maxTextureDimension2D:8192, maxStorageBufferBindingSize:134217728, maxComputeWorkgroupsPerDimension:65535
+    };
+    return {limits, limitStreams(bufferBytes, storageBytes, workgroups) {
+        limits.maxBufferSize = bufferBytes; limits.maxStorageBufferBindingSize = storageBytes; limits.maxComputeWorkgroupsPerDimension = workgroups;
+    }};
+}""")
+
 private fun recordingIo(): JsAny = js("""({
+    gpu:device => ({requestAdapter:async () => ({requestDevice:async () => device()}), getPreferredCanvasFormat:() => 'rgba8unorm'}),
     async released(uploads) {
         if (uploads.length !== 3) throw Error('Expected geometry, instance colors and an external image');
         if (typeof gc !== 'function') throw Error('Use the explicit-GC headless test launcher');
