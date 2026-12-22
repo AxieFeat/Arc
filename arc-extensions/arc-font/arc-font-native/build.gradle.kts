@@ -27,6 +27,7 @@ kotlin {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     systemProperty("arc.font.testFile", providers.gradleProperty("arc.font.testFile").getOrElse(""))
+    systemProperty("arc.font.bitmapTestFile", providers.gradleProperty("arc.font.bitmapTestFile").getOrElse(""))
 }
 
 tasks.register<JavaExec>("benchmarkNativeFont") {
