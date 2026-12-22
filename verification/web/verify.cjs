@@ -6,8 +6,14 @@ const { PNG } = require("pngjs")
 const playwright = require("playwright")
 
 const [bundle = "production", engine = "chromium"] = process.argv.slice(2)
-const root = path.resolve(__dirname, "../integration/build/dist/wasmJs", bundle + "Executable")
+const integration = path.resolve(__dirname, "../integration")
+const root = path.join(integration, "build/dist/wasmJs", bundle + "Executable")
 const mime = { ".wasm": "application/wasm", ".js": "application/javascript", ".html": "text/html", ".png": "image/png" }
+
+// Check the shared reference image before testing runtime asset failures in the browser.
+const reference = "arc/samples/control.png"
+const source = fs.readFileSync(path.join(integration, "commonMain/resources", reference))
+assert(fs.readFileSync(path.join(root, reference)).equals(source), "The Wasm bundle contains a different control image")
 
 const server = http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost")
