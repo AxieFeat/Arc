@@ -32,7 +32,7 @@ class VertexBufferView(
     override fun write(buffer: PlatformBuffer, vertices: Int) {
         bind()
         require(vertices in 0..size / stride) { "Vertex count exceeds capacity" }
-        range.buffer.write(buffer, range.offset, checkedProduct(vertices, stride))
+        range.write(buffer, bytes = checkedProduct(vertices, stride))
         this.vertices = vertices
     }
 

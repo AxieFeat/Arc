@@ -55,13 +55,14 @@ interface GraphicsBuffer : ContextResource, Cleanable {
 
     /**
      * Wait for the submitted copy and return the selected initialized bytes.
+     * Request explicit chunks for ranges larger than a single byte array.
      *
      * @param offset First byte in the buffer range.
      * @param bytes Number of bytes in the transfer.
      *
      * @return Copy of the requested bytes.
      */
-    fun read(offset: Long = 0, bytes: Int = (size - offset).toInt()): ByteArray
+    fun read(offset: Long = 0, bytes: Int = remainingByteCount(size, offset)): ByteArray
 
     /**
      * Reject a closed allocation, an invalid range or a gap in its initialized data.
