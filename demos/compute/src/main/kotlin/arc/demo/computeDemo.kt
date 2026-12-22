@@ -1,6 +1,5 @@
 package arc.demo
 
-import arc.graphics.ComputeBinding
 import arc.graphics.StorageAccess
 import arc.renderer.Fullscreen
 import arc.window.KeySymbol
@@ -18,10 +17,13 @@ fun main() {
 
         val first = own(device.createStorageImage(WIDTH, HEIGHT))
         val second = own(device.createStorageImage(WIDTH, HEIGHT))
-        val read = ComputeBinding(StorageAccess.READ, image = true)
-        val write = ComputeBinding(StorageAccess.WRITE, image = true)
-        val seed = own(device.createComputePipeline(SEED, listOf(write), 1))
-        val advance = own(device.createComputePipeline(ADVANCE, listOf(read, write), 0))
+        val seed = own(device.createComputePipeline(SEED, words = 1) {
+            storageImage(StorageAccess.WRITE)
+        })
+        val advance = own(device.createComputePipeline(ADVANCE) {
+            storageImage(StorageAccess.READ)
+            storageImage(StorageAccess.WRITE)
+        })
         val screen = own(Fullscreen(context, embedded))
         val buffers = arrayOf(listOf(first, second), listOf(second, first))
         var generation = -1
