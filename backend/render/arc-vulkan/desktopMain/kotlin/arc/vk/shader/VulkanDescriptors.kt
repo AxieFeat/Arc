@@ -27,9 +27,9 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
         { size -> VulkanBuffer(device, size, VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) },
         VulkanBuffer::flush, VulkanBuffer::cleanup
     )
-    private val sets = mutableMapOf<Bindings, Long>()
+    private val sets = FrameDescriptorCache()
     private var poolIndex = 0
-    private var lookup = Bindings(0)
+    private var lookup = FrameDescriptorCache.Key(0, 2)
 
     fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
         val command = context.frame.command
@@ -39,7 +39,7 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
         val samplers = program.units.size
         val blocks = program.blocks.size
         val count = samplers + blocks + program.storage.size + if (program.source.dynamic) 1 else 0
-        if (lookup.data.size != count * 2 + 1) lookup = Bindings(count)
+        if (lookup.data.size != count * 2 + 1) lookup = FrameDescriptorCache.Key(count, 2)
         val key = lookup.data
         key[0] = program.descriptors
 
@@ -67,15 +67,16 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
 
         val offset = if (program.source.dynamic) writeUniforms(program, key) else -1
 
-        val set = sets[lookup] ?: run {
-            val allocated = allocate(stack, program.descriptors)
-            update(stack, allocated, program, key)
-            sets[lookup] = allocated
-            lookup = Bindings(count)
-            allocated
-        }
-
+        val set = cachedSet(stack, lookup) { update(stack, it, program, key) }
         context.encoder.bindDescriptors(stack, program.layout, set, offset)
+    }
+
+    inline fun cachedSet(stack: MemoryStack, key: FrameDescriptorCache.Key, write: (Long) -> Unit): Long {
+        return sets.getOrCreate(key) {
+            val fresh = allocate(stack, key.data[0])
+            write(fresh)
+            fresh
+        }
     }
 
     private fun writeUniforms(program: VulkanProgram, key: LongArray): Int {
@@ -168,15 +169,6 @@ internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
     override fun cleanup() {
         pools.forEach { VK10.vkDestroyDescriptorPool(device.handle, it, null) }
         uniforms.cleanup()
-    }
-
-    private class Bindings(count: Int) {
-
-        val data = LongArray(count * 2 + 1)
-
-        override fun hashCode() = data.contentHashCode()
-
-        override fun equals(other: Any?) = other is Bindings && data.contentEquals(other.data)
     }
 
     companion object {
