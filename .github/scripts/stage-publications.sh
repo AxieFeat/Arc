@@ -17,7 +17,7 @@ for attempt in 1 2 3; do
         statuses=("${PIPESTATUS[@]}")
     fi
     if (( statuses[1] != 0 )); then exit "${statuses[1]}"; fi
-    if ! delay=$(node "$scripts/staging-retry.mjs" "$log" "$attempt"); then exit "${statuses[0]}"; fi
+    if ! delay=$(node "$scripts/dependency-retry.mjs" "$log" "$attempt"); then exit "${statuses[0]}"; fi
     echo "::notice::Temporary dependency download failure during local staging. Retrying in ${delay}s."
     sleep "$delay"
 done
