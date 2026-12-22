@@ -70,6 +70,12 @@ internal class GlesUniformBuffer(override val size: Int) : GlesContextResource()
         }
     }
 
+    fun checkedId(): Int {
+        requireCurrentContext()
+        check(!closed && id != 0) { CLOSED }
+        return id
+    }
+
     override fun bind() {
         requireCurrentContext()
         check(!closed) { CLOSED }

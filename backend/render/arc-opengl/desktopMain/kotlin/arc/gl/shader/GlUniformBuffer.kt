@@ -70,6 +70,12 @@ internal class GlUniformBuffer(override val size: Int) : GlContextResource(), Un
         }
     }
 
+    fun checkedId(): Int {
+        requireCurrentContext()
+        check(!closed && id != 0) { CLOSED }
+        return id
+    }
+
     override fun bind() {
         requireCurrentContext()
         check(!closed) { CLOSED }
