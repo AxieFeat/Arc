@@ -208,15 +208,26 @@ internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) 
 
             alSourcePause(source)
             checkError()
-            isPaused = true
-            isPlaying = false
-            AlSoundEngine.deactivate(this)
+            // Pausing an already stopped native source is a no-op. The mixer can finish between
+            // two monitor ticks, or between a pre-pause state check and the native pause itself.
+            if (alGetSourcei(source, AL_SOURCE_STATE) == AL_STOPPED) {
+                val callback = finishPlayback()
+                AlSoundEngine.deactivate(this)
+                if (callback != null) AlSoundEngine.queueCompletion(callback)
+            } else {
+                isPaused = true
+                isPlaying = false
+                AlSoundEngine.deactivate(this)
+            }
         }
     }
 
     fun completion(): (() -> Unit)? {
         if (!isPlaying || alGetSourcei(source, AL_SOURCE_STATE) != AL_STOPPED) return null
+        return finishPlayback()
+    }
 
+    private fun finishPlayback(): (() -> Unit)? {
         releaseSource()
         isPlaying = false
         val callback = onEnd ?: return null

@@ -21,7 +21,9 @@ OpenAL uploads WAV, Ogg Vorbis or caller-supplied PCM16 just once per loaded sou
 The last closed voice releases that upload. Loading a cue or creating an idle voice
 does not consume a mixer source. Active and paused voices each hold one source.
 Stopping, closing, or observing natural completion frees that slot before the
-completion callback runs. If all slots are in use, starting another voice fails
+completion callback runs. If a pause races the real end of playback, a finished
+sound is not turned into a paused voice; its callback still runs on the engine's
+monitor thread unless stopped, closed or replaced before dispatch. If all slots are in use, starting another voice fails
 with `IllegalStateException`; no playing voice is stolen and the idle voice can
 be retried. Stopping the engine invalidates all its voices, even after a restart.
 
