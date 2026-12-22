@@ -22,6 +22,7 @@ commons-io = "2.22.0"
 detekt = "1.23.8"
 logging = "8.0.6"
 logback = "1.6.6"
+pixzel-arc = "e04619f"
 
 [libraries]
 
@@ -44,6 +45,9 @@ jspecify = { group = "org.jspecify", name = "jspecify", version.ref = "jspecify"
 commonsIo = { group = "commons-io", name = "commons-io", version.ref = "commons-io" }
 logging = { group = "io.github.oshai", name = "kotlin-logging-jvm", version.ref = "logging" }
 logback = { group = "ch.qos.logback", name = "logback-classic", version.ref = "logback" }
+
+pixzel-arc = { module = "pixzel.engine:pixzel-arc", version.ref = "pixzel-arc" }
+pixzel-common = { module = "pixzel.engine:pixzel-common", version.ref = "pixzel-arc" }
 
 lwjgl-lib = { group = "org.lwjgl", name = "lwjgl", version.ref = "lwjgl" }
 lwjgl-glfw = { group = "org.lwjgl", name = "lwjgl-glfw", version.ref = "lwjgl" }

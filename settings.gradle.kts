@@ -11,6 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://repo.arial.su/releases")
+        maven("https://repo.arial.su/snapshots")
 
         // PREFER_SETTINGS ignores the distribution repositories added by the Kotlin/Wasm plugin.
         ivy("https://github.com/WebAssembly/binaryen/releases/download") {
@@ -88,6 +90,7 @@ project("demo")
 
 // A scene owns its assets and runs with a single renderer and window selection.
 include(":demos")
+include(":demos:controls")
 include(":demos:runtime")
 include(":demos:voxel-runtime")
 include(":demos:ray-runtime")
