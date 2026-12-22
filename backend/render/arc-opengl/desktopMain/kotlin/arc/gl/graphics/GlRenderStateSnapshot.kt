@@ -20,8 +20,7 @@ import org.lwjgl.system.MemoryStack
  */
 internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?, query: ScalarQueries) : AutoCloseable {
 
-    private val viewport = integers(GL11.GL_VIEWPORT, 4)
-    private val scissor = integers(GL11.GL_SCISSOR_BOX, 4)
+    private val viewports = GlViewportState(query.stack)
     private val polygonMode = integers(GL11.GL_POLYGON_MODE, 2)
     private val logicMode = query.integer(GL11.GL_LOGIC_OP_MODE)
     private val sampleCoverage = GL11.glGetFloat(GL13.GL_SAMPLE_COVERAGE_VALUE)
@@ -56,7 +55,6 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
     private val blendColor = floats(GL14.GL_BLEND_COLOR, 4)
     private val depthMask = query.integer(GL11.GL_DEPTH_WRITEMASK) != 0
     private val depthFunction = query.integer(GL11.GL_DEPTH_FUNC)
-    private val depthRange = DoubleArray(2).also { GL11.glGetDoublev(GL11.GL_DEPTH_RANGE, it) }
     private val cullFace = query.integer(GL11.GL_CULL_FACE_MODE)
     private val frontFace = query.integer(GL11.GL_FRONT_FACE)
     private val colorMask = integers(GL11.GL_COLOR_WRITEMASK, 4)
@@ -102,8 +100,7 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
         )
 
         // Raster, blending, depth and stencil state belong to the caller's pass.
-        GL11.glViewport(viewport[0], viewport[1], viewport[2], viewport[3])
-        GL11.glScissor(scissor[0], scissor[1], scissor[2], scissor[3])
+        viewports.restore()
         enabled.forEachIndexed { index, flag -> glToggle(CAPABILITIES[index], flag) }
         clipDistances.forEachIndexed { index, flag -> glToggle(GL30.GL_CLIP_DISTANCE0 + index, flag) }
         // Core OpenGL applies polygon mode to both faces; compatibility contexts may store separate values.
@@ -123,7 +120,6 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
 
         GL11.glDepthMask(depthMask)
         GL11.glDepthFunc(depthFunction)
-        GL11.glDepthRange(depthRange[0], depthRange[1])
         GL11.glCullFace(cullFace)
         GL11.glFrontFace(frontFace)
         GL11.glColorMask(colorMask[0] != 0, colorMask[1] != 0, colorMask[2] != 0, colorMask[3] != 0)
@@ -138,7 +134,7 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
     }
 
     /** Stack-backed scalar outputs are shared only while this snapshot is being constructed. */
-    private class ScalarQueries(stack: MemoryStack) {
+    private class ScalarQueries(val stack: MemoryStack) {
 
         private val scalar = stack.callocInt(1)
         private val range = stack.callocLong(1)
@@ -167,7 +163,7 @@ internal class GlRenderStateSnapshot private constructor(textureUnits: Set<Int>?
         private const val STENCIL_PASS_INDEX = 6
 
         private val CAPABILITIES = intArrayOf(
-            GL11.GL_BLEND, GL11.GL_DEPTH_TEST, GL11.GL_CULL_FACE, GL11.GL_SCISSOR_TEST,
+            GL11.GL_BLEND, GL11.GL_DEPTH_TEST, GL11.GL_CULL_FACE,
             GL11.GL_STENCIL_TEST, GL11.GL_POLYGON_OFFSET_FILL, GL11.GL_DITHER, GL30.GL_RASTERIZER_DISCARD,
             GL11.GL_COLOR_LOGIC_OP, GL13.GL_SAMPLE_ALPHA_TO_COVERAGE, GL13.GL_SAMPLE_COVERAGE, GL32.GL_SAMPLE_MASK,
         )
