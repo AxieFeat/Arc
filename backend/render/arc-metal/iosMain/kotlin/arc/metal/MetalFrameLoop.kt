@@ -29,6 +29,8 @@ internal class MetalFrameLoop<Pass : Any, Drawable : Any, Buffer : Any, Encoder 
 
     val available get() = !closed && pass != null && drawable != null
 
+    val encoding get() = encoder != null
+
     val activeEncoder get() = checkNotNull(encoder) { "Open a Metal frame before encoding commands" }
 
     override fun schedule(callback: FrameScheduler.Callback): AutoCloseable {
