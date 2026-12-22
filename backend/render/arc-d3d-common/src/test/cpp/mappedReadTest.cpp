@@ -4,6 +4,15 @@
 #include <new>
 
 int main() {
+    static_assert(validReadbackDestination(8, 2, 4));
+    static_assert(validReadbackDestination(8, 8, 0));
+    static_assert(!validReadbackDestination(8, 9, 0));
+    static_assert(!validReadbackDestination(8, -1, 1));
+    static_assert(!validReadbackDestination(8, 1, -1));
+    static_assert(!validReadbackDestination(8, 2, std::numeric_limits<std::int32_t>::max()));
+    static_assert(!validReadbackDestination(std::numeric_limits<std::int32_t>::max(),
+        std::numeric_limits<std::int32_t>::max(), 1));
+
     unsigned unmaps = 0;
     const auto done = [&] { ++unmaps; };
     assert(readThenUnmap(done, [&] { assert(unmaps == 0); return 42; }) == 42 && unmaps == 1);
@@ -12,6 +21,8 @@ int main() {
         assert(false);
     } catch (const std::bad_alloc&) { }
     assert(unmaps == 2);
+    readThenUnmap(done, [&] { assert(unmaps == 2); });
+    assert(unmaps == 3);
 
     for (const std::size_t row : {std::size_t(28), std::size_t(4096), std::size_t(81000)}) {
         for (const std::size_t pad : {0, 4}) {
@@ -43,5 +54,5 @@ int main() {
             assert(false);
         } catch (const std::invalid_argument&) { }
     }
-    assert(writes == 0 && unmaps == 4);
+    assert(writes == 0 && unmaps == 5);
 }
