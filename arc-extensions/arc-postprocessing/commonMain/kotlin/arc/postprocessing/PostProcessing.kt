@@ -5,6 +5,7 @@ import arc.graphics.PixelFormat
 import arc.renderer.Fullscreen
 import arc.renderer.RenderFeature
 import arc.renderer.RenderGraphBuilder
+import kotlin.jvm.JvmOverloads
 
 /**
  * Composes linear scene lighting, HDR effects and optional display encoding in the render graph.
@@ -14,12 +15,14 @@ import arc.renderer.RenderGraphBuilder
  * @param scene Attachment supplying the input color and sampleable scene depth.
  * @param environment Borrowed environment and probe textures for the orthographic screen-space effects.
  * @param effects Enabled effects. Bloom and ACES require an RGBA16F input.
+ * @param bloomFilter Full-resolution bloom strategy; the default keeps the original single pass.
  */
-class PostProcessing(
+class PostProcessing @JvmOverloads constructor(
     private val screen: Fullscreen,
     private val scene: Attachment,
     private val environment: Environment,
-    private val effects: Set<Effect>
+    private val effects: Set<Effect>,
+    private val bloomFilter: BloomFilter = BloomFilter.DIRECT,
 ) : RenderFeature {
 
     override fun setup(graph: RenderGraphBuilder) {
@@ -32,8 +35,25 @@ class PostProcessing(
         graph.stage(output, "environment", environmentShader, depth, probes = true)
         if (Effect.SSAO in effects) graph.stage(output, "ssao", SSAO, depth)
         if (Effect.GTAO in effects) graph.stage(output, "gtao", GTAO, depth)
-        if (hdr && Effect.BLOOM in effects) graph.stage(output, "bloom", BLOOM)
+        if (hdr && Effect.BLOOM in effects) graph.bloom(output)
         graph.finishColor(output, hdr)
+    }
+
+    private fun RenderGraphBuilder.bloom(output: Attachment) {
+        if (bloomFilter == BloomFilter.DIRECT) {
+            stage(output, BLOOM_OUTPUT, BLOOM)
+            return
+        }
+
+        val sceneColor = color
+        stage(output, "bloom-horizontal", BLOOM_HORIZONTAL)
+        val horizontal = color
+        val vertical = shader(BLOOM_VERTICAL, depth = false, probes = false, secondColor = true)
+        transient(BLOOM_OUTPUT, output)
+        pass(BLOOM_OUTPUT, setOf(sceneColor, horizontal), BLOOM_OUTPUT, textureUnits = setOf(0, 1)) {
+            screen.draw(vertical, get(sceneColor).colorTexture, get(horizontal).colorTexture)
+        }
+        color = BLOOM_OUTPUT
     }
 
     private fun RenderGraphBuilder.finishColor(linear: Attachment, hdr: Boolean) {
@@ -100,3 +120,5 @@ class PostProcessing(
         color = name
     }
 }
+
+private const val BLOOM_OUTPUT = "bloom"
