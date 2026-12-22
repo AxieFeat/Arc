@@ -1,7 +1,6 @@
 package arc.d3d
 
 import arc.graphics.BlendState
-import arc.graphics.CompareFunction
 import arc.graphics.CullMode
 import arc.graphics.DepthState
 import arc.graphics.PixelRect
@@ -29,7 +28,6 @@ internal abstract class D3dRasterContext : Direct3DContext {
     }
 
     override fun setDepth(state: DepthState) {
-        require(state.comparison == CompareFunction.LESS)
         this.state.depth = state
     }
 

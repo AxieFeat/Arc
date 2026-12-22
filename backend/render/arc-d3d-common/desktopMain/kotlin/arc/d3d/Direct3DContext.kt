@@ -5,6 +5,10 @@ import arc.shader.ShaderInstance
 
 /**
  * A program package contains HLSL for Direct3D 11 and precompiled DXIL for Direct3D 12.
+ *
+ * A mesh can use two per-vertex streams or one vertex stream plus one instance stream. Both drivers support
+ * triangle lists, triangle strips, line lists and line strips. Convert triangle fans to indexed triangle lists before drawing.
+ * All depth comparisons are available. Full typed raster and blend state is not advertised.
  */
 interface Direct3DContext : RenderContext {
 

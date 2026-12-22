@@ -182,7 +182,8 @@ void pipeline(UINT state, Raster& raster, Depth& depth, Blend& blend) {
     raster.DepthClipEnable = TRUE;
     depth.DepthEnable = (state & 4) != 0;
     depth.DepthWriteMask = decltype(depth.DepthWriteMask)((state >> 3) & 1);
-    depth.DepthFunc = decltype(depth.DepthFunc)(2);
+    // Bits 10..12 encode Arc's NEVER..ALWAYS; both Direct3D comparison enums start at 1.
+    depth.DepthFunc = decltype(depth.DepthFunc)(((state >> 10) & 7) + 1);
 
     auto& target = blend.RenderTarget[0];
     target.BlendEnable = (state & 16) != 0;

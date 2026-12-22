@@ -64,7 +64,7 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
         packet[3] = if (state.sampler?.sampling == TextureSampling.NEAREST) 0 else 1
         packet[4] = cull.ordinal or (if (state.depth.testEnabled) 4 else 0) or
                 (if (state.depth.writeEnabled) 8 else 0) or (if (state.blend) 16 else 0) or (state.mask shl 5) or
-                (if (state.target == null) 0 else 512)
+                (if (state.target == null) 0 else 512) or (state.depth.comparison.ordinal shl 10)
     }
 
     private fun VertexBuffer.view(): VertexBufferView {
