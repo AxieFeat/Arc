@@ -151,6 +151,19 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_BRANCH: ${{ inputs.branch }}
 
+      - name: Validate all publications locally
+        shell: bash
+        env:
+          PUBLISHING_VERSION: ${{ steps.coordinates.outputs.version }}
+        run: |
+          set -euo pipefail
+          staging="$(mktemp -d "${RUNNER_TEMP:?}/arc-m2.XXXXXX")"
+          trap 'rm -rf -- "$staging"' EXIT
+          node --test .publish-workflow/.github/scripts/verify-staged-publications.test.mjs
+          ./gradlew --no-daemon --stacktrace -I .publish-workflow/.github/scripts/staged-publications.init.gradle \
+            "-Dmaven.repo.local=$staging" "-PpublishingVersion=$PUBLISHING_VERSION" :writeArcPublicationManifest publishToMavenLocal
+          node .publish-workflow/.github/scripts/verify-staged-publications.mjs "$staging" "$PUBLISHING_VERSION"
+
       - name: Publish
         run: ./gradlew publish --no-daemon --stacktrace "-PpublishingVersion=$PUBLISHING_VERSION" "-Preposilite.url=https://repo.arial.su/$PUBLISHING_CHANNEL"
         env:
