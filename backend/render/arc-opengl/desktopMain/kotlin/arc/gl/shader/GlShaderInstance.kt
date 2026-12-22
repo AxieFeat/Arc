@@ -15,6 +15,7 @@ import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
 import org.lwjgl.opengl.GL20
+import org.lwjgl.opengl.GL41
 import org.lwjgl.system.MemoryStack
 
 @Suppress("MethodOverloading") // Each uniform type implements a separate shader API overload.
@@ -30,6 +31,7 @@ internal class GlShaderInstance(
 
     private val providers = mutableListOf<UniformProvider>()
     private val uniformBlocks = GlUniformBlocks()
+    private val uniformTarget = GlUniformTarget.current()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
@@ -85,17 +87,34 @@ internal class GlShaderInstance(
     }
 
     override fun setUniform(name: String, value: Int) {
-        uniform(name) { GL20.glUniform1i(this, value) }
+        uniform(name) {
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform1i(id, this, value) },
+                bound = { GL20.glUniform1i(this, value) },
+            )
+        }
     }
 
     override fun setUniform(name: String, value: Float) {
-        uniform(name) { GL20.glUniform1f(this, value) }
+        uniform(name) {
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform1f(id, this, value) },
+                bound = { GL20.glUniform1f(this, value) },
+            )
+        }
     }
 
     override fun setUniform(name: String, value: Matrix3) {
         uniform(name) {
             MemoryStack.stackPush().use { stack ->
-                GL20.glUniformMatrix3fv(this, false, stack.matrixBuffer(value))
+                val data = stack.matrixBuffer(value)
+                uniformTarget.update(
+                    id,
+                    direct = { GL41.glProgramUniformMatrix3fv(id, this, false, data) },
+                    bound = { GL20.glUniformMatrix3fv(this, false, data) },
+                )
             }
         }
     }
@@ -103,26 +122,43 @@ internal class GlShaderInstance(
     override fun setUniform(name: String, value: Matrix4) {
         uniform(name) {
             MemoryStack.stackPush().use { stack ->
-                GL20.glUniformMatrix4fv(this, false, stack.matrixBuffer(value))
+                val data = stack.matrixBuffer(value)
+                uniformTarget.update(
+                    id,
+                    direct = { GL41.glProgramUniformMatrix4fv(id, this, false, data) },
+                    bound = { GL20.glUniformMatrix4fv(this, false, data) },
+                )
             }
         }
     }
 
     override fun setUniform(name: String, value: Vector4F) {
         uniform(name) {
-            GL20.glUniform4f(this, value.x, value.y, value.z, value.w)
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform4f(id, this, value.x, value.y, value.z, value.w) },
+                bound = { GL20.glUniform4f(this, value.x, value.y, value.z, value.w) },
+            )
         }
     }
 
     override fun setUniform(name: String, value: Vector3F) {
         uniform(name) {
-            GL20.glUniform3f(this, value.x, value.y, value.z)
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform3f(id, this, value.x, value.y, value.z) },
+                bound = { GL20.glUniform3f(this, value.x, value.y, value.z) },
+            )
         }
     }
 
     override fun setUniform(name: String, value: Vector2F) {
         uniform(name) {
-            GL20.glUniform2f(this, value.x, value.y)
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform2f(id, this, value.x, value.y) },
+                bound = { GL20.glUniform2f(this, value.x, value.y) },
+            )
         }
     }
 

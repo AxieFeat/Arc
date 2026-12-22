@@ -9,3 +9,9 @@ ARC_TEST_EGL=true EGL_PLATFORM=surfaceless ./gradlew :arc-opengl:desktopTest :ar
 ```
 
 To include the native staging allocation check, set `JAVA_TOOL_OPTIONS=-Dorg.lwjgl.util.DebugAllocator=true` as well. This enables LWJGL's live allocation report in the test JVM; it does not measure video memory or frame rate.
+
+## Ordinary uniform ownership
+
+`shader.setUniform(name, value)` updates that shader's linked program, even when the host has a different program bound or no program bound. Optimized-out names are ignored. OpenGL 4.1, ARB separate shader objects, OpenGL ES 3.1 and EXT separate shader objects can write directly without a current-program query. Older contexts temporarily bind the receiver only when necessary and restore the host without running its Arc uniform providers. Active transform feedback is paused and resumed where supported.
+
+A legacy driver cannot safely switch away from a delete-pending host program or from an executable whose relink failed. Switch the host to another program first. Arc rejects the inactive update rather than destroying the only remaining binding. On Mesa the ES 3.0 fallback can be exercised with `MESA_GLES_VERSION_OVERRIDE=3.0 MESA_EXTENSION_OVERRIDE=-GL_EXT_separate_shader_objects` in addition to the EGL test variables above.
