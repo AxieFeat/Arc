@@ -502,3 +502,136 @@ The fixed path created and released both, with zero outstanding resources
 on every backend; later real render images remained byte-identical.
 Twenty-three model/ownership checks passed, including primary rendering
 errors with a suppressed staging-close failure.
+
+## Fifteenth integration milestone
+
+The complete hosted three-job workflow succeeded twice, including real Windows
+bridge compilation, local Maven validation and external publication:
+[run 50951617351](https://github.com/AxieFeat/Arc/actions/runs/50951617351)
+and [run 50955315962](https://github.com/AxieFeat/Arc/actions/runs/50955315962).
+Later feature-branch runs are separately tracked; this does not assert that
+all subsequently queued revisions have already been published.
+
+The immutable integration `5f14781aeaa396aa949e6ca38fca03a88778b63c`
+ran **474/474 JVM tests** across 12 changed and consumer modules via the
+actual Gradle wrapper, with zero skipped, failed or errored tests and no
+Vulkan diagnostics. Detekt, strict style over 1,129 files and `checkNative`
+were all green. OpenAL's 65,536 real playing-source query probe allocated
+zero heap bytes; the opted-in GL and GLES vertex creation fixture measured
+496 B/create on both. The model culling benchmark's 18 checksum comparisons
+were exact, with dense/sparse/large-over-tile medians respectively
+99.1→13.7 ms, 66.8→4.55 ms, 3.83→0.90 ms on this CPU.
+
+- Vulkan descriptor cache reuses a program's immutable recent signature
+  within the correct pool generation; native named-uniform workload CPU
+  table probes 132→3, with unchanged native creates/writes/binds and
+  pixels. Unused shader vertex streams no longer consume buffers: the
+  20-draw test reduced native vertex binds 20→7 and submitted binding
+  entries 23→7, with exact output and deferred ignored uploads resolved
+  only by their real readers.
+- WebGPU's bounded frame-local color palette reduced 2,048 writes to 16
+  in a 2,048-draw / 16-color fixture (38→5 GPU buffers/groups; all pixels
+  exact). On real Chromium, bounded Wasm packing of 262,144 words
+  took 3.04→0.56 ms for vertices and 2.74→1.60 ms for CPU colors;
+  GL2 and WebGPU each matched 4,096 pixels on a 98,304-float mesh. The
+  bounded temporary uses 16 KiB, and the no-growth Wasm fallback retains
+  exact words. These are preparation costs, not GPU frame times.
+- Repeated framebuffer and virtual-display compositing use an owned,
+  preconfigured quad (10→2 native calls), identical pixels and host state.
+  Named VAO population avoids binding on capable GL (14→6 LWJGL calls,
+  three queries→zero). Live GL/ES A→B→A context switches now recover A's
+  existing device, buffer, shader and pass state even with colliding
+  native object IDs. Actual GL 58/58, ES 54/54 and four registry checks
+  passed; hosted applications can explicitly release the current context.
+- Model UV rotations honor authored quarter turns, with all six face
+  mappings and 21 native reference images exact across GL/GLES/Vulkan.
+  Bounds-only models make no atlas request, shader binding or vertex
+  allocation while retaining animated bounds; 45 ordinary images were
+  unchanged. Opt-in `renderer.draw(handler.cullableGeometry, material)`
+  uses exact rest-position bounds and pose transforms: 33→1 draw with one
+  visible section, 33→2 after animated reentry and 33→0 when all are
+  offscreen. The legacy mutable geometry path stays unbounded, including
+  actual VBO rewrites; the opt-in geometry must remain unedited.
+- Stable binary `RuntimeAsset` snapshots now decode UTF-8 only on demand
+  and cache their hash. For the reproducible 64 KiB binary fixture, median
+  creation allocation 316,512→65,656 B and time 183,133→8,303 ns across
+  three paired fresh JVMs. Hashing the same asset 3,510→49 ns; all
+  checksums match. Asset-stack iteration now provides a genuinely
+  read-only view. Run `./gradlew :arc-common:benchmarkRuntimeAssets`.
+
+## Sixteenth integration milestone
+
+The exact immutable `e32fcdbf02001dee3868c85f2cd3b15ec9ab39ea` revision
+passed **143/143 actual Chromium browser tests** via the stock Gradle
+wrapper and Karma: 3 common, 104 portable samples, 11 WebGL and 25
+WebGPU, no skipped, failed or errored cases. Two prior runs consistently
+failed actual WebGPU `mapAsync` because Karma's built-in `ChromeHeadless`
+launcher forcibly adds `--disable-gpu`. Arc now runs true headless Chrome
+without disabling its GPU service; a driverless Linux test host can opt
+into the software driver via `ARC_WEBGPU_SOFTWARE=1`. The previously
+failing compute-to-raster readback was exercised and passed, rather than
+skipped. A separate exact source gate passed 30 Detekt modules and the
+strict audit over 1,144 Kotlin files with zero findings.
+
+- WebGPU uploads native sRGB RGBA8 ImageData as exactly one original
+  byte view, dropping unnecessary render-attachment usage. Real transparent
+  RGB, odd extent/offset, cross-realm view, P3 and float16 inputs are
+  covered; color-converting paths remain native external-image operations.
+- Vulkan queries and enables portability-subset triangle fan and point
+  polygon features, validates active vertex stride against the selected
+  device's mandatory alignment, and exposes independent line/point raster
+  capabilities. Synthetic checks verify preexisting device-feature chain
+  retention and all supported/unsupported combinations. Linux Mesa
+  lavapipe rendered the fan, odd byte stride, and filled, wireframe and
+  point triangles under sync validation (45/45 native tests). Actual
+  MoltenVK/macOS hardware is not available in this environment.
+- GL/ES MSAA resolve now selects the source color attachment and preserves
+  all host state even with `READ_BUFFER=NONE` and indexed scissor. Real
+  color/depth/stencil pixels passed five Mesa profiles; 60 GL and 57 ES
+  runtime cases passed on the full capable profiles.
+- Bitmap `GlyphFont.measure` and `prepare` share CR/LF/CRLF layout and
+  preserve trailing and blank lines. Unicode atlas lookup no longer
+  boxes every codepoint: 1,048,576 hits to 4,096 sparse glyphs allocated
+  16,777,216→0 JVM bytes in the warmed probe. Independent 500-string
+  layout comparisons and directly prepared 3,720 glyph quads matched.
+
+## Seventeenth integration milestone
+
+- Transparent meshes now sort by conservative projected bounds centers,
+  rather than arbitrary transforms/pivots. Tests on GL, GLES and Vulkan
+  corrected 127,764 differing pixels in two overlapping planes; 30/30
+  real comparisons matched explicit far/near passes, with 18 earlier
+  scene PNGs byte-identical. This heuristic does not solve general
+  intersecting transparent surfaces.
+- Native base-instance drawing reuses VAOs across different instance
+  origins on capable desktop GL and GLES. The measured 1,028 alternating
+  submissions across 257 origins built 1,028→2 VAOs and changed warm
+  prevalidated allocation 352→0 B/draw; binding calls 3,084→6. GL 4.1
+  and ES profiles without the extension retain the existing fallback.
+  GLES now also supports signed indexed vertex bias when GLES 3.2, EXT
+  or OES support it; actual native selected entry points, U16/U32 indices,
+  signed offsets and combined instance bases produced exact pixels.
+- WebGL2 uses direct typed RGBA8 uploads for sufficiently large native
+  sRGB ImageData (512 KiB threshold). P3 source/destination and float16
+  retain native conversion; prior pixel-store state and PBO bindings are
+  restored. Same-context SwiftShader software upload completion for
+  513×257, 1025×513, and 2049×1025 respectively 0.288→0.188 ms,
+  1.10→0.667 ms, and 5.93→2.13 ms. Tiny images remain on the faster
+  native path. All 43 direct browser contracts passed, including every
+  byte of the odd-pitched 527,364-byte image and the exact P3 reference.
+- Vulkan per-physical-device immutable vertex-format query caching
+  reduced native `vkGetPhysicalDeviceFormatProperties` calls 52→4 with
+  the same 49 actual pipeline creations and 838 submitted draws. Negative
+  answers remain cached independently per device; thrown failures may
+  retry. 48 native checks passed with synchronization validation.
+- Transparent bitmap atlas gutters prevent neighboring glyphs bleeding
+  under linear filtering. On the bundled font at 5× scale, 9,696 of
+  85,000 readback pixels were previously more than one 8-bit alpha step
+  off; zero now differ by more than that rounding step on real GL 4.1,
+  GL 4.5, GLES 3.0 and GLES 3.2. Space is fully transparent and layout
+  metrics unchanged; the occupied atlas increases from 4,096 to 5,022
+  texels instead of rounding to 128². Sixteen pinned JVM tests passed.
+
+All software-driver measurements above describe these explicit workloads;
+physical desktop/mobile/Apple GPU performance and remaining platform-specific
+compatibility must be tested on their own hardware.
