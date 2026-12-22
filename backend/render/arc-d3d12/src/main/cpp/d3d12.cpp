@@ -1,5 +1,6 @@
 #include "commands.hpp"
 #include "sampledDescriptor.hpp"
+#include "rasterPipelines.hpp"
 
 struct Texture {
     Resource image, depth;
@@ -11,7 +12,7 @@ struct Texture {
 
 struct Program {
     Bytes vertex, pixel;
-    std::map<Bytes, ComPtr<ID3D12PipelineState>> pipelines;
+    RasterPipelines<ComPtr<ID3D12PipelineState>> pipelines;
 };
 
 #include "rays.hpp"
@@ -252,29 +253,29 @@ struct Device : Rays {
 
     ID3D12PipelineState* state(const Draw& d, const std::vector<Attribute>& layout, bool depth) {
         auto& program = programs.at(d.program);
-        auto first = reinterpret_cast<const BYTE*>(layout.data());
-        Bytes key(first, first + layout.size() * sizeof(Attribute));
+        static_assert(sizeof(Attribute) == 5 * sizeof(UINT)); // The bridge packet is five contiguous 32-bit words.
         const auto topology = d.topology == D3D_PRIMITIVE_TOPOLOGY_LINELIST || d.topology == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP
             ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        key.insert(key.end(), {BYTE(d.state), BYTE(d.state >> 8), BYTE(d.linear), BYTE(depth), BYTE(topology)});
-        auto& value = program.pipelines[key];
-        if (value) return value.Get();
-
-        auto inputs = elements<D3D12_INPUT_ELEMENT_DESC>(layout);
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = roots[d.linear != 0].Get();
-        desc.VS = {program.vertex.data(), program.vertex.size()};
-        desc.PS = {program.pixel.data(), program.pixel.size()};
-        desc.InputLayout = {inputs.data(), UINT(inputs.size())};
-        desc.PrimitiveTopologyType = topology;
-        desc.SampleMask = UINT_MAX;
-        desc.SampleDesc.Count = 1;
-        desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = colorFormat;
-        if (depth) desc.DSVFormat = depthFormat;
-        pipeline(depth ? d.state : d.state & ~12u, desc.RasterizerState, desc.DepthStencilState, desc.BlendState);
-        DX(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&value)));
-        return value.Get();
+        const auto effective = RasterPipelineState::of(d.state, topology, d.linear != 0, depth);
+        const RasterPipelineView view{effective, std::as_bytes(std::span(layout))};
+        return program.pipelines.resolve(view, [&] {
+            auto inputs = elements<D3D12_INPUT_ELEMENT_DESC>(layout);
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+            desc.pRootSignature = roots[effective.linear].Get();
+            desc.VS = {program.vertex.data(), program.vertex.size()};
+            desc.PS = {program.pixel.data(), program.pixel.size()};
+            desc.InputLayout = {inputs.data(), UINT(inputs.size())};
+            desc.PrimitiveTopologyType = topology;
+            desc.SampleMask = UINT_MAX;
+            desc.SampleDesc.Count = 1;
+            desc.NumRenderTargets = 1;
+            desc.RTVFormats[0] = colorFormat;
+            if (effective.depth) desc.DSVFormat = depthFormat;
+            pipeline(effective.flags, desc.RasterizerState, desc.DepthStencilState, desc.BlendState);
+            ComPtr<ID3D12PipelineState> value;
+            DX(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&value)));
+            return value;
+        }).Get();
     }
 
     void vertex(UINT slot, UINT id, UINT offset, UINT stride) {
@@ -419,7 +420,7 @@ struct Device : Rays {
             keep(texture.depth.Get());
         })) return;
         releaseEntry(programs, id, [](auto& shader, auto keep) {
-            for (auto& [_, pso] : shader.pipelines) keep(pso.Get());
+            shader.pipelines.each([&](const auto& pso) { keep(pso.Get()); });
         });
     }
 };
