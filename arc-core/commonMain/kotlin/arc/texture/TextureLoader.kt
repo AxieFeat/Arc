@@ -4,7 +4,7 @@ import kotlin.jvm.JvmStatic
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.asset.AssetLike
-import arc.texture.BufferUtil.createDirectBuffer
+import arc.texture.BufferUtil.withDirectBuffer
 import arc.annotations.InternalApi
 import com.ditchoom.buffer.PlatformBuffer
 
@@ -21,7 +21,7 @@ interface TextureLoader {
     /**
      * Load texture via buffer.
      *
-     * @param buffer Buffer of image.
+     * @param buffer Borrowed image data. Consume or copy it before returning; do not retain or free it.
      *
      * @return New instance of [Texture].
      */
@@ -32,7 +32,7 @@ interface TextureLoader {
      *
      * Note: [width] and [height] required only for [TextureFormat.RAW].
      *
-     * @param buffer Buffer of image.
+     * @param buffer Borrowed image data. Consume or copy it before returning; do not retain or free it.
      * @param width Width of image.
      * @param height Height of image.
      *
@@ -47,7 +47,7 @@ interface TextureLoader {
      *
      * @return New instance of [Texture].
      */
-    fun load(bytes: ByteArray): Texture = load(bytes.createDirectBuffer())
+    fun load(bytes: ByteArray): Texture = bytes.withDirectBuffer { load(it) }
 
     /**
      * Load texture via a byte array.
@@ -60,7 +60,7 @@ interface TextureLoader {
      *
      * @return New instance of [Texture].
      */
-    fun load(bytes: ByteArray, width: Int = -1, height: Int = -1): Texture = load(bytes.createDirectBuffer(), width, height)
+    fun load(bytes: ByteArray, width: Int = -1, height: Int = -1): Texture = bytes.withDirectBuffer { load(it, width, height) }
 
     /**
      * Load texture from [AssetLike] object.

@@ -4,7 +4,7 @@ import kotlin.jvm.JvmStatic
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.asset.AssetLike
-import arc.texture.BufferUtil.createDirectBuffer
+import arc.texture.BufferUtil.withDirectBuffer
 import arc.annotations.InternalApi
 import com.ditchoom.buffer.PlatformBuffer
 
@@ -16,7 +16,7 @@ interface TextureAtlasLoader : TextureLoader {
     /**
      * Load texture atlas via buffer.
      *
-     * @param buffer Buffer of image.
+     * @param buffer Borrowed image data. Consume or copy it before returning; do not retain or free it.
      *
      * @return New instance of [Texture].
      */
@@ -27,7 +27,7 @@ interface TextureAtlasLoader : TextureLoader {
      *
      * Note: [width] and [height] required only for [TextureFormat.RAW].
      *
-     * @param buffer Buffer of image.
+     * @param buffer Borrowed image data. Consume or copy it before returning; do not retain or free it.
      * @param width Width of image.
      * @param height Height of image.
      *
@@ -42,7 +42,7 @@ interface TextureAtlasLoader : TextureLoader {
      *
      * @return New instance of [Texture].
      */
-    override fun load(bytes: ByteArray): TextureAtlas = load(bytes.createDirectBuffer(), -1, -1)
+    override fun load(bytes: ByteArray): TextureAtlas = bytes.withDirectBuffer { load(it, -1, -1) }
 
     /**
      * Load texture atlas via byte array.
@@ -55,7 +55,7 @@ interface TextureAtlasLoader : TextureLoader {
      *
      * @return New instance of [Texture].
      */
-    override fun load(bytes: ByteArray, width: Int, height: Int): TextureAtlas = load(bytes.createDirectBuffer(), width, height)
+    override fun load(bytes: ByteArray, width: Int, height: Int): TextureAtlas = bytes.withDirectBuffer { load(it, width, height) }
 
     /**
      * Load texture atlas from [AssetLike] object.

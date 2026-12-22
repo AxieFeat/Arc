@@ -6,10 +6,14 @@ import com.ditchoom.buffer.PlatformBuffer
 
 internal object BufferUtil {
 
-    fun ByteArray.createDirectBuffer(): PlatformBuffer {
+    inline fun <T> ByteArray.withDirectBuffer(block: (PlatformBuffer) -> T): T {
         val buffer = BufferFactory.Default.allocate(size)
-        buffer.writeBytes(this)
-        buffer.resetForRead()
-        return buffer
+        try {
+            buffer.writeBytes(this)
+            buffer.resetForRead()
+            return block(buffer)
+        } finally {
+            buffer.freeNativeMemory()
+        }
     }
 }
