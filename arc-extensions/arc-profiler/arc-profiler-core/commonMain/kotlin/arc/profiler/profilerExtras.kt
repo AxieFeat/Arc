@@ -1,94 +1,119 @@
 @file:JvmSynthetic
+
 package arc.profiler
 
-import kotlin.jvm.JvmSynthetic
 import arc.profiler.section.ActiveSection
 import arc.profiler.section.SectionResult
 import arc.profiler.section.TreeSectionResult
+import kotlin.jvm.JvmSynthetic
 
-private var context: Profiler = Profiler.create()
-
-private var parent: ActiveSection = context.root
-
+private var context: Profiler? = null
 private val sectionStack = ArrayDeque<ActiveSection>()
+private var managedDepth = 0
+
+private fun profiler(): Profiler = context ?: Profiler.create().also { context = it }
+
+private fun current(): ActiveSection = sectionStack.lastOrNull() ?: profiler().root
 
 /**
- * Set context of this extra functions.
+ * Select the profiler used by the top-level scope functions on the profiling thread.
+ * This only resets the scope stack; it does not end sections in the old profiler.
  *
- * @param profiler Profiler for context.
+ * @param profiler Profiler to use for subsequent scopes.
  */
 @JvmSynthetic
 fun setProfilerContext(profiler: Profiler) {
+    check(managedDepth == 0) { "Cannot replace the profiler inside a scoped measurement" }
     context = profiler
-    parent = profiler.root
     sectionStack.clear()
 }
 
 /**
- * Create section, execute code and end section.
+ * Measure [callback] in a named section, even if it throws.
+ * Nested calls to [section] are closed in reverse order. Manually started children
+ * must be balanced; an unclosed child is unwound and reported as a scope error.
+ * If cleanup also fails, the original callback exception remains primary.
  *
- * @param name Name of section.
- * @param callback Code for call.
- *
- * @return Instance of [SectionResult].
+ * @param name Label for this invocation.
+ * @param callback Work to measure.
+ * @return Completed measurement.
  */
 @JvmSynthetic
 fun section(name: String, callback: () -> Unit): SectionResult {
     begin(name)
-    callback.invoke()
-    return end(name)
+    val previousDepth = managedDepth
+    managedDepth = sectionStack.size
+    try {
+        try {
+            callback()
+        } catch (failure: Throwable) {
+            val cleanup = runCatching { finishScope() }.exceptionOrNull()
+            if (cleanup != null && cleanup !== failure) failure.addSuppressed(cleanup)
+            throw failure
+        }
+        return finishScope()
+    } finally {
+        managedDepth = previousDepth
+    }
+}
+
+private fun finishScope(): SectionResult {
+    if (sectionStack.size == managedDepth) return sectionStack.removeLast().end()
+
+    val failure = IllegalStateException("Unclosed child '${sectionStack.last().name}' in a scoped measurement")
+    while (sectionStack.size >= managedDepth) {
+        val cleanup = runCatching { sectionStack.removeLast().end() }.exceptionOrNull()
+        if (cleanup != null) failure.addSuppressed(cleanup)
+    }
+    throw failure
 }
 
 /**
- * Begin section in current context.
+ * Start a child of the current section.
  *
- * @param name Name of section.
- *
- * @return Instance of [ActiveSection].
+ * @param name Label for this invocation.
+ * @return The active child.
  */
 @JvmSynthetic
-fun begin(name: String): ActiveSection {
-    sectionStack.addLast(parent)
-    return parent.start(name).also { parent = it }
-}
+fun begin(name: String): ActiveSection = current().start(name).also(sectionStack::addLast)
 
 /**
- * End previous section and start new.
+ * End the current section and start a sibling.
  *
- * @param name Name of new section.
- *
- * @return Instance of [ActiveSection].
+ * @param name Label for the new section.
+ * @return The active sibling.
  */
 @JvmSynthetic
 fun endAndBegin(name: String): ActiveSection {
-    parent.end()
-    parent = if (sectionStack.isNotEmpty()) sectionStack.removeLast() else context.root
-
+    end(current().name)
     return begin(name)
 }
 
 /**
- * End section in current context.
+ * End the named section at the top of the scope stack.
  *
- * @param name Name of section.
- *
- * @return Instance of [SectionResult].
+ * @param name Expected label of the current section.
+ * @return Completed measurement.
  */
 @JvmSynthetic
 fun end(name: String): SectionResult {
-    require(parent.name == name) { "Trying to end section '$name', but current is '${parent.name}'" }
+    val current = current()
+    require(current.name == name) { "Trying to end section '$name', but current is '${current.name}'" }
 
-    val result = parent.end()
+    check(sectionStack.isEmpty() || sectionStack.size > managedDepth) { "The enclosing scoped measurement owns '$name'" }
 
-    parent = if (sectionStack.isNotEmpty()) sectionStack.removeLast() else context.root
-
+    val result = current.end()
+    if (sectionStack.isNotEmpty()) sectionStack.removeLast()
     return result
 }
 
 /**
- * End root section.
+ * End the current frame after closing its scopes and begin timing the next frame.
  *
- * @return Instance of [TreeSectionResult].
+ * @return A stable tree of this frame's measurements.
  */
 @JvmSynthetic
-fun end(): TreeSectionResult = context.end()
+fun end(): TreeSectionResult {
+    require(sectionStack.isEmpty()) { "End '${sectionStack.last().name}' before ending the frame" }
+    return profiler().end()
+}

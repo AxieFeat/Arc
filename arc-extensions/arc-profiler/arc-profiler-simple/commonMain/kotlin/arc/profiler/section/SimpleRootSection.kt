@@ -1,80 +1,31 @@
 package arc.profiler.section
 
-internal class SimpleRootSection(
-    override val name: String = "root",
-    override var startTime: Long = ProfilerClock.nanoTime(),
-    override val child: MutableList<ActiveSection> = mutableListOf()
-) : RootSection {
+internal class SimpleRootSection(nanoTime: () -> Long = ProfilerClock::nanoTime) : RootSection {
 
-    override var result: SimpleTreeSectionResult? = null
-    private var endTime: Long = 0
+    private val active = SimpleActiveSection("root", nanoTime)
 
-    override fun start(name: String): ActiveSection {
-        child.find { it.name == name }.takeIf { it != null }?.let {
-            it.reset()
+    override val name get() = active.name
 
-            return it
-        }
+    override val startTime get() = active.startTime
 
-        val section = SimpleActiveSection(
-            name = name,
-        )
+    override val child get() = active.child
 
-        child.add(section)
+    override var result: TreeSectionResult? = null
+        private set
 
-        return section
-    }
+    override fun start(name: String): ActiveSection = active.start(name)
 
     override fun end(): TreeSectionResult {
-        this.endTime = ProfilerClock.nanoTime()
+        val frame = active.end()
+        val snapshot = SimpleTreeSectionResult(frame)
+        result = snapshot
+        active.restart(frame.endTime)
 
-        val root = result.also {
-            it?.startTime = endTime
-            it?.endTime = endTime
-        } ?: SimpleTreeSectionResult(
-            name = name,
-            startTime = startTime,
-            endTime = endTime,
-        )
-
-        this.child.forEach { child ->
-            (child.result as? SimpleSectionResult)?.recurse(root)
-        }
-
-        this.result = root
-
-        reset()
-
-        return root
+        return snapshot
     }
 
     override fun reset() {
-        startTime = ProfilerClock.nanoTime()
-        endTime = 0
-    }
-
-    companion object {
-
-        private fun SimpleSectionResult.recurse(root: SimpleTreeSectionResult) {
-            val startSection = root.getResult(this.name).also {
-                it?.name = this.name
-                it?.startTime = this.startTime
-                it?.endTime = this.endTime
-                it?.root = root
-                it?.usage = SimpleTreeSectionResult.calculateUsage(it, it.duration)
-            } ?:
-                SimpleTreeSectionResult(
-                    name = this.name,
-                    startTime = this.startTime,
-                    endTime = this.endTime,
-                    root = root,
-                )
-
-            this.child.forEach { child ->
-                (child as? SimpleSectionResult)?.recurse(root)
-            }
-
-            root.addResult(startSection)
-        }
+        active.reset()
+        result = null
     }
 }
