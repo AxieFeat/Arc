@@ -59,12 +59,13 @@ interface GlyphFont : Bindable, Cleanable {
     fun getGlyph(codepoint: Int): Glyph?
 
     /**
-     * Generate [VertexBuffer] for some text.
+     * Creates an owned text mesh. The bitmap provider resolves supplementary Unicode characters by
+     * code point, skips missing glyphs, and advances by the width of each supported bitmap.
      *
      * @param matrix Matrix for transformation.
      * @param text Text for preparing.
      *
-     * @return Instance of [VertexBuffer].
+     * @return Vertex buffer to release after drawing.
      */
     fun prepare(matrix: Matrix4, text: String): VertexBuffer
 
