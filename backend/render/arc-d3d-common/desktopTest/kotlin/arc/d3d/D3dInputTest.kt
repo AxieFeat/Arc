@@ -39,14 +39,20 @@ internal class D3dInputTest {
     }
     private val bridge = proxy<D3dBridge> { method, args ->
         when (method) {
-            "downlevel" -> false
-            "begin", "present", "program", "buffer" -> null
+            "downlevel" -> {
+                false
+            }
+            "begin", "present", "program", "buffer" -> {
+                null
+            }
             "draw" -> {
                 draws.add((args[0] as IntArray).copyOf())
                 layouts.add((args[1] as IntArray).copyOf())
                 null
             }
-            else -> error("Unexpected bridge call: $method")
+            else -> {
+                error("Unexpected bridge call: $method")
+            }
         }
     }
     private val context = D3dContext(window, "d3d11", bridge, 1) {}
@@ -63,7 +69,7 @@ internal class D3dInputTest {
     }
 
     @Test
-    fun separateVertexStreamsKeepTheirOffsetsAndAdvancePerVertex() {
+    fun streamsRetainVertexOffsets() {
         val positions = view(VertexFormatElement.POSITION, offset = 12)
         val colors = view(VertexFormatElement.COLOR, offset = 8)
         context.drawer.draw(Mesh(listOf(positions, colors)))
@@ -75,7 +81,7 @@ internal class D3dInputTest {
     }
 
     @Test
-    fun instanceAndVertexInputsHaveDifferentLayoutKeys() {
+    fun inputRateSeparatesKeys() {
         val positions = view(VertexFormatElement.POSITION)
         val colors = view(VertexFormatElement.COLOR)
         context.drawer.draw(Mesh(listOf(positions, colors)))
@@ -97,7 +103,7 @@ internal class D3dInputTest {
     }
 
     @Test
-    fun nativeTopologyMatchesEveryNonFanModeAndLinesIgnoreFaceCulling() {
+    fun mapsTopologyAndLineCulling() {
         for (mode in listOf(DrawerMode.LINES, DrawerMode.LINE_STRIP, DrawerMode.TRIANGLES, DrawerMode.TRIANGLE_STRIP)) {
             context.drawer.draw(Mesh(view(VertexFormatElement.POSITION, mode)))
         }
@@ -114,7 +120,7 @@ internal class D3dInputTest {
     }
 
     @Test
-    fun scopedDepthComparisonsRestoreInOrderAndCloseIdempotently() {
+    fun restoresScopedDepthInOrder() {
         val mesh = Mesh(view(VertexFormatElement.POSITION))
         val outer = context.beginScopedPass()
         context.setDepth(DepthState(true, true, CompareFunction.GREATER))
@@ -137,7 +143,7 @@ internal class D3dInputTest {
     }
 
     @Test
-    fun foreignThreadAndStaleGenerationCannotMutateRasterState() {
+    fun rejectsForeignRasterUpdates() {
         val task = FutureTask { runCatching { context.setCull(CullMode.FRONT) }.exceptionOrNull() }
         Thread(task).start()
         assertIs<IllegalStateException>(task.get())

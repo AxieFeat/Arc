@@ -29,7 +29,8 @@ internal class D3dDrawer(private val context: D3dContext) : AbstractDrawer(conte
         val state = context.state
         val mode = draw.mesh.mode
         val lines = mode == DrawerMode.LINES || mode == DrawerMode.LINE_STRIP
-        if ((!lines && state.cull == CullMode.FRONT_AND_BACK) || state.scissor?.isEmpty == true || state.viewport?.isEmpty == true) return
+        val culled = !lines && state.cull == CullMode.FRONT_AND_BACK
+        if (culled || state.scissor?.isEmpty == true || state.viewport?.isEmpty == true) return
         packet[29] = when (mode) {
             DrawerMode.LINES -> 2
             DrawerMode.LINE_STRIP -> 3
