@@ -7,7 +7,8 @@ val compiler = providers.gradleProperty("arc.nativeTests.compiler")
 val compilerVersion = providers.exec {
     commandLine(compiler.get(), "--version")
 }.standardOutput.asText
-val options = listOf("-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG") +
+val sharedHeaders = project.relativePath(rootProject.file("backend/render/arc-d3d-common/src/main/cpp"))
+val options = listOf("-std=c++20", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG", "-I$sharedHeaders") +
         if (windows) listOf("-static") else emptyList()
 
 val fixtures = layout.projectDirectory.dir("src/test/cpp")
