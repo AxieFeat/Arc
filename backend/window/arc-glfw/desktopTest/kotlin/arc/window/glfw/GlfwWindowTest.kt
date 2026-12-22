@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.lwjgl.glfw.GLFW
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 class GlfwWindowTest {
 
@@ -98,8 +100,21 @@ class GlfwWindowTest {
         val window = TestWindow()
         try {
             window.create()
-            window.events.onClose { error("Failed to detach") }
+            val calls = mutableListOf<String>()
+            window.events.onClose {
+                calls.add("owners")
+                error("Failed to detach")
+            }
+            window.onDetach = {
+                assertTrue(window.handle != 0L)
+                calls.add("context")
+            }
+            val other = FutureTask { runCatching(window::close).exceptionOrNull() }
+            Thread(other).start()
+            assertTrue(other.get(3, TimeUnit.SECONDS) is IllegalStateException)
+            assertTrue(calls.isEmpty())
             assertThrows(IllegalStateException::class.java, window::close)
+            assertEquals(listOf("owners", "context"), calls)
             assertEquals(0L, window.handle)
             assertTrue(window.shouldClose())
         } finally {
@@ -111,9 +126,14 @@ class GlfwWindowTest {
 
         override val logger = KotlinLogging.logger {}
         override var isVsync = false
+        var onDetach: () -> Unit = {}
 
         override fun configureWindow() {
             GLFW.glfwWindowHint(GLFW.GLFW_CLIENT_API, GLFW.GLFW_NO_API)
+        }
+
+        override fun detachContext() {
+            onDetach()
         }
 
         override fun swapBuffers() = Unit

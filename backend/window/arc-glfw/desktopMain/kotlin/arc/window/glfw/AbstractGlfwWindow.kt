@@ -110,6 +110,12 @@ abstract class AbstractGlfwWindow(
      */
     protected open fun attachContext() {}
 
+    /**
+     * Release any context-owned resources after notifying window owners and before destroying the native window.
+     * Also runs if [attachContext] only partially completed.
+     */
+    protected open fun detachContext() {}
+
     override fun setCursor(shape: CursorShape) {
         require(handle != MemoryUtil.NULL && !closed)
         cursors.set(handle, shape)
@@ -140,6 +146,7 @@ abstract class AbstractGlfwWindow(
             lifetime.defer { Callbacks.glfwFreeCallbacks(window) }
             lifetime.defer(cursors::close)
             if (!isShowCursor) GLFW.glfwSetInputMode(handle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED)
+            lifetime.defer(::detachContext)
             attachContext()
             GlfwCallbacks(this, handle).register()
 
@@ -161,6 +168,7 @@ abstract class AbstractGlfwWindow(
 
     override fun close() {
         if (closed) return
+        if (initialized) GlfwRuntime.checkThread()
         closed = true
 
         lifetime.defer(events::close)
