@@ -25,6 +25,17 @@ Arc Engine - это гибкий 3D/2D игровой движок, разраб
 
 [Аудит движка и результаты проверок](docs/GRAPHICS_AUDIT_RU.md) · [Снимки сцен](DEMO.md)
 
+### Руководства по API
+
+- [Рендер-проходы, владение ресурсами, инстансинг и GPU-таймеры](docs/graphics-passes.md)
+- [Луч из координат экрана и иерархический frustum culling](docs/ray-picking.md)
+- [Kotlin DSL и воспроизведение анимаций моделей](docs/model-animation.md) · [Отсечение граней кубов](docs/model-face-culling.md)
+- [Отдельные геймпады и привязка действий](docs/gamepad-input.md)
+- [Звуковая система OpenAL и независимые голоса](arc-extensions/arc-audio/README.md)
+- [WebGPU](backend/render/arc-webgpu/README.md) · [Vulkan](backend/render/arc-vulkan/README.md)
+- [Результаты измерений и проверок оптимизаций](docs/optimization-report.md)
+
+
 ### Структура проекта
 - **arc-core**: Основные интерфейсы API движка
 - **arc-common**: Общая реализация основных функций (математика, окно и т.п.)
@@ -80,18 +91,22 @@ Arc Engine - это гибкий 3D/2D игровой движок, разраб
 > ```
 > JitPack не рекомендуется для этого проекта.
 2. Добавьте зависимость в ваш проект:
-> Хеш последнего коммита (версии) вверху README
+> Используйте версию, которую действительно опубликовали. Бейдж показывает опубликованные Maven-метаданные, а не обязательно последний Git-коммит.
+> Снапшоты main/master используют первые семь символов хеша коммита; у других веток добавляется последний компонент имени
+> (например, коммит `abc1234…` в `feat/optimization` публикуется как `abc1234-optimization`).
+> Релизы main/master используют тег без начальной буквы `v` и репозиторий releases;
+> теги других веток сохраняют суффикс ветки в snapshots.
 ```kotlin
-dependencies {
-    // Хеш коммита можно взять из истории - https://github.com/AxieFeat/Arc/commits/master/
+val arcVersion = "<опубликованная-версия>"
 
+dependencies {
     // Если вы хотите использовать API в уже готовой игре.
-    implementation("arc.engine:arc-core:<первые 7 символов хеша коммита>")
+    implementation("arc.engine:arc-core:$arcVersion")
 
 
     // Или если вы хотите создать свою игру - выберите бэкенд-реализацию движка.
-    implementation("arc.engine:arc-opengl:<первые 7 символов хеша коммита>") // Для OpenGL
-    implementation("arc.engine:arc-vulkan:<первые 7 символов хеша коммита>") // Для Vulkan
+    implementation("arc.engine:arc-opengl:$arcVersion") // Для OpenGL
+    implementation("arc.engine:arc-vulkan:$arcVersion") // Для Vulkan
 
     // Если вы используете JitPack, то используйте следующую зависимость:
     implementation("com.github.AxieFeat.Arc:arc-core:<first 7 symbols of commit hash>")
@@ -102,8 +117,8 @@ dependencies {
 3. Добавьте желаемые расширения:
 ```kotlin
 dependencies {
-    implementation("arc.engine:arc-input-glfw:<первые 7 символов хеша коммита>") // Для управления через GLFW.
-    implementation("arc.engine:arc-audio-openal:<первые 7 символов хеша коммита>") // Для звуковой системы.
+    implementation("arc.engine:arc-input-glfw:$arcVersion") // Для управления через GLFW.
+    implementation("arc.engine:arc-audio-openal:$arcVersion") // Для звуковой системы.
     // Добавьте другие расширения по необходимости
 }
 ```

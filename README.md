@@ -25,6 +25,17 @@ The voxel scene lives in [demos/terrain](demos/terrain).
 
 [Engine audit and verification results (Russian)](docs/GRAPHICS_AUDIT_RU.md) · [Screenshots](DEMO.md)
 
+### API guides
+
+- [Scoped rendering, resource ownership, instanced geometry and GPU timing](docs/graphics-passes.md)
+- [Camera ray picking and hierarchical frustum culling](docs/ray-picking.md)
+- [Model animation DSL and playback](docs/model-animation.md) · [Cube face culling](docs/model-face-culling.md)
+- [Independent gamepad input and callback scopes](docs/gamepad-input.md)
+- [OpenAL audio playback and shared voices](arc-extensions/arc-audio/README.md)
+- [WebGPU renderer](backend/render/arc-webgpu/README.md) · [Vulkan renderer](backend/render/arc-vulkan/README.md)
+- [Measured optimization and verification results](docs/optimization-report.md)
+
+
 ### Project Structure
 - **arc-core**: Main engine API interfaces
 - **arc-common**: Common implementation of core features (math, window, etc.)
@@ -81,18 +92,22 @@ The voxel scene lives in [demos/terrain](demos/terrain).
 > JitPack don't recommend for this project.
 
 2. Add the dependency to your project:
-> Last commit hash (version) at the top of README
+> Use a version that has actually been published. The badge shows published Maven metadata, not necessarily the latest Git commit.
+> Snapshots from main/master use the first seven commit characters; other branches append their last path segment
+> (for example, commit `abc1234…` on `feat/optimization` is published as `abc1234-optimization`).
+> Tagged releases from main/master use the tag without its leading `v` and the releases repository;
+> tags from other branches keep the branch suffix in snapshots.
 ```kotlin
-dependencies {
-    // Hash of commit can be taked from history - https://github.com/AxieFeat/Arc/commits/master/
+val arcVersion = "<published-version>"
 
-    // If you want to use API in an already done game.
-    implementation("arc.engine:arc-core:<first 7 symbols of commit hash>")
+dependencies {
+    // Use the API in an existing game.
+    implementation("arc.engine:arc-core:$arcVersion")
 
 
     // Or if you want to create your own game - select a backend implementation of engine.
-    implementation("arc.engine:arc-opengl:<first 7 symbols of commit hash>") // For OpenGL
-    implementation("arc.engine:arc-vulkan:<first 7 symbols of commit hash>") // For Vulkan
+    implementation("arc.engine:arc-opengl:$arcVersion") // For OpenGL
+    implementation("arc.engine:arc-vulkan:$arcVersion") // For Vulkan
 
     // If you are using JitPack, you can use the following dependency:
     implementation("com.github.AxieFeat.Arc:arc-core:<first 7 symbols of commit hash>")
@@ -103,8 +118,8 @@ dependencies {
 3. Add desired extensions:
 ```kotlin
 dependencies {
-    implementation("arc.engine:arc-input-glfw:<first 7 symbols of commit hash>") // For control's via GLFW.
-    implementation("arc.engine:arc-audio-openal:<first 7 symbols of commit hash>") // For sound system.
+    implementation("arc.engine:arc-input-glfw:$arcVersion") // For control's via GLFW.
+    implementation("arc.engine:arc-audio-openal:$arcVersion") // For sound system.
     // Add other extensions as needed
 }
 ```
