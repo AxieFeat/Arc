@@ -220,3 +220,48 @@ separately. Source verification now also retries only identified transient
 dependency GET/HEAD failures, with the same bounded policy; deterministic
 compiler or lint failures are never retried. Sixteen publication and
 source-verification script tests passed.
+
+## Ninth integration milestone
+
+- Actual JNI recorder for D3D11 pipeline state: 10,000 identical indexed
+  two-stream draws preserve every draw while reducing pipeline/IA setters
+  140,000→14. Ten thousand following compute dispatches reduce those
+  state/IA setters 40,000→4; all 20,000 mandatory UAV installs/removals
+  are preserved. Twenty-one portable native fixtures and full Win64
+  D3D11/12 cross-links pass.
+- Vulkan alternating one/two-sampler programs across 96 real draws now
+  reuse per-program descriptor lookup storage: mutable key+array allocations
+  during recording 96→0, removing 3,072 bytes of long-array payload while
+  retaining all twelve immutable snapshots and descriptor allocations,
+  plus 96 exact color samples. Value-based compute push-constant reuse
+  also reduces Arc pushes from 120 to 27, preserving all 120 dispatches,
+  all 240 memory barriers and deliberate raw/graphics clobbers.
+- Desktop GL timestamp polling uses stack-backed scalar outputs instead
+  of temporary direct NIO views. In 1,024 ready polls a warmed mixed-path
+  HotSpot fixture allocated 114,808→24 heap bytes (only any uncached boxed
+  nullable result remains); with escape analysis disabled 229,424→24.
+  An isolated all-ready JVM run may scalar-replace even the older getters.
+- Desktop GL state capture reuses stack scalar query views: warmed full
+  192-unit capture 113,848→10,513 bytes/pass in the same fixture; three
+  units 15,104→1,688, active-only 16,736→1,560. A GLES trial increased
+  allocations and was not retained. Real scopes now preserve GLES
+  polygon offset parameters, and all desktop GL indexed viewport, scissor
+  and depth ranges, including fractional coordinates and enable bits.
+  Before the fix, even an empty GL 4.1 scope overwrote independent indexed
+  state; focused native regressions pass after.
+- Immutable vertex binding extrema remove repeated traversal of attributes
+  while retaining current live device limits and range/liveness checks.
+  Actual Vulkan S10 recording with 10,004 stream-validation entries
+  eliminated 10,024 traversals each for location, offset and type;
+  all 30 GL/GLES/Vulkan before/after images matched, 22 CPU tests passed.
+  Median measured eight-attribute retained-layout validation
+  67.50→37.78 ns in counterbalanced JVM runs, one-attribute
+  33.33→27.37 ns. Cold explicit append grows 16 B; hot prepared
+  geometry remains 40 B/command.
+- The built-in camera rejects invalid lens values, nonfinite rotation
+  increments/positions and overflowing matrices before exposing a new
+  matrix snapshot. Two actual baseline regression cases failed; all five
+  camera and five frustum checks now pass. Precise double clip planes are
+  refreshed lazily only if classified containment is used, so ordinary
+  binary culling avoids the extra work. Camera validation is correctness
+  work; its cost is not presented as a speedup.
