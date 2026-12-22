@@ -1,6 +1,7 @@
 package arc.gltest
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 
@@ -37,6 +38,20 @@ class ScopedRasterStateTest {
         assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
     }
 
+    @Test
+    fun restoresPolygonOffset() = withPassContext {
+        NativeGl.glEnable(NativeGl.GL_POLYGON_OFFSET_FILL)
+        NativeGl.glPolygonOffset(OFFSET_FACTOR, -3f)
+        NativeContext.beginScopedPass(emptySet()).use {
+            NativeGl.glDisable(NativeGl.GL_POLYGON_OFFSET_FILL)
+            NativeGl.glPolygonOffset(-1f, 4f)
+        }
+        assertEquals(OFFSET_FACTOR, NativeGl.glGetFloat(NativeGl.GL_POLYGON_OFFSET_FACTOR))
+        assertEquals(-3f, NativeGl.glGetFloat(NativeGl.GL_POLYGON_OFFSET_UNITS))
+        assertTrue(NativeGl.glIsEnabled(NativeGl.GL_POLYGON_OFFSET_FILL))
+        assertEquals(NativeGl.GL_NO_ERROR, NativeGl.glGetError())
+    }
+
     private fun rasterState(): List<Int> = listOf(
         NativeGl.GL_STENCIL_TEST, NativeGl.GL_DITHER,
         NativeGl.GL_STENCIL_FUNC, NativeGl.GL_STENCIL_REF, NativeGl.GL_STENCIL_VALUE_MASK, NativeGl.GL_STENCIL_WRITEMASK,
@@ -45,4 +60,9 @@ class ScopedRasterStateTest {
         NativeGl.GL_STENCIL_BACK_FAIL, NativeGl.GL_STENCIL_BACK_PASS_DEPTH_FAIL, NativeGl.GL_STENCIL_BACK_PASS_DEPTH_PASS,
         NativeGl.GL_PACK_ALIGNMENT, NativeGl.GL_UNPACK_ALIGNMENT, NativeGl.GL_UNPACK_ROW_LENGTH, NativeGl.GL_PACK_SKIP_PIXELS,
     ).map(NativeGl::glGetInteger)
+
+    private companion object {
+
+        const val OFFSET_FACTOR = 2.5f
+    }
 }
