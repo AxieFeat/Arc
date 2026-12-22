@@ -16,6 +16,8 @@ private fun createCommands(
     state: WebGlFrameState,
 ): CanvasCommands = js("""{
     let drawing = false, lost = false, saved = null;
+    const scene = resources.scene;
+    let hasScene = false, previousX, previousY, previousZ, previousW;
     const token = { retire(other) {
         // An older dedicated renderer can own bindings captured at the start of this shared frame.
         // If it closes now, restore null rather than rebinding any of its deleted objects.
@@ -53,6 +55,8 @@ private fun createCommands(
             if (lost) throw Error('WebGL2 context was restored; recreate the renderer');
             if (shared) saved = state.capture();
             drawing = true;
+            // Never assume that uniforms survive host drawing between frames.
+            hasScene = false;
             owners.set(gl, token);
             try { state.apply(resources); }
             catch (failure) { finish(); throw failure; }
@@ -60,7 +64,12 @@ private fun createCommands(
         draw(first, count, n, x, y, z, w) {
             if (!drawing) throw Error('No active WebGL2 frame');
             if (lost || count === 0 || n === 0) return;
-            if (resources.scene !== null) gl.uniform4f(resources.scene, x, y, z, w);
+            if (scene !== null && (!hasScene || !Object.is(x, previousX) || !Object.is(y, previousY)
+                || !Object.is(z, previousZ) || !Object.is(w, previousW))) {
+                gl.uniform4f(scene, x, y, z, w);
+                previousX = x; previousY = y; previousZ = z; previousW = w;
+                hasScene = true;
+            }
             gl.drawArraysInstanced(gl.TRIANGLES, first, count, n);
         },
         end() {

@@ -129,19 +129,35 @@ internal class CanvasDrawTest {
     fun skipsQueriesAndEmptyDraws() {
         val host = BrowserCanvas()
         val renderer = webGL(host.calls.canvas, program(host.green))
+        val scene = floatArrayOf(1f, 1f, 0f, 1f)
+        val repeats = 8
+        val negativeZero = -0f
         try {
             val queries = host.calls.queries
             renderer.begin()
-            renderer.triangles(0, 0, 1, white)
-            renderer.triangles(0, 3, 0, white)
+            renderer.triangles(0, 0, 1, scene)
+            renderer.triangles(0, 3, 0, scene)
             assertEquals(0, host.calls.draws)
             assertEquals(0, host.calls.uniforms)
-            renderer.triangles(0, 3, 1, white)
+            repeat(repeats) { renderer.triangles(0, 3, 1, scene) }
+            assertEquals(repeats, host.calls.draws)
+            assertEquals(1, host.calls.uniforms, "Consecutive draws with the same four values need one native uniform update")
+            scene[2] = negativeZero
+            renderer.triangles(0, 3, 1, scene)
+            assertEquals(2, host.calls.uniforms, "The shader can distinguish signed zero")
+            renderer.end()
+            assertTrue(host.pixel(red = 0, green = 255, blue = 0))
+
+            renderer.begin()
+            renderer.triangles(0, 3, 1, scene)
+            assertEquals(3, host.calls.uniforms, "Host code can change uniforms between Arc frames")
+            scene[1] = 0f
+            renderer.triangles(0, 3, 1, scene)
             renderer.end()
             assertEquals(queries, host.calls.queries)
-            assertEquals(1, host.calls.draws)
-            assertEquals(1, host.calls.uniforms)
-            assertTrue(host.pixel(red = 0, green = 255, blue = 0))
+            assertEquals(repeats + 3, host.calls.draws)
+            assertEquals(4, host.calls.uniforms)
+            assertTrue(host.pixel(red = 0, green = 0, blue = 0))
         } finally {
             renderer.close()
             host.close()
