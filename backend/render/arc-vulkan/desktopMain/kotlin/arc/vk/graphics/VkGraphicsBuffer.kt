@@ -101,11 +101,13 @@ internal class VkGraphicsBuffer(
         if (target.memoryUsage == MemoryUsage.READBACK) target.readback = frame
     }
 
-    override fun download(offset: Int, bytes: Int): ByteArray {
+    override fun download(offset: Int, bytes: Int) = ByteArray(bytes).also { downloadInto(offset, it, 0, bytes) }
+
+    override fun downloadInto(offset: Int, destination: ByteArray, destinationOffset: Int, bytes: Int) {
         gpu.checkThread()
         check(checkNotNull(readback).complete(lastUse, true))
-        storage.invalidate()
-        return ByteArray(bytes).also { storage.mapped.get(offset, it) }
+        storage.invalidate(offset, bytes)
+        storage.mapped.get(offset, destination, destinationOffset, bytes)
     }
 
     /** A null source scope denotes newly flushed staging memory, visible to the device on queue submission. */

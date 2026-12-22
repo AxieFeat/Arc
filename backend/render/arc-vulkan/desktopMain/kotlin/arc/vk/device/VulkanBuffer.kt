@@ -101,9 +101,17 @@ internal class VulkanBuffer(
     }
 
     fun invalidate() {
-        if (coherent) return
+        invalidate(0, size)
+    }
+
+    fun invalidate(offset: Int, bytes: Int) {
+        require(offset >= 0 && bytes >= 0 && offset <= size - bytes) { "Invalid mapped buffer read" }
+        if (coherent || bytes == 0) return
         MemoryStack.stackPush().use { stack ->
-            vkCheck(vmaInvalidateAllocations(device.allocator, stack.pointers(allocation), null, null), "Invalidate mapped buffer")
+            // VMA rounds the allocation-relative range to nonCoherentAtomSize as needed.
+            val starts = if (offset == 0) null else stack.longs(offset.toLong())
+            val sizes = if (bytes == size) null else stack.longs(bytes.toLong())
+            vkCheck(vmaInvalidateAllocations(device.allocator, stack.pointers(allocation), starts, sizes), "Invalidate mapped buffer")
         }
     }
 
