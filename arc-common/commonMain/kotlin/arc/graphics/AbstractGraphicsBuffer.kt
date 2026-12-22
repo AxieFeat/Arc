@@ -73,6 +73,13 @@ abstract class AbstractGraphicsBuffer(
         return if (bytes == 0) byteArrayOf() else download(offset.toInt(), bytes)
     }
 
+    final override fun readInto(destination: ByteArray, sourceOffset: Long, destinationOffset: Int, bytes: Int) {
+        validateReadInto(sourceOffset, destination, destinationOffset, bytes)
+        if (bytes == 0) return
+        require(sourceOffset <= Int.MAX_VALUE) { "Read offset exceeds this driver's address range: $sourceOffset" }
+        downloadInto(sourceOffset.toInt(), destination, destinationOffset, bytes)
+    }
+
     final override fun cleanup() {
         if (closed) return
         destroy()
@@ -82,5 +89,13 @@ abstract class AbstractGraphicsBuffer(
     protected abstract fun upload(data: PlatformBuffer, offset: Int, bytes: Int)
     protected abstract fun transfer(destination: AbstractGraphicsBuffer, bytes: Long, sourceOffset: Long, destinationOffset: Long)
     protected abstract fun download(offset: Int, bytes: Int): ByteArray
+    /**
+     * Download a validated nonempty source interval. Backends may fill the destination directly;
+     * existing drivers use their allocating [download] implementation.
+     */
+    protected open fun downloadInto(offset: Int, destination: ByteArray, destinationOffset: Int, bytes: Int) {
+        download(offset, bytes).copyInto(destination, destinationOffset, endIndex = bytes)
+    }
+
     protected abstract fun destroy()
 }
