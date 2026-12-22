@@ -41,25 +41,12 @@ class ImmediateTransfers(
 
     /** Copies exactly [bytes] mapped bytes into caller-owned storage without retaining a native view. */
     fun readInto(id: Int, offset: Int, destination: ByteArray, destinationOffset: Int, bytes: Int) {
-        require(offset >= 0 && bytes >= 0 && destinationOffset >= 0 && destinationOffset <= destination.size - bytes) {
-            "Invalid readback range"
-        }
-        if (bytes == 0) return
+        require(offset >= 0) { "Invalid readback source offset $offset" }
+        if (!hasOutputBytes(destination, destinationOffset, bytes)) return
         if (named != null) {
-            copyMapped(named.map(id, offset.toLong(), bytes.toLong()), destination, destinationOffset, bytes) { named.unmap(id) }
+            named.readInto(id, offset.toLong(), destination, destinationOffset, bytes)
         } else {
-            bound(readTarget, id) {
-                copyMapped(commands.map(offset.toLong(), bytes.toLong()), destination, destinationOffset, bytes) { commands.unmap() }
-            }
-        }
-    }
-
-    private inline fun copyMapped(mapped: ByteBuffer?, destination: ByteArray, offset: Int, bytes: Int, unmap: () -> Boolean) {
-        val data = checkNotNull(mapped) { "Could not map readback buffer" }
-        try {
-            data.get(destination, offset, bytes)
-        } finally {
-            check(unmap()) { "Invalid readback contents" }
+            bound(readTarget, id) { commands.readInto(offset.toLong(), destination, destinationOffset, bytes) }
         }
     }
 

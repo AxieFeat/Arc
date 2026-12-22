@@ -37,6 +37,39 @@ class ImmediateTransfersTest {
     }
 
     @Test
+    fun keepsNamedViewFallback() {
+        var maps = 0
+        var unmaps = 0
+        val adapter = object : NamedTransferCommands {
+            override fun map(id: Int, offset: Long, bytes: Long): ByteBuffer {
+                assertEquals(READ, id)
+                assertEquals(2L, offset)
+                assertEquals(2L, bytes)
+                maps++
+                return ByteBuffer.wrap(byteArrayOf(3, 4))
+            }
+
+            override fun unmap(id: Int): Boolean {
+                assertEquals(READ, id)
+                unmaps++
+                return true
+            }
+
+            override fun reserve(id: Int, size: Long, memory: MemoryUsage) = error("Unexpected allocation")
+            override fun update(id: Int, offset: Long, data: ByteBuffer, orphan: Boolean) = error("Unexpected upload")
+            override fun transfer(source: Int, target: Int, from: Long, to: Long, bytes: Long) = error("Unexpected transfer")
+        }
+        val host = RecordingCommands()
+        val transfers = ImmediateTransfers(host, READ, WRITE, adapter)
+        val output = byteArrayOf(-1, -1, -1, -1)
+        transfers.readInto(READ, 2, output, 1, 2)
+        assertContentEquals(byteArrayOf(-1, 3, 4, -1), output)
+        assertEquals(1, maps)
+        assertEquals(1, unmaps)
+        assertEquals(0, host.queries)
+    }
+
+    @Test
     fun restoresBindingsOnErrors() {
         val commands = RecordingCommands()
         val transfers = ImmediateTransfers(commands, READ, WRITE)
