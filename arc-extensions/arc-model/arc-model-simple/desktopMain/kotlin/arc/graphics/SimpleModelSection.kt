@@ -3,26 +3,27 @@ package arc.graphics
 import arc.graphics.vertex.VertexFormat
 import arc.graphics.vertex.VertexFormatElement
 import arc.model.Face
-import arc.model.Model
-import arc.model.animation.Animation
+import arc.model.animation.AnimationClip
+import arc.model.animation.ModelPose
 import arc.model.cube.Cube
 import arc.texture.TextureAtlas
 import arc.util.Color
 import korlibs.math.geom.Matrix4
-import korlibs.math.geom.Quaternion
 import korlibs.math.geom.Vector3F
-import korlibs.math.geom.degrees
 
-internal data class SimpleModelSection(
+internal class SimpleModelSection(
     private val drawer: Drawer,
-    val groupName: String,
+    private val groupName: String?,
     private val atlas: TextureAtlas,
-    private val model: Model,
+    private val pivot: Vector3F,
     private val section: List<Cube>
 ) {
 
-    private val matrix = ModelMatrix()
-    private var rotation = Quaternion()
+    private val boxes = section.map(ModelBounds::Box)
+    private var pose = ModelPose.REST
+    private var local = Matrix4.IDENTITY
+    private var cachedRoot: Matrix4? = null
+    private var world = Matrix4.IDENTITY
 
     private val vertexFormat = VertexFormat.builder()
         .add(VertexFormatElement.POSITION)
@@ -32,129 +33,103 @@ internal data class SimpleModelSection(
 
     private var currentAnimation: SimpleAnimationProcessor? = null
 
-    val buffer = generateBuffer(atlas).use {
-        it.build()
+    val buffer = if (section.any { it.faces.isNotEmpty() }) generateBuffer(atlas).use { it.build() } else null
+
+    fun tick(delta: Float): Boolean {
+        val player = currentAnimation ?: return false
+        return player.update(delta) && apply(player.pose)
     }
 
-    fun tick(delta: Float) {
-        if(currentAnimation?.update(delta) == true) {
-            currentAnimation = null
+    fun render(root: Matrix4) {
+        val vertices = buffer ?: return
+        drawer.draw(world(root), vertices)
+    }
+
+    fun includeBounds(bounds: ModelBounds, root: Matrix4) {
+        val transform = world(root)
+        for (box in boxes) {
+            bounds.include(box, transform)
         }
     }
 
-    fun render(rootMatrix: Matrix4) {
-        drawer.draw(matrix.value * rootMatrix, buffer)
-        matrix.value = Matrix4()
+    fun playAnimation(clip: AnimationClip): Boolean {
+        val target = groupName ?: return false
+        if (target !in clip.targets) return false
+        val player = SimpleAnimationProcessor(clip, target)
+        currentAnimation = player
+        return apply(player.pose)
     }
 
-    fun playAnimation(animation: Animation) {
-        currentAnimation = SimpleAnimationProcessor(
-            matrix = matrix,
-            animation = animation,
-        )
-    }
-
-    fun stopAnimation() {
+    fun stopAnimation(name: String): Boolean {
+        if (currentAnimation?.name != name) return false
         currentAnimation = null
+        return apply(ModelPose.REST)
     }
 
-    fun rotate(x: Float, y: Float, z: Float) {
-        rotation = rotation * Quaternion.fromAxisAngle(Vector3F(1f, 0f, 0f), x.degrees) *
-            Quaternion.fromAxisAngle(Vector3F(0f, 1f, 0f), y.degrees) *
-            Quaternion.fromAxisAngle(Vector3F(0f, 0f, 1f), z.degrees)
-        matrix.value = rotation.toMatrix()
+    private fun apply(next: ModelPose): Boolean {
+        if (next == pose) return false
+        pose = next
+        local = next.matrix(pivot)
+        cachedRoot = null
+        return true
     }
 
-    fun scale(x: Float, y: Float, z: Float) {
-        matrix.value = matrix.value.scaled(x, y, z)
-    }
-
-    fun position(x: Float, y: Float, z: Float) {
-        matrix.value = matrix.value.translated(x, y, z)
+    private fun world(root: Matrix4): Matrix4 {
+        if (cachedRoot !== root) {
+            world = if (local === Matrix4.IDENTITY) root else root * local
+            cachedRoot = root
+        }
+        return world
     }
 
     private fun generateBuffer(atlas: TextureAtlas): DrawBuffer {
-        val buffer = drawer.begin(DrawerMode.TRIANGLES, vertexFormat, model.cubes.size * 250)
-        val tempVertices = FloatArray(12)
-        val vertexMatrix = matrix.value
+        val faces = section.sumOf { it.faces.size.toLong() }
+        val wordsPerFace = TRIANGLE.size.toLong() * vertexFormat.nextOffset / Float.SIZE_BYTES
+        require(faces <= Int.MAX_VALUE / Float.SIZE_BYTES / wordsPerFace) { "Model section is too large" }
+        val buffer = drawer.begin(DrawerMode.TRIANGLES, vertexFormat, maxOf(1, (faces * wordsPerFace).toInt()))
+        try {
+            writeGeometry(buffer, atlas)
+            return buffer
+        } catch (failure: Throwable) {
+            buffer.close()
+            throw failure
+        }
+    }
 
-        section.forEach { cube ->
-            val (x1, y1, z1) = cube.from
-            val (x2, y2, z2) = cube.to
-
-            cube.faces.forEach { (face, cubeFace) ->
-
-                val uMin = cubeFace.uvMin.x.toFloat() / atlas.width
-                val vMin = cubeFace.uvMin.y.toFloat() / atlas.height
-                val uMax = cubeFace.uvMax.x.toFloat() / atlas.width
-                val vMax = cubeFace.uvMax.y.toFloat() / atlas.height
-
-                when (face) {
-                    Face.UP -> {
-                        tempVertices[0] = x1; tempVertices[1] = y2; tempVertices[2] = z1
-                        tempVertices[3] = x1; tempVertices[4] = y2; tempVertices[5] = z2
-                        tempVertices[6] = x2; tempVertices[7] = y2; tempVertices[8] = z2
-                        tempVertices[9] = x2; tempVertices[10] = y2; tempVertices[11] = z1
-                    }
-
-                    Face.DOWN -> {
-                        tempVertices[0] = x1; tempVertices[1] = y1; tempVertices[2] = z2
-                        tempVertices[3] = x1; tempVertices[4] = y1; tempVertices[5] = z1
-                        tempVertices[6] = x2; tempVertices[7] = y1; tempVertices[8] = z1
-                        tempVertices[9] = x2; tempVertices[10] = y1; tempVertices[11] = z2
-                    }
-
-                    Face.NORTH -> {
-                        tempVertices[0] = x1; tempVertices[1] = y1; tempVertices[2] = z1
-                        tempVertices[3] = x1; tempVertices[4] = y2; tempVertices[5] = z1
-                        tempVertices[6] = x2; tempVertices[7] = y2; tempVertices[8] = z1
-                        tempVertices[9] = x2; tempVertices[10] = y1; tempVertices[11] = z1
-                    }
-
-                    Face.SOUTH -> {
-                        tempVertices[0] = x2; tempVertices[1] = y1; tempVertices[2] = z2
-                        tempVertices[3] = x2; tempVertices[4] = y2; tempVertices[5] = z2
-                        tempVertices[6] = x1; tempVertices[7] = y2; tempVertices[8] = z2
-                        tempVertices[9] = x1; tempVertices[10] = y1; tempVertices[11] = z2
-                    }
-
-                    Face.WEST -> {
-                        tempVertices[0] = x1; tempVertices[1] = y1; tempVertices[2] = z2
-                        tempVertices[3] = x1; tempVertices[4] = y2; tempVertices[5] = z2
-                        tempVertices[6] = x1; tempVertices[7] = y2; tempVertices[8] = z1
-                        tempVertices[9] = x1; tempVertices[10] = y1; tempVertices[11] = z1
-                    }
-
-                    Face.EAST -> {
-                        tempVertices[0] = x2; tempVertices[1] = y1; tempVertices[2] = z1
-                        tempVertices[3] = x2; tempVertices[4] = y2; tempVertices[5] = z1
-                        tempVertices[6] = x2; tempVertices[7] = y2; tempVertices[8] = z2
-                        tempVertices[9] = x2; tempVertices[10] = y1; tempVertices[11] = z2
-                    }
+    private fun writeGeometry(buffer: DrawBuffer, atlas: TextureAtlas) {
+        section.forEachIndexed { cubeIndex, cube ->
+            val transform = boxes[cubeIndex].transform
+            for ((face, settings) in cube.faces) {
+                val corners = CORNERS.getValue(face)
+                val uMin = settings.uvMin.x.toFloat() / atlas.width
+                val uMax = settings.uvMax.x.toFloat() / atlas.width
+                val vMin = settings.uvMin.y.toFloat() / atlas.height
+                val vMax = settings.uvMax.y.toFloat() / atlas.height
+                for (index in TRIANGLE) {
+                    val corner = corners[index]
+                    val x = if (corner and 1 == 0) cube.from.x else cube.to.x
+                    val y = if (corner and 2 == 0) cube.from.y else cube.to.y
+                    val z = if (corner and 4 == 0) cube.from.z else cube.to.z
+                    val vertex = if (transform == null) buffer.addVertex(x, y, z) else buffer.addVertex(transform, x, y, z)
+                    vertex.setTexture(if (index < 2) uMin else uMax, if (index == 0 || index == 3) vMax else vMin).setColor(Color.WHITE)
                 }
-
-                buffer.addVertex(vertexMatrix, tempVertices[0], tempVertices[1], tempVertices[2])
-                    .setTexture(uMin, vMax)
-                    .setColor(Color.WHITE)
-                buffer.addVertex(vertexMatrix, tempVertices[3], tempVertices[4], tempVertices[5])
-                    .setTexture(uMin, vMin)
-                    .setColor(Color.WHITE)
-                buffer.addVertex(vertexMatrix, tempVertices[6], tempVertices[7], tempVertices[8])
-                    .setTexture(uMax, vMin)
-                    .setColor(Color.WHITE)
-
-                buffer.addVertex(vertexMatrix, tempVertices[6], tempVertices[7], tempVertices[8])
-                    .setTexture(uMax, vMin)
-                    .setColor(Color.WHITE)
-                buffer.addVertex(vertexMatrix, tempVertices[9], tempVertices[10], tempVertices[11])
-                    .setTexture(uMax, vMax)
-                    .setColor(Color.WHITE)
-                buffer.addVertex(vertexMatrix, tempVertices[0], tempVertices[1], tempVertices[2])
-                    .setTexture(uMin, vMax)
-                    .setColor(Color.WHITE)
             }
         }
+    }
 
-        return buffer
+    private companion object {
+
+        private val TRIANGLE = intArrayOf(0, 1, 2, 2, 3, 0)
+
+        // Bits 0, 1 and 2 select the upper X, Y and Z ordinate, respectively. Entries preserve each face's winding and UV order.
+        @Suppress("MagicNumber")
+        private val CORNERS = mapOf(
+            Face.UP to intArrayOf(2, 6, 7, 3),
+            Face.DOWN to intArrayOf(4, 0, 1, 5),
+            Face.NORTH to intArrayOf(0, 2, 3, 1),
+            Face.SOUTH to intArrayOf(5, 7, 6, 4),
+            Face.WEST to intArrayOf(4, 6, 2, 0),
+            Face.EAST to intArrayOf(1, 3, 7, 5)
+        )
     }
 }

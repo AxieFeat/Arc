@@ -11,7 +11,6 @@ import arc.model.Model
 import arc.shader.ShaderInstance
 import arc.util.pattern.Cleanable
 import arc.annotations.InternalApi
-import arc.annotations.Range
 
 /**
  * This interface represents renderer of models.
@@ -29,19 +28,19 @@ interface ModelHandler : Cleanable, MeshProvider {
     val model: Model
 
     /**
-     * Bounding box of this model.
+     * World-space bounds of the cube volumes at the current sampled pose, including cubes with culled faces.
      */
     val aabb: AABB
 
     /**
-     * Borrowed local geometry in model section order. Valid until the handler is released.
+     * Borrowed rest geometry in section order, excluding sections without faces. Valid until the handler is released.
      */
     override val meshes: List<Mesh> get() = emptyList()
 
     /**
-     * Tick animation. Call it before [render].
+     * Advance every active group by a finite, nonnegative number of seconds. Rendering does not advance or consume a pose.
      *
-     * @param delta Delta tick for animating.
+     * @param delta Elapsed seconds.
      */
     fun tick(delta: Float)
 
@@ -53,14 +52,14 @@ interface ModelHandler : Cleanable, MeshProvider {
     fun render(shader: ShaderInstance)
 
     /**
-     * Play some animation in model.
+     * Start or restart the named clip on the groups it targets. Other groups keep their current clip. Unknown names do nothing.
      *
      * @param name Name of animation to play.
      */
     fun playAnimation(name: String)
 
     /**
-     * Force stop any animation.
+     * Stop the named clip only on groups still playing it and restore their rest pose.
      *
      * @param name Name of animation to stop.
      */
@@ -83,9 +82,9 @@ interface ModelHandler : Cleanable, MeshProvider {
      * @param z Z scale.
      */
     fun scale(
-        x: @Range(from = 0, to = 1) Float = 1f,
-        y: @Range(from = 0, to = 1) Float = x,
-        z: @Range(from = 0, to = 1) Float = y
+        x: Float = 1f,
+        y: Float = x,
+        z: Float = y
     )
 
     /**
