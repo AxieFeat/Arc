@@ -4,10 +4,17 @@ import arc.graphics.BufferRange
 import arc.graphics.BufferUsage
 import arc.graphics.GraphicsBuffer
 import arc.graphics.MemoryUsage
+import arc.graphics.PixelRect
+import arc.graphics.RenderTarget
+import arc.graphics.renderTo
+import arc.graphics.scopedPass
+import arc.texture.EmptyTexture
 import com.ditchoom.buffer.PlatformBuffer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 @Suppress("MagicNumber") // Byte offsets in these test vectors are intentionally explicit.
 internal class CoreGraphicsContractsTest {
@@ -18,8 +25,8 @@ internal class CoreGraphicsContractsTest {
         val destination = RecordingBuffer(64)
         val range = BufferRange(source, 8, 16).slice(3, 5)
         val other = BufferRange(destination, 24, 6)
-        assertEquals(11, range.offset)
-        assertEquals(0, range.slice(5).size)
+        assertEquals(11L, range.offset)
+        assertEquals(0L, range.slice(5).size)
 
         packed(8) { data ->
             data.position(4)
@@ -54,6 +61,89 @@ internal class CoreGraphicsContractsTest {
         assertEquals(Long.MAX_VALUE - 3 to 3, source.readAt)
         tail.read(4)
         assertEquals(Long.MAX_VALUE to 0, source.readAt)
+    }
+
+    @Test
+    fun restoresNestedTargetAndViewport() {
+        val context = PassContext()
+        val previous = context.viewport
+        val inner = PixelRect(1, 2, 3, 4)
+        val result = context.scopedPass(emptySet()) {
+            setViewport(inner.x, inner.y, inner.width, inner.height)
+            val value = renderTo(Target, setOf(1)) {
+                assertSame(context, this)
+                assertSame(Target, context.target)
+                assertEquals(PixelRect(0, 0, Target.width, Target.height), context.viewport)
+                "drawn"
+            }
+            assertEquals(inner, context.viewport)
+            assertNull(context.target)
+            value
+        }
+        assertEquals("drawn", result)
+        assertEquals(previous, context.viewport)
+        assertEquals(listOf(emptySet(), setOf(1)), context.openedUnits)
+        assertEquals(2, context.closed)
+    }
+
+    @Test
+    fun closesPassIfBindingOrDrawingFails() {
+        val context = PassContext()
+        val previous = context.viewport
+        val expected = IllegalStateException("Drawing failed")
+        val actual = assertFailsWith<IllegalStateException> {
+            context.renderTo(Target) { throw expected }
+        }
+        assertSame(expected, actual)
+        assertNull(context.target)
+        assertEquals(previous, context.viewport)
+
+        context.rejectTarget = true
+        assertFailsWith<IllegalArgumentException> {
+            context.renderTo(Target) { error("Body must not run when binding fails") }
+        }
+        assertEquals(listOf(null, null), context.openedUnits)
+        assertEquals(2, context.closed)
+    }
+
+    private class PassContext : TestRenderContext() {
+
+        var target: RenderTarget? = null
+        var viewport = PixelRect(1, 2, 8, 8)
+        var closed = 0
+        var rejectTarget = false
+        val openedUnits = mutableListOf<Set<Int>?>()
+
+        override fun beginScopedPass(textureUnits: Set<Int>?): AutoCloseable {
+            openedUnits.add(textureUnits)
+            val previousTarget = target
+            val previousViewport = viewport
+            return AutoCloseable {
+                target = previousTarget
+                viewport = previousViewport
+                closed++
+            }
+        }
+
+        override fun bindTarget(target: RenderTarget?) {
+            require(!rejectTarget)
+            this.target = target
+        }
+
+        override fun setViewport(x: Int, y: Int, width: Int, height: Int) {
+            viewport = PixelRect(x, y, width, height)
+        }
+    }
+
+    private object Target : RenderTarget {
+
+        override val width = 8
+        override val height = 4
+        override val depthStencil = false
+        override val colorTexture = EmptyTexture
+
+        override fun resize(width: Int, height: Int) = error("Unexpected resize")
+        override fun cleanup() = error("Borrowed target must not be closed")
     }
 
     private class RecordingBuffer(override val size: Long) : GraphicsBuffer {
