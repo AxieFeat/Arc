@@ -4,6 +4,8 @@
 
 [English](README.md) | [Русский](README_ru.md)
 
+[План развития Arc](docs/roadmap/README.md) · [Вертикальные срезы](docs/roadmap/slices/README.md)
+
 Arc Engine - это гибкий 3D/2D игровой движок, разработанный с учетом независимости от реализации, что позволяет ему работать практически с любой технологией и платформой.
 
 ### Особенности
@@ -17,17 +19,18 @@ Arc Engine - это гибкий 3D/2D игровой движок, разраб
 
 \* Только одна реализация может использоваться во время выполнения
 
-Простая "cave-game" на этом движке. (Вы можете посмотреть код в `arc-demo`)
+Код воксельной сцены находится в [demos/terrain](demos/terrain).
 ![House](media/house.png)
-#### [Нажмите здесь для просмотра остальных демонстраций](DEMO.md)
+#### [12 примеров API и команды запуска](demos/README.md)
+
+[Аудит движка и результаты проверок](docs/GRAPHICS_AUDIT_RU.md) · [Снимки сцен](DEMO.md)
 
 ### Структура проекта
 - **arc-core**: Основные интерфейсы API движка
 - **arc-common**: Общая реализация основных функций (математика, окно и т.п.)
-- **arc-extra**: Дополнительные утилиты для использования движка
 - **arc-opengl**: Реализация движка на основе OpenGL
 - **arc-opengles**: Реализация движка на основе OpenGLES. Фактически, создано для Google ANGLE.
-- **arc-vulkan**: Реализация движка на основе Vulkan
+- **[arc-vulkan](backend/render/arc-vulkan/README.md)**: Реализация движка на основе Vulkan
 - **arc-extensions**: Различные расширения движка
   - **arc-audio**: Звуковой движок с реализацией на OpenAL
   - **arc-display**: Виртуальные экраны
@@ -37,7 +40,8 @@ Arc Engine - это гибкий 3D/2D игровой движок, разраб
   - **arc-profiler**: Простой профайлер
 - **arc-annotations**: Утилитарные аннотации для лучшего понимания API
 - **arc-annotation-processor**: Процессор для аннотаций
-- **arc-demo**: Демонстрационные приложения и примеры
+- [demos](demos/README.md) содержит отдельный модуль для каждого примера. Задача `:arc-demo:runDemo` сохранена для совместимости.
+- [verification](verification/README.md) объединяет интеграционные тесты, бенчмарки, платформенные приложения и проверку подключения Arc как библиотеки.
 
 ### Требования
 - JDK 25 или выше
@@ -109,19 +113,19 @@ dependencies {
 
 ```kotlin
 // Примечание: Необходимые импорты из пакетов arc.* опущены для краткости
-// Полный пример смотрите в модуле arc-demo
+// Полный пример смотрите в модуле demos/terrain.
 
 fun main() {
     // Инициализация реализаций
-    ArcFactoryProvider.install()
-    ArcFactoryProvider.bootstrap()
+    ArcObjectProvider.install()
+    ArcObjectProvider.bootstrap()
 
-    // Предзагрузка OpenGL
+    // Выберите один бэкенд. Для Vulkan используйте Vulkan.preload().
     OpenGL.preload()
 
-    // Найти приложение в текущем контексте (реализация OpenGL)
+    // Найти приложение в текущем контексте
     val application: Application = Application.find()
-    application.init(Configuration.create())
+    application.init()
 
     // Получить шейдер и скомпилировать его
     val shader: ShaderInstance = getShaderInstance()
@@ -143,6 +147,10 @@ fun main() {
         // Завершить кадр
         renderContext.endFrame()
     }
+
+    buffer.cleanup()
+    shader.cleanup()
+    application.close()
 }
 
 private fun getShaderInstance(): ShaderInstance {
@@ -181,7 +189,7 @@ private fun getShaderInstance(): ShaderInstance {
 }
 
 private fun createBuffer(application: Application): VertexBuffer {
-    val buffer: DrawBuffer = application.renderSystem.drawer.begin(
+    val buffer: DrawBuffer = application.renderContext.drawer.begin(
         DrawerMode.TRIANGLES,
         VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
@@ -193,11 +201,11 @@ private fun createBuffer(application: Application): VertexBuffer {
     buffer.addVertex(-0.5f, -0.5f, 0f).setColor(Color.RED)
     buffer.addVertex(0.5f, -0.5f, 0f).setColor(Color.GREEN)
 
-    return buffer.build()
+    return buffer.use { it.build() }
 }
 ```
 
-Для более подробных примеров, смотрите модуль `arc-demo`.
+Примеры освещения, трассировки, ввода и звука собраны в [demos](demos/README.md).
 
 # Философия движка
 

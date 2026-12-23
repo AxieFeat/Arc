@@ -2,6 +2,8 @@ package arc.graphics.vertex
 
 /**
  * Represents types of vertex data used in rendering pipelines.
+ * Byte components are normalized. Short components are converted to floating point
+ * without normalization. Int components use integer shader inputs.
  *
  * @property size The size in bytes occupied by this vertex type.
  * @property typeName A descriptive name of the vertex type.

@@ -3,9 +3,11 @@ package arc.audio
 import korlibs.math.geom.Vector3F
 
 /**
- * Represents a sound that can be played, stopped, and managed.
+ * An owned sound with playback controls. Close it once it is no longer needed.
+ * Loading a sound on OpenAL retains its samples without reserving a mixer source. Only playing
+ * and paused sounds consume a source; stopping or finishing playback makes it available again.
  */
-interface Sound {
+interface Sound : AutoCloseable {
 
     /**
      * Indicates whether the sound is currently playing.
@@ -41,14 +43,32 @@ interface Sound {
      */
     var isLoop: Boolean
 
+    /** Whether this sound can create separately controlled playbacks of the same sample data. */
+    val supportsIndependentVoices: Boolean get() = false
+
     /**
-     * Play this sound. If this sound already playing it will be restarted.
+     * Create an idle voice of the same audio without decoding or uploading the samples again.
+     * Each voice has its own playback position, controls and completion callback. A new voice
+     * starts at gain and pitch one, the origin, and with looping disabled, regardless of this voice's state.
+     *
+     * @return An owned sound. Close each voice separately; closing this sound does not invalidate its siblings.
+     * @throws UnsupportedOperationException If this sound does not support independent voices.
+     * @throws IllegalStateException If this sound is already closed or its engine has stopped.
+     */
+    fun createVoice(): Sound {
+        throw UnsupportedOperationException("This sound does not support independent voices")
+    }
+
+    /**
+     * Start this sound, resume it if paused, or restart it from the beginning if already playing.
+     * Each call replaces the previous completion callback. On OpenAL a new play may fail when
+     * all mixer sources are in use; the idle sound can be tried again after another source stops.
      *
      * @param volume Volume of sound.
      * @param pitch Pitch of sound.
      * @param position Position for playing.
      * @param loop Loop sound?
-     * @param end Will be called after ending playing this sound.
+     * @param end Called once on natural completion, unless stopped or replaced.
      */
     fun play(
         volume: Float = this.volume,
@@ -68,4 +88,11 @@ interface Sound {
      * Pause playing sound.
      */
     fun pause()
+
+    /**
+     * Stop playback and release the resources owned by this sound.
+     */
+    override fun close() {
+        stop()
+    }
 }

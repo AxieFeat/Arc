@@ -23,13 +23,18 @@ interface InputDevice : BindingHolder {
      * Whether the button is currently pressed.
      *
      * @param key Key to check
+     *
+     * @return True if the key is pressed.
      */
     fun isPressed(key: KeyCode): Boolean
 
     /**
-     * Whether this button was released this frame.
+     * Whether this control is currently up. This is level polling, not a release edge.
+     * To observe release transitions, register a binding with [Binding.onRelease].
      *
      * @param key Key to check.
+     *
+     * @return True if the key is released.
      */
     fun isReleased(key: KeyCode): Boolean
 }

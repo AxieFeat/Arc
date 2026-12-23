@@ -1,7 +1,6 @@
 package arc.texture
 
 import kotlin.jvm.JvmStatic
-
 import arc.annotations.ImmutableType
 import arc.asset.AssetLike
 import com.ditchoom.buffer.PlatformBuffer
@@ -30,7 +29,9 @@ interface TextureAtlas : Texture {
      *
      * @return Pair of U and V coords.
      */
-    fun uv(x: Int, y: Int): Pair<Float, Float>
+    fun uv(x: Int, y: Int): Pair<Float, Float> {
+        return x / width.toFloat() to y / height.toFloat()
+    }
 
     companion object {
 

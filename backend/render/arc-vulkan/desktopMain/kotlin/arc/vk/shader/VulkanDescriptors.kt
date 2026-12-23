@@ -1,0 +1,173 @@
+package arc.vk.shader
+
+import arc.util.pattern.Cleanable
+import arc.vk.device.VulkanBuffer
+import arc.vk.device.VulkanDevice
+import arc.vk.graphics.VkRenderContext
+import arc.vk.util.VkUtils.vkCheck
+import org.lwjgl.system.MemoryStack
+import org.lwjgl.vulkan.VK10
+import org.lwjgl.vulkan.VK11
+import org.lwjgl.vulkan.VkDescriptorBufferInfo
+import org.lwjgl.vulkan.VkDescriptorImageInfo
+import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo
+import org.lwjgl.vulkan.VkDescriptorPoolSize
+import org.lwjgl.vulkan.VkDescriptorSetAllocateInfo
+import org.lwjgl.vulkan.VkWriteDescriptorSet
+
+/**
+ * Frame-local descriptor sets and aligned uniform slices. Nothing in a submitted frame
+ * is overwritten before its fence signals.
+ */
+internal class VulkanDescriptors(private val device: VulkanDevice) : Cleanable {
+
+    private val pools = mutableListOf<Long>()
+    private val uniforms = UniformPages(
+        PAGE_SIZE, device.physical.limits.minUniformBufferOffsetAlignment(),
+        { size -> VulkanBuffer(device, size, VK10.VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) },
+        VulkanBuffer::flush, VulkanBuffer::cleanup
+    )
+    private val sets = FrameDescriptorCache()
+    private var poolIndex = 0
+
+    fun bind(context: VkRenderContext, program: VulkanProgram, stack: MemoryStack) {
+        if (program.source.push) context.encoder.pushConstants(program)
+        val lookup = program.descriptorKey ?: return
+        val key = lookup.data
+        val samplers = program.units.size
+        val blocks = program.blocks.size
+
+        for (i in 0 until samplers) {
+            val unit = program.units[i]
+            val texture = context.texture(unit)
+            val image = texture.prepare()
+            val sampler = context.sampler(unit, texture)
+            key[1 + i * 2] = image.sampleView
+            key[2 + i * 2] = sampler.handle
+        }
+
+        for (i in 0 until blocks) {
+            val buffer = program.blocks[i] ?: context.uniformBuffer ?: error("Missing uniform block ${program.source.blocks.keys.elementAt(i)}")
+            key[1 + (samplers + i) * 2] = buffer.useHandle()
+            key[2 + (samplers + i) * 2] = buffer.size.toLong()
+        }
+
+        for (i in program.storage.indices) {
+            val buffer = program.storage[i] ?: error("Missing storage block ${program.source.buffers.keys.elementAt(i)}")
+            buffer.requireInitialized(0, buffer.size)
+            key[1 + (samplers + blocks + i) * 2] = buffer.useHandle()
+            key[2 + (samplers + blocks + i) * 2] = buffer.size
+        }
+
+        val offset = if (program.source.dynamic) writeUniforms(program, key) else -1
+
+        val set = cachedSet(stack, lookup) { update(stack, it, program, key) }
+        context.encoder.bindDescriptors(stack, program.layout, set, offset)
+    }
+
+    inline fun cachedSet(stack: MemoryStack, key: FrameDescriptorCache.Key, write: (Long) -> Unit): Long {
+        return sets.getOrCreate(key) {
+            val fresh = allocate(stack, key.data[0])
+            write(fresh)
+            fresh
+        }
+    }
+
+    private fun writeUniforms(program: VulkanProgram, key: LongArray): Int {
+        val values = checkNotNull(program.values)
+        val start = values.stage(uniforms, device.serial)
+        key[key.lastIndex - 1] = values.bufferHandle
+        key[key.lastIndex] = program.source.size.toLong()
+        return start
+    }
+
+    fun allocate(stack: MemoryStack, layout: Long): Long {
+        val info = VkDescriptorSetAllocateInfo.calloc(stack).`sType$Default`().pSetLayouts(stack.longs(layout))
+        val result = stack.mallocLong(1)
+
+        while (true) {
+            val fresh = poolIndex == pools.size
+            if (fresh) pools.add(createPool(stack))
+
+            info.descriptorPool(pools[poolIndex])
+            val status = VK10.vkAllocateDescriptorSets(device.handle, info, result)
+            if (!fresh && (status == VK11.VK_ERROR_OUT_OF_POOL_MEMORY || status == VK10.VK_ERROR_FRAGMENTED_POOL)) {
+                poolIndex++
+                continue
+            }
+            vkCheck(status, "Allocate descriptor set")
+            return result[0]
+        }
+    }
+
+    private fun createPool(stack: MemoryStack): Long {
+        val rays = device.physical.rays.enabled
+        val sizes = VkDescriptorPoolSize.calloc(if (rays) 6 else 5, stack)
+        sizes[0].set(VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SET_COUNT)
+        sizes[1].set(VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_COUNT)
+        sizes[2].set(VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, SET_COUNT)
+        sizes[3].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SET_COUNT)
+        sizes[4].set(org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, SET_COUNT)
+        if (rays) sizes[sizes.limit() - 1].set(org.lwjgl.vulkan.KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, SET_COUNT)
+
+        val info = VkDescriptorPoolCreateInfo.calloc(stack).`sType$Default`()
+            .maxSets(SET_COUNT)
+            .pPoolSizes(sizes)
+        val result = stack.mallocLong(1)
+        vkCheck(VK10.vkCreateDescriptorPool(device.handle, info, null, result), "Create descriptor pool")
+        return result[0]
+    }
+
+    private fun update(stack: MemoryStack, set: Long, program: VulkanProgram, key: LongArray) {
+        val samplers = program.units.size
+        val blocks = program.blocks.size
+        val count = key.size / 2
+        val writes = VkWriteDescriptorSet.calloc(count, stack)
+        for (i in 0 until count) {
+            val write = writes[i].`sType$Default`().dstSet(set).dstBinding(i).descriptorCount(1)
+            val handle = key[1 + i * 2]
+            val value = key[2 + i * 2]
+
+            if (i < samplers) {
+                val info = VkDescriptorImageInfo.calloc(1, stack)
+                    .imageView(handle)
+                    .sampler(value)
+                    .imageLayout(VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                write.descriptorType(VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo(info)
+            } else {
+                val type = when {
+                    i < samplers + blocks -> VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                    i < samplers + blocks + program.storage.size -> org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                    else -> VK10.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
+                }
+                val info = VkDescriptorBufferInfo.calloc(1, stack).buffer(handle).range(value)
+                write.descriptorType(type).pBufferInfo(info)
+            }
+        }
+        VK10.vkUpdateDescriptorSets(device.handle, writes, null)
+    }
+
+    fun flush() {
+        uniforms.flush()
+    }
+
+    fun reset() {
+        sets.clear()
+        for (i in 0..minOf(poolIndex, pools.lastIndex)) {
+            vkCheck(VK10.vkResetDescriptorPool(device.handle, pools[i], 0), "Reset descriptor pool")
+        }
+        poolIndex = 0
+        uniforms.reset()
+    }
+
+    override fun cleanup() {
+        pools.forEach { VK10.vkDestroyDescriptorPool(device.handle, it, null) }
+        uniforms.cleanup()
+    }
+
+    companion object {
+
+        private const val PAGE_SIZE = 1024 * 1024
+        private const val SET_COUNT = 256
+    }
+}

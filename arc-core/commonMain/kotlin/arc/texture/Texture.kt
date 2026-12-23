@@ -1,7 +1,6 @@
 package arc.texture
 
 import kotlin.jvm.JvmStatic
-
 import arc.annotations.ImmutableType
 import arc.asset.AssetLike
 import com.ditchoom.buffer.PlatformBuffer
@@ -47,31 +46,37 @@ interface Texture : TextureLike {
         /**
          * Create [Texture] from [AssetLike] object.
          *
-         * @param asset Asset for Texture in raw format.
+         * @param asset Asset for Texture in RGBA8 format.
+         * @param width Texture width in pixels.
+         * @param height Texture height in pixels.
          *
          * @return New instance of [Texture].
          */
         @JvmStatic
-        fun raw(asset: AssetLike): Texture = TextureLoader.RAW.load(asset)
+        fun raw(asset: AssetLike, width: Int, height: Int): Texture = TextureLoader.RAW.load(asset, width, height)
 
         /**
          * Create [Texture] from a byte array.
          *
-         * @param bytes Bytes of texture in raw format.
+         * @param bytes Bytes of texture in RGBA8 format.
+         * @param width Texture width in pixels.
+         * @param height Texture height in pixels.
          *
          * @return New instance of [Texture].
          */
         @JvmStatic
-        fun raw(bytes: ByteArray): Texture = TextureLoader.RAW.load(bytes)
+        fun raw(bytes: ByteArray, width: Int, height: Int): Texture = TextureLoader.RAW.load(bytes, width, height)
 
         /**
          * Create [Texture] from byte buffer.
          *
-         * @param buffer Byte buffer of texture in raw format.
+         * @param buffer Byte buffer of texture in RGBA8 format.
+         * @param width Texture width in pixels.
+         * @param height Texture height in pixels.
          *
          * @return New instance of [Texture].
          */
         @JvmStatic
-        fun raw(buffer: PlatformBuffer): Texture = TextureLoader.RAW.load(buffer)
+        fun raw(buffer: PlatformBuffer, width: Int, height: Int): Texture = TextureLoader.RAW.load(buffer, width, height)
     }
 }

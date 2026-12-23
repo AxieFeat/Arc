@@ -27,10 +27,7 @@ internal data class SimpleAnimator(
         }
 
         override fun build(): Animator {
-            return SimpleAnimator(target, keyframes)
+            return SimpleAnimator(target, keyframes.toSet())
         }
-
     }
-
-
 }

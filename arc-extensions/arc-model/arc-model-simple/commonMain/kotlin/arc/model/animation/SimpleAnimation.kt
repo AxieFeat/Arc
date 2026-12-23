@@ -66,10 +66,7 @@ internal data class SimpleAnimation(
         }
 
         override fun build(): Animation {
-            return SimpleAnimation(name, loop, startDelay, loopDelay, duration, animators)
+            return SimpleAnimation(name, loop, startDelay, loopDelay, duration, animators.toList())
         }
-
     }
-
-
 }

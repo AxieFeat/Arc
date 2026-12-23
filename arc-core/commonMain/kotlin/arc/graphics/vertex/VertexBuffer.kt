@@ -1,9 +1,7 @@
 package arc.graphics.vertex
 
 import kotlin.jvm.JvmStatic
-
 import arc.util.checkedProduct
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.graphics.ContextResource
@@ -20,11 +18,6 @@ import com.ditchoom.buffer.PlatformBuffer
  * @sample arc.sample.meshSample
  */
 interface VertexBuffer : Bindable, Cleanable, ContextResource {
-
-    /**
-     * ID of this buffer in a Render system.
-     */
-    val id: Int
 
     /**
      * Vertex format of this buffer.

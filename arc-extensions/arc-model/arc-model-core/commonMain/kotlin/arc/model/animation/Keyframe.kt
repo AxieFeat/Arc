@@ -34,6 +34,9 @@ interface Keyframe : Copyable<Keyframe> {
      */
     val dataPoints: Vector3F
 
+    /** Optional absolute controls for the incoming cubic Bézier segment; missing controls use the segment endpoints. */
+    val bezierControls: AnimationBezier? get() = null
+
     @InternalApi
     interface Builder : arc.util.pattern.Builder<Keyframe> {
 
@@ -41,9 +44,13 @@ interface Keyframe : Copyable<Keyframe> {
         fun setInterpolation(interpolation: InterpolationMode): Builder
         fun setTime(time: Float): Builder
 
+        /** Select Bézier interpolation with custom controls, if supported by this provider. */
+        fun setBezierControls(controls: AnimationBezier): Builder {
+            throw UnsupportedOperationException("Custom animation Bézier controls are unavailable")
+        }
+
         fun setDataPoints(dataPoints: Vector3F): Builder = setDataPoints(dataPoints.x, dataPoints.y, dataPoints.z)
         fun setDataPoints(x: Float, y: Float, z: Float): Builder
-
     }
 
     companion object {
@@ -57,7 +64,5 @@ interface Keyframe : Copyable<Keyframe> {
         fun builder(): Builder {
             return factory<Builder>()
         }
-
     }
-
 }

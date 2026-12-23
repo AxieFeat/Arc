@@ -7,5 +7,4 @@ import com.google.devtools.ksp.processing.SymbolProcessorProvider
 class SymbolProcessorProvider : SymbolProcessorProvider {
 
     override fun create(environment: SymbolProcessorEnvironment): SymbolProcessor = SymbolProcessor(environment)
-
 }

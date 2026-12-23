@@ -107,16 +107,22 @@ interface AABB {
 
     /**
      * Get [min] component.
+     *
+     * @return Minimum corner of this box.
      */
     operator fun component1(): Vector3F = min
 
     /**
      * Get [max] component.
+     *
+     * @return Maximum corner of this box.
      */
     operator fun component2(): Vector3F = max
 
     /**
      * Get [center] component.
+     *
+     * @return Center of this box.
      */
     operator fun component3(): Vector3F = center
 

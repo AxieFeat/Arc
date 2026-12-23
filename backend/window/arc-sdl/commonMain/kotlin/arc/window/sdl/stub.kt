@@ -1,2 +1,0 @@
-package arc.window.sdl
-

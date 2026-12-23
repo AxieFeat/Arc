@@ -3,7 +3,6 @@
 package arc.files
 
 import kotlin.jvm.JvmSynthetic
-
 import arc.Application
 import kotlinx.io.files.Path
 

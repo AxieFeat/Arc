@@ -6,7 +6,7 @@ package arc.font
  * @param char The symbol this glyph represents.
  * @param name Name of this glyph.
  * @param codepoint Glyph ordinal number.
- * @param pattern Patter of this glyph, used for texture generation.
+ * @param pattern Rows of bitmap pixels. Missing pixels in shorter rows are transparent.
  */
 data class Glyph(
     val char: Char = ' ',
@@ -16,10 +16,10 @@ data class Glyph(
 ) {
 
     /**
-     * Width of this glyph.
+     * Width of the widest row in pixels, or zero for an empty bitmap.
      */
     val width: Int
-      get() = pattern[0].size
+        get() = pattern.maxOfOrNull { it.size } ?: 0
 
     /**
      * Height of this glyph.

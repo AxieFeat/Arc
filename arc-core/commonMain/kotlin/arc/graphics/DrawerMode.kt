@@ -1,21 +1,32 @@
 package arc.graphics
 
 /**
- * Enum class representing different drawing modes for primitives.
- *
- * @param id ID in render system.
+ * Primitive topology used to assemble vertices in drawing order.
  */
-@Suppress("UndocumentedPublicProperty") // TODO And documentation for drawing modes.
-enum class DrawerMode(
-    val id: Int,
-) {
+enum class DrawerMode {
 
-    LINES(1),
-    LINE_STRIP(3),
-    TRIANGLES(4),
-    TRIANGLE_STRIP(5),
-    TRIANGLE_FAN(6),
+    /**
+     * Each pair of vertices forms a line.
+     * */
+    LINES,
 
-    @Deprecated("In OpenGL 4.1 QUADS are deprecated drawing mode")
-    QUADS(7)
+    /**
+     * Adjacent vertices form connected lines.
+     * */
+    LINE_STRIP,
+
+    /**
+     * Each group of three vertices forms a triangle.
+     * */
+    TRIANGLES,
+
+    /**
+     * Consecutive triangles share an edge and alternate winding.
+     * */
+    TRIANGLE_STRIP,
+
+    /**
+     * Each triangle shares the first vertex.
+     * */
+    TRIANGLE_FAN
 }

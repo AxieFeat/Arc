@@ -22,7 +22,7 @@ internal data class SimpleColor(
             (this.red * value).toInt().coerceIn(MIN_RGB_VALUE, MAX_RGB_VALUE),
             (this.green * value).toInt().coerceIn(MIN_RGB_VALUE, MAX_RGB_VALUE),
             (this.blue * value).toInt().coerceIn(MIN_RGB_VALUE, MAX_RGB_VALUE),
-            this.alpha * value.coerceIn(MIN_ALPHA_VALUE, MAX_ALPHA_VALUE)
+            if (alpha == 0.0 && value.isInfinite()) 0.0 else (alpha * value).coerceIn(MIN_ALPHA_VALUE, MAX_ALPHA_VALUE)
         )
     }
 
@@ -36,13 +36,13 @@ internal data class SimpleColor(
     }
 
     override fun doInterpolation(other: Color, progress: Float): SimpleColor {
-        val progress = progress.toDouble()
+        val weight = progress.toDouble()
 
         return SimpleColor(
-            (red + (other.red - red) * progress).roundToInt(),
-            (green + (other.green - green) * progress).roundToInt(),
-            (blue + (other.blue - blue) * progress).roundToInt(),
-            this.alpha * (other.alpha - alpha) * progress.coerceIn(MIN_ALPHA_VALUE, MAX_ALPHA_VALUE)
+            (red + (other.red - red) * weight).roundToInt(),
+            (green + (other.green - green) * weight).roundToInt(),
+            (blue + (other.blue - blue) * weight).roundToInt(),
+            alpha * (1.0 - weight) + other.alpha * weight
         )
     }
 

@@ -14,6 +14,8 @@ object Arc {
 
     /**
      * Installs the provider used by the engine API.
+     *
+     * @param provider Registry of engine factories.
      */
     fun install(provider: ObjectProvider) {
         objectProvider = provider
@@ -23,6 +25,8 @@ object Arc {
      * Function for getting [ObjectProvider].
      *
      * Not use before object provider initialized.
+     *
+     * @return Installed registry of engine factories.
      */
     @JvmStatic
     fun factoryProvider(): ObjectProvider = objectProvider

@@ -31,6 +31,9 @@ interface GlyphFont : Bindable, Cleanable {
      */
     val atlas: TextureAtlas
 
+    /** Distance between successive baselines in atlas pixels: the height of the tallest nonempty bitmap. */
+    val lineHeight: Int get() = glyphs.maxOfOrNull { if (it.width > 0) it.height else 0 } ?: 0
+
     /**
      * Get glyph by some char.
      *
@@ -59,12 +62,29 @@ interface GlyphFont : Bindable, Cleanable {
     fun getGlyph(codepoint: Int): Glyph?
 
     /**
-     * Generate [VertexBuffer] for some text.
+     * Measure untransformed line boxes without creating a vertex buffer. CR, LF and CRLF are line breaks.
+     * Supported spaces advance by their bitmap width. Missing glyphs and zero-area bitmaps do not advance.
+     * Implementations with different rules for [prepare] should also override this default measurement.
+     *
+     * @param text Text to measure.
+     * @return Logical advances and line boxes before any matrix transform, including blank and trailing lines.
+     */
+    fun measure(text: String): BitmapTextMetrics {
+        return layoutBitmapText(text, lineHeight, { codepoint ->
+            val byChar = if (codepoint <= Char.MAX_VALUE.code) getGlyph(codepoint.toChar()) else null
+            byChar ?: getGlyph(codepoint)
+        }, { glyph -> if (glyph.height == 0) 0 else glyph.width }) { _, _, _ -> }
+    }
+
+    /**
+     * Creates an owned text mesh. The bitmap provider resolves supplementary Unicode characters by
+     * code point, skips missing glyphs, and advances by the width of each supported bitmap. The first
+     * baseline stays at local y = 0; CR, LF and CRLF reset x and move down by [lineHeight] before applying [matrix].
      *
      * @param matrix Matrix for transformation.
      * @param text Text for preparing.
      *
-     * @return Instance of [VertexBuffer].
+     * @return Vertex buffer to release after drawing.
      */
     fun prepare(matrix: Matrix4, text: String): VertexBuffer
 

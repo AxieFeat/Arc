@@ -22,5 +22,4 @@ object SimpleModelExtension {
         // Render model.
         provider.register<ModelHandler.Factory>(SimpleModelHandler.Factory)
     }
-
 }

@@ -1,4 +1,4 @@
-@file:Suppress("DuplicatedCode")
+@file:Suppress("DuplicatedCode") // This KDoc sample must make sense when displayed on its own.
 package arc.sample
 
 import arc.asset.asRuntimeAsset
@@ -7,7 +7,7 @@ import arc.shader.ShaderInstance
 internal fun shaderInstanceSample() {
 
     // First, you should know that shaders should be stored, and not created new ones every time - this is a very hard operation.
-    // To create a ShaderInstance, you need Vertex and Fragment shaders, in addition to them, you need ShaderSettings, but this is not necessary and it can be empty.
+    // A graphics program needs vertex and fragment shaders. Shader settings are optional.
 
     // In this example we store shaders in code but don't do this in real projects!
 

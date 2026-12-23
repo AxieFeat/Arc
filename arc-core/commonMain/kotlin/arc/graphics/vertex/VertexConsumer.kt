@@ -63,6 +63,19 @@ interface VertexConsumer {
     fun setTexture(u: Float, v: Float): VertexConsumer
 
     /**
+     * Write the second pair of texture coordinates as two signed 16-bit values without normalization.
+     * The next attribute must match [VertexFormatElement.OVERLAY].
+     *
+     * @param u Horizontal coordinate in the units expected by the shader.
+     * @param v Vertical coordinate in the units expected by the shader.
+     * @return This consumer for chaining.
+     * @throws UnsupportedOperationException If this consumer does not support overlay coordinates.
+     */
+    fun setOverlay(u: Short, v: Short): VertexConsumer {
+        throw UnsupportedOperationException("Overlay coordinates are unavailable")
+    }
+
+    /**
      * Set offsets for all next vertices.
      *
      * @param x X value.

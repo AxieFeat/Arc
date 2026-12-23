@@ -4,6 +4,8 @@
 
 [English](README.md) | [Русский](README_ru.md)
 
+[Development roadmap (Russian)](docs/roadmap/README.md) · [Vertical slices](docs/roadmap/slices/README.md)
+
 Arc Engine is a flexible 3D/2D game engine designed to be implementation-agnostic, allowing it to work with virtually any technology and platform.
 
 ### Features
@@ -17,17 +19,20 @@ Arc Engine is a flexible 3D/2D game engine designed to be implementation-agnosti
 
 \* Only one implementation can be used at runtime
 
-Basic "cave-game" on this engine. (You can see code in `arc-demo`)
+The voxel scene lives in [demos/terrain](demos/terrain).
 ![House](media/house.png)
-#### [Click here to see more demonstrations.](DEMO.md)
+#### [12 interactive 3D scenes and launch commands](demos/README.md)
+
+The desktop demos use Pixzel for settings. Keep the updated Pixzel checkout next to Arc or set `pixzel.dir` in your local.properties file. The engine modules remain independent of Pixzel.
+
+[Engine audit and verification results (Russian)](docs/GRAPHICS_AUDIT_RU.md) · [Screenshots](DEMO.md)
 
 ### Project Structure
 - **arc-core**: Main engine API interfaces
 - **arc-common**: Common implementation of core features (math, window, etc.)
-- **arc-extra**: Extra utilities and helpers for engine usage
 - **arc-opengl**: OpenGL-based engine implementation
 - **arc-opengles**: OpenGLES-based engine implementation. In fact created for Google ANGLE.
-- **arc-vulkan**: Vulkan-based engine implementation
+- **[arc-vulkan](backend/render/arc-vulkan/README.md)**: Vulkan-based engine implementation
 - **arc-extensions**: Various engine extensions
   - **arc-audio**: Audio system with OpenAL implementation
   - **arc-display**: Virtual displays system
@@ -37,7 +42,8 @@ Basic "cave-game" on this engine. (You can see code in `arc-demo`)
   - **arc-profiler**: Simple profiling system
 - **arc-annotations**: Utility annotations for better API understanding
 - **arc-annotation-processor**: Processor for annotations
-- **arc-demo**: Demo applications and examples
+- [demos](demos/README.md) contains one module per example. The original `:arc-demo:runDemo` task remains available.
+- [verification](verification/README.md) groups integration tests, benchmarks, platform apps and a standalone consumer of published Arc libraries.
 
 ### Requirements
 - JDK 25 or higher
@@ -110,17 +116,17 @@ Here's a simple example that renders a colored triangle:
 
 ```kotlin
 // Note: Required imports from arc.* packages are omitted for brevity
-// See the full example in arc-demo module
+// See the full example in demos/terrain.
 
 fun main() {
     // Bootstrap the implementations
-    ArcFactoryProvider.install()
-    ArcFactoryProvider.bootstrap()
+    ArcObjectProvider.install()
+    ArcObjectProvider.bootstrap()
 
-    // Preload OpenGL
+    // Choose one backend. Use Vulkan.preload() for Vulkan.
     OpenGL.preload()
 
-    // Find application in current context (OpenGL implementation)
+    // Find the application in the current context
     val application: Application = Application.find()
     application.init()
 
@@ -144,6 +150,10 @@ fun main() {
         // End frame
         renderContext.endFrame()
     }
+
+    buffer.cleanup()
+    shader.cleanup()
+    application.close()
 }
 
 private fun getShaderInstance(): ShaderInstance {
@@ -182,7 +192,7 @@ private fun getShaderInstance(): ShaderInstance {
 }
 
 private fun createBuffer(application: Application): VertexBuffer {
-    val buffer: DrawBuffer = application.renderSystem.drawer.begin(
+    val buffer: DrawBuffer = application.renderContext.drawer.begin(
         DrawerMode.TRIANGLES,
         VertexFormat.builder()
             .add(VertexFormatElement.POSITION)
@@ -194,11 +204,11 @@ private fun createBuffer(application: Application): VertexBuffer {
     buffer.addVertex(-0.5f, -0.5f, 0f).setColor(Color.RED)
     buffer.addVertex(0.5f, -0.5f, 0f).setColor(Color.GREEN)
 
-    return buffer.build()
+    return buffer.use { it.build() }
 }
 ```
 
-For more detailed examples, check the `arc-demo` module.
+For lighting, ray tracing, input and audio examples, see [demos](demos/README.md).
 
 # Engine Philosophy
 

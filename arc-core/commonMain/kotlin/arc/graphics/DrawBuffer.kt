@@ -1,9 +1,7 @@
 package arc.graphics
 
 import kotlin.jvm.JvmStatic
-
 import arc.util.checkedProduct
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.graphics.vertex.VertexArrayBuffer
@@ -46,7 +44,7 @@ interface DrawBuffer : VertexConsumer, Cleanable {
     val bufferSize: Int
 
     /**
-     * Byte buffer, where stored all vertex data. Use it only if you know what to do.
+     * Borrowed little-endian vertex storage. The storage and its views expire when this buffer closes.
      */
     val byteBuffer: PlatformBuffer
 
@@ -66,9 +64,17 @@ interface DrawBuffer : VertexConsumer, Cleanable {
     val mode: DrawerMode
 
     /**
-     * Represents the format structure of the vertices used in the [DrawBuffer].
+     * Layout of the packed vertices. The standard writer captures a read-only snapshot at creation,
+     * so later edits to the supplied [VertexFormat] cannot reinterpret already packed or uploaded bytes.
      */
     val format: VertexFormat
+
+    /**
+     * Validate the last vertex and expose the initialized range for a suballocated upload.
+     *
+     * @return Buffer exposing the initialized vertex range.
+     */
+    fun finish(): PlatformBuffer = byteBuffer
 
     /**
      * Clear current vertex info in the buffer.
@@ -76,12 +82,17 @@ interface DrawBuffer : VertexConsumer, Cleanable {
     fun clear()
 
     /**
-     * Build current buffer in vertex buffer.
+     * Finishes the last vertex and uploads the active range to an owned vertex buffer.
+     * The backend consumes or copies the bytes before returning. More vertices may be appended.
+     *
+     * @return Vertex buffer containing the completed vertices.
      */
     fun build(): VertexBuffer
 
     /**
-     * Build current buffer in vertex array buffer.
+     * Uploads to an owned vertex array buffer with the same source lifetime as [build].
+     *
+     * @return Vertex array containing the completed vertices.
      */
     fun buildArray(): VertexArrayBuffer
 

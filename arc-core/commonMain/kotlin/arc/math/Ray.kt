@@ -80,11 +80,15 @@ interface Ray : Copyable<Ray> {
 
     /**
      * Get [origin] component.
+     *
+     * @return Origin of this ray.
      */
     operator fun component1(): Vector3F = origin
 
     /**
      * Get [direction] component.
+     *
+     * @return Direction of this ray.
      */
     operator fun component2(): Vector3F = direction
 

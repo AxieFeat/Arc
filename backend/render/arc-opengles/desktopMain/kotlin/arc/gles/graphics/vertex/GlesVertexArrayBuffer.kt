@@ -1,84 +1,68 @@
 package arc.gles.graphics.vertex
 
 import arc.gles.graphics.GlesContextResource
-import arc.gles.graphics.GlesRenderContext
+import arc.gles.graphics.GlesVertexUploader
 import arc.graphics.DrawerMode
+import arc.graphics.ImmediateVertexArray
 import arc.graphics.vertex.VertexArrayBuffer
 import arc.graphics.vertex.VertexFormat
-import arc.graphics.vertex.VertexType
 import com.ditchoom.buffer.PlatformBuffer
-import org.lwjgl.opengles.GLES20.GL_FLOAT
-import org.lwjgl.opengles.GLES20.GL_INT
-import org.lwjgl.opengles.GLES20.GL_SHORT
-import org.lwjgl.opengles.GLES20.GL_UNSIGNED_BYTE
-import org.lwjgl.opengles.GLES30.glBindVertexArray
-import org.lwjgl.opengles.GLES30.glDeleteVertexArrays
-import org.lwjgl.opengles.GLES30.glEnableVertexAttribArray
-import org.lwjgl.opengles.GLES30.glGenVertexArrays
-import org.lwjgl.opengles.GLES30.glVertexAttribIPointer
-import org.lwjgl.opengles.GLES30.glVertexAttribPointer
+import org.lwjgl.opengles.GLES30 as GL
 
 internal class GlesVertexArrayBuffer(
     override val mode: DrawerMode,
-    override val format: VertexFormat,
+    format: VertexFormat,
     buffer: PlatformBuffer,
     vertices: Int,
 ) : GlesContextResource(), VertexArrayBuffer {
 
-    private val data = GlesVertexBuffer(mode, format, buffer, vertices)
-    override val id get() = data.id
+    private val array = ImmediateVertexArray(Commands, ::isCurrentContext) {
+        GlesVertexBuffer(mode, format, buffer, vertices)
+    }
+    val data get() = array.data
+    override val format get() = data.format
     override val size get() = data.size
     override val vertices get() = data.vertices
-    override var bindingId = glGenVertexArrays()
-        private set
-
-    init {
-        try {
-            GlesRenderContext.beginScopedPass(emptySet()).use {
-                bind()
-                data.bind()
-                var offset = 0
-                format.elements.forEachIndexed { index, element ->
-                    glEnableVertexAttribArray(index)
-                    when (element.type) {
-                        VertexType.FLOAT -> glVertexAttribPointer(index, element.count, GL_FLOAT, false, format.nextOffset, offset.toLong())
-                        VertexType.UINT, VertexType.INT -> glVertexAttribIPointer(index, element.count, GL_INT, format.nextOffset, offset.toLong())
-                        VertexType.USHORT, VertexType.SHORT -> glVertexAttribPointer(
-                            index, element.count, GL_SHORT, false, format.nextOffset, offset.toLong()
-                        )
-
-                        VertexType.UBYTE, VertexType.BYTE -> glVertexAttribPointer(
-                            index, element.count, GL_UNSIGNED_BYTE, true, format.nextOffset, offset.toLong()
-                        )
-                    }
-                    offset += element.size
-                }
-            }
-        } catch (failure: Throwable) {
-            cleanup()
-            throw failure
-        }
-    }
 
     override fun bind() {
         requireCurrentContext()
-        check(bindingId >= 0) { "Vertex array is closed" }
-        glBindVertexArray(bindingId)
+        array.bind()
     }
 
     override fun unbind() {
         requireCurrentContext()
-        glBindVertexArray(0)
+        GL.glBindVertexArray(0)
     }
 
     override fun write(buffer: PlatformBuffer, vertices: Int) = data.write(buffer, vertices)
 
     override fun cleanup() {
-        if (bindingId >= 0) {
-            if (isCurrentContext()) glDeleteVertexArrays(bindingId)
-            bindingId = -1
+        array.close()
+    }
+
+    private object Commands : ImmediateVertexArray.Commands<GlesVertexBuffer> {
+
+        override fun array() = GL.glGetInteger(GL.GL_VERTEX_ARRAY_BINDING)
+
+        override fun buffer() = GL.glGetInteger(GL.GL_ARRAY_BUFFER_BINDING)
+
+        override fun create() = GL.glGenVertexArrays()
+
+        override fun bindArray(name: Int) {
+            GL.glBindVertexArray(name)
         }
-        data.cleanup()
+
+        override fun bindBuffer(name: Int) {
+            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, name)
+        }
+
+        override fun attributes(format: VertexFormat) {
+            GlesVertexUploader.bindAttributes(format)
+        }
+
+        override fun delete(name: Int) {
+            GL.glDeleteVertexArrays(name)
+        }
     }
 
     object Factory : VertexArrayBuffer.Factory {

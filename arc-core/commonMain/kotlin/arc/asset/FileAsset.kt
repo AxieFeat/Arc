@@ -1,7 +1,6 @@
 package arc.asset
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.ImmutableType
 import arc.annotations.TypeFactory

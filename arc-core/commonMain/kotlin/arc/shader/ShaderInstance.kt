@@ -1,11 +1,11 @@
 package arc.shader
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.asset.StringAsset
 import arc.graphics.ContextResource
+import arc.graphics.GraphicsBuffer
 import arc.util.pattern.Bindable
 import arc.util.pattern.Cleanable
 import arc.annotations.InternalApi
@@ -21,11 +21,6 @@ import korlibs.math.geom.Vector4F
  * @sample arc.sample.shaderInstanceSample
  */
 interface ShaderInstance : Bindable, Cleanable, ContextResource {
-
-    /**
-     * ID of this shader in a render system.
-     */
-    val id: Int
 
     /**
      * The vertex shader associated with this shader instance.
@@ -120,6 +115,16 @@ interface ShaderInstance : Bindable, Cleanable, ContextResource {
      * @param buffer Buffer to upload.
      */
     fun uploadUniformBuffer(name: String, buffer: UniformBuffer)
+
+    /**
+     * Borrow the entire buffer as a read-only storage block for subsequent draws.
+     *
+     * @param name Name of the storage binding declared by the shader.
+     * @param buffer Storage buffer to expose to the shader.
+     */
+    fun bindStorage(name: String, buffer: GraphicsBuffer) {
+        throw UnsupportedOperationException("Graphics storage blocks unavailable")
+    }
 
     /**
      * Compiles the vertex and fragment shaders for this shader instance.

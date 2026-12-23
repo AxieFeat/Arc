@@ -1,3 +1,5 @@
+import arc.build.lwjglDesktop
+
 plugins {
     id("arc.multiplatform")
     id("arc.publishing")
@@ -10,13 +12,24 @@ kotlin {
         commonMain.dependencies {
             api(projects.arcCommon)
         }
+        val desktopTest by getting {
+            kotlin.srcDir(rootProject.file("backend/render/gl-test/kotlin"))
+            dependencies {
+                compileOnly(libs.jspecify)
+                implementation(libs.lwjgl.egl)
+                implementation("org.junit.jupiter:junit-jupiter:5.13.4")
+                runtimeOnly("org.junit.platform:junit-platform-launcher:1.13.4")
+            }
+        }
         desktopMain.dependencies {
-            implementation(projects.arcEgl)
+            runtimeOnly(projects.arcEgl)
             implementation(libs.commonsIo)
 
-            lwjglDesktop(libs.lwjgl.stb)
             lwjglDesktop(libs.lwjgl.opengles)
-            lwjglDesktop(libs.lwjgl.glfw)
         }
     }
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }

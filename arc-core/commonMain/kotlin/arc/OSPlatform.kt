@@ -7,7 +7,7 @@ import kotlin.jvm.JvmStatic
  *
  * @param id String identifier for the platform.
  */
-@Suppress("UndocumentedPublicProperty")
+@Suppress("UndocumentedPublicProperty") // The enum entries share the mapping described by the type.
 enum class OSPlatform(val id: String) {
 
     WINDOWS("windows"),

@@ -18,7 +18,6 @@ import korlibs.math.geom.Vector4F
 @Suppress("EmptyFunctionBlock") // Because it's an empty implementation.
 object EmptyShaderInstance : ShaderInstance {
 
-    override val id: Int = -1
     override val vertex: String = ""
     override val fragment: String = ""
 

@@ -1,3 +1,5 @@
+import arc.build.wasmBrowser
+
 plugins {
     id("arc.multiplatform")
     id("arc.publishing")
@@ -5,6 +7,8 @@ plugins {
 }
 
 kotlin {
+    wasmBrowser()
+
     sourceSets {
         commonMain.dependencies {
             api(projects.arcCore)

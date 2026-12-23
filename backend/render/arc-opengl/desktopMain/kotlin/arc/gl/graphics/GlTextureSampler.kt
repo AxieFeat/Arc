@@ -13,16 +13,17 @@ import org.lwjgl.opengl.GL33.glDeleteSamplers
 import org.lwjgl.opengl.GL33.glGenSamplers
 import org.lwjgl.opengl.GL33.glSamplerParameteri
 
-internal class GlTextureSampler(sampling: TextureSampling) : GlContextResource(), TextureSampler {
+internal class GlTextureSampler(sampling: TextureSampling, repeat: Boolean = false) : GlContextResource(), TextureSampler {
 
     private var id = glGenSamplers()
 
     init {
         val filter = if (sampling == TextureSampling.LINEAR) GL_LINEAR else GL_NEAREST
+        val wrap = if (repeat) org.lwjgl.opengl.GL11.GL_REPEAT else GL_CLAMP_TO_EDGE
         glSamplerParameteri(id, GL_TEXTURE_MIN_FILTER, filter)
         glSamplerParameteri(id, GL_TEXTURE_MAG_FILTER, filter)
-        glSamplerParameteri(id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glSamplerParameteri(id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glSamplerParameteri(id, GL_TEXTURE_WRAP_S, wrap)
+        glSamplerParameteri(id, GL_TEXTURE_WRAP_T, wrap)
     }
 
     fun checkedId(): Int {

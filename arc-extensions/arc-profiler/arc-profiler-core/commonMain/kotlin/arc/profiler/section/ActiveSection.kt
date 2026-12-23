@@ -2,7 +2,6 @@ package arc.profiler.section
 
 import arc.annotations.ImmutableType
 
-
 /**
  * This interface represents not completed section of profiler.
  */

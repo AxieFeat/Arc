@@ -76,7 +76,7 @@ interface Cube : Copyable<Cube>, Identifiable {
      */
     fun removeFaceIf(filter: (Map.Entry<Face, CubeFace>) -> Boolean)
 
-    @Suppress("TooManyFunctions")
+    @Suppress("TooManyFunctions") // Keep construction operations on the same cube builder.
     @InternalApi
     interface Builder : arc.util.pattern.Builder<Cube> {
 

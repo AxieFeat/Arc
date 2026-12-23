@@ -29,4 +29,4 @@
 
 ## Поддержка
 
-Бэкенды `OpenGL` и `OpenGLES` применяют состояние через `glBlendFuncSeparate` и `glBlendEquationSeparate`. Поддержку можно проверить по `RenderContext.capabilities.typedState`. Реализация метода по умолчанию, унаследованная бэкендом `Vulkan` в этой ревизии, выбрасывает `UnsupportedOperationException`.
+Бэкенды `OpenGL` и `OpenGLES` применяют состояние через `glBlendFuncSeparate` и `glBlendEquationSeparate`. `Vulkan` включает состояние смешивания в ключ графического конвейера и задаёт его для каждого цветового вложения. Поддержку можно проверить по `RenderContext.capabilities.typedState`. В [S24](roadmap/slices/S24.md) стекло рисуется с `STRAIGHT_ALPHA` поверх непрозрачной геометрии.

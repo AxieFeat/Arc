@@ -2,7 +2,6 @@ package arc.graphics.vertex
 
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmField
-
 import arc.Arc.single
 import arc.annotations.ImmutableType
 import arc.annotations.TypeFactory

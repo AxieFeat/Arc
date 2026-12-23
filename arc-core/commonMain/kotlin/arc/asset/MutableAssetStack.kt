@@ -1,7 +1,6 @@
 package arc.asset
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.annotations.InternalApi
@@ -40,7 +39,7 @@ interface MutableAssetStack<T : AssetLike> : AssetStack<T> {
          * Create a new stack of assets.
          *
          * @param T Type of asset.
-         * @param assets Assets of stack.
+         * @param assets Assets of stack, copied before returning.
          *
          * @return New instance of [MutableAssetStack].
          */

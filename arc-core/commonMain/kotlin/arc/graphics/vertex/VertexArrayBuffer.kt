@@ -1,7 +1,6 @@
 package arc.graphics.vertex
 
 import kotlin.jvm.JvmStatic
-
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.graphics.DrawerMode
@@ -19,11 +18,6 @@ import com.ditchoom.buffer.PlatformBuffer
  * @see VertexBuffer
  */
 interface VertexArrayBuffer : VertexBuffer {
-
-    /**
-     * ID of the vertex attribute binding object in the render system.
-     */
-    val bindingId: Int
 
     @InternalApi
     @TypeFactory

@@ -3,6 +3,7 @@ package arc
 import arc.Arc.single
 import arc.files.LocationSpace
 import arc.graphics.RenderContext
+import arc.graphics.RgbaImage
 import arc.window.Window
 import arc.annotations.InternalApi
 import kotlin.jvm.JvmStatic
@@ -14,16 +15,10 @@ import kotlinx.io.files.Path
  * Sample of initializing application:
  * ```kotlin
  * // Preload factories.
- * ArcFactoryProvider.install()
- * ArcFactoryProvider.bootstrap()
+ * ArcObjectProvider.install()
+ * ArcObjectProvider.bootstrap()
  *
- * // Select implementation by property.
- * when(System.getProperty("arc.application")) {
- *     "opengl" -> OpenGL.preload()
- *     "vulkan" -> Vulkan.preload()
- *
- *     else -> OpenGL.preload() // Fallback to GL if property not correct.
- * }
+ * // Preload the selected rendering backend here.
  *
  * // Now we can find our application.
  * val application = Application.find()
@@ -79,6 +74,19 @@ interface Application {
      */
     @Throws(IllegalStateException::class, UnsupportedOperationException::class)
     fun openFolder(folder: Path)
+
+    /**
+     * Reads the frame into an independent image on the rendering thread.
+     * The pixels remain valid after the next frame and after [close].
+     *
+     * @return Image read back from the rendering surface.
+     *
+     * @throws UnsupportedOperationException If this backend does not support frame capture.
+     */
+    @Throws(UnsupportedOperationException::class)
+    fun captureFrame(): RgbaImage {
+        throw UnsupportedOperationException("Frame capture is unavailable on this backend")
+    }
 
     /**
      * Take a screenshot of screen.

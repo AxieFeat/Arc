@@ -10,6 +10,8 @@ import kotlin.jvm.JvmSynthetic
  *
  * @param T The object type.
  *
+ * @return Registered instance of the requested type.
+ *
  * @throws TypeNotFoundException If there is no object registered for the given type.
  */
 @JvmSynthetic
@@ -45,4 +47,3 @@ inline fun <reified T : Any> ObjectProvider.register(obj: T, overwrite: Boolean 
 inline fun <reified T : Any> ObjectProvider.register(noinline factory: () -> T, overwrite: Boolean = true) {
     register(T::class, factory, overwrite)
 }
-

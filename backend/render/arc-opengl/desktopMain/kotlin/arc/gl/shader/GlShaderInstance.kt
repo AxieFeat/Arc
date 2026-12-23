@@ -4,7 +4,7 @@ import arc.asset.StringAsset
 import arc.gl.graphics.GlContextResource
 import arc.gl.graphics.GlRenderContext
 import arc.graphics.EmptyShaderInstance
-import arc.graphics.vertex.VertexType
+import arc.graphics.matrixBuffer
 import arc.shader.ShaderInstance
 import arc.shader.ShaderSettings
 import arc.shader.UniformBuffer
@@ -14,64 +14,38 @@ import korlibs.math.geom.Matrix4
 import korlibs.math.geom.Vector2F
 import korlibs.math.geom.Vector3F
 import korlibs.math.geom.Vector4F
-import org.lwjgl.opengl.ARBUniformBufferObject.GL_INVALID_INDEX
-import org.lwjgl.opengl.ARBUniformBufferObject.GL_UNIFORM_BUFFER
-import org.lwjgl.opengl.ARBUniformBufferObject.glBindBufferBase
-import org.lwjgl.opengl.ARBUniformBufferObject.glGetUniformBlockIndex
-import org.lwjgl.opengl.ARBUniformBufferObject.glUniformBlockBinding
-import org.lwjgl.opengl.GL20.GL_COMPILE_STATUS
-import org.lwjgl.opengl.GL20.GL_FRAGMENT_SHADER
-import org.lwjgl.opengl.GL20.GL_LINK_STATUS
-import org.lwjgl.opengl.GL20.GL_VERTEX_SHADER
-import org.lwjgl.opengl.GL20.glAttachShader
-import org.lwjgl.opengl.GL20.glCompileShader
-import org.lwjgl.opengl.GL20.glCreateProgram
-import org.lwjgl.opengl.GL20.glCreateShader
-import org.lwjgl.opengl.GL20.glDeleteProgram
-import org.lwjgl.opengl.GL20.glDeleteShader
-import org.lwjgl.opengl.GL20.glDetachShader
-import org.lwjgl.opengl.GL20.glGetProgramInfoLog
-import org.lwjgl.opengl.GL20.glGetProgrami
-import org.lwjgl.opengl.GL20.glGetShaderInfoLog
-import org.lwjgl.opengl.GL20.glGetShaderi
-import org.lwjgl.opengl.GL20.glGetUniformLocation
-import org.lwjgl.opengl.GL20.glLinkProgram
-import org.lwjgl.opengl.GL20.glShaderSource
-import org.lwjgl.opengl.GL20.glUniform1f
-import org.lwjgl.opengl.GL20.glUniform1i
-import org.lwjgl.opengl.GL20.glUniform2f
-import org.lwjgl.opengl.GL20.glUniform3f
-import org.lwjgl.opengl.GL20.glUniform4f
-import org.lwjgl.opengl.GL20.glUniformMatrix3fv
-import org.lwjgl.opengl.GL20.glUniformMatrix4fv
-import org.lwjgl.opengl.GL20.glUseProgram
+import org.lwjgl.opengl.GL20
+import org.lwjgl.opengl.GL41
 import org.lwjgl.system.MemoryStack
 
-@Suppress("MethodOverloading")
+@Suppress("MethodOverloading") // Each uniform type implements a separate shader API overload.
 internal class GlShaderInstance(
     override val vertex: String,
     override val fragment: String,
     override val settings: ShaderSettings
 ) : GlContextResource(), ShaderInstance {
 
-    override var id = 0
+    private var id = 0
     private var vertexShaderId = 0
     private var fragmentShaderId = 0
 
     private val providers = mutableListOf<UniformProvider>()
+    private val uniformBlocks = GlUniformBlocks()
+    private val uniformTarget = GlUniformTarget.current()
+    private val supportsFeedback = supportsFeedbackPause()
     private val uniformLocations = mutableMapOf<String, Int>()
 
     override fun compileShaders() {
         requireCurrentContext()
         cleanup()
-        id = glCreateProgram()
+        id = GL20.glCreateProgram()
         try {
-            vertexShaderId = createShader(vertex, GL_VERTEX_SHADER)
-            fragmentShaderId = createShader(fragment, GL_FRAGMENT_SHADER)
+            vertexShaderId = createShader(vertex, GL20.GL_VERTEX_SHADER)
+            fragmentShaderId = createShader(fragment, GL20.GL_FRAGMENT_SHADER)
             link()
         } catch (failure: Throwable) {
-            if (vertexShaderId != 0) glDeleteShader(vertexShaderId)
-            if (fragmentShaderId != 0) glDeleteShader(fragmentShaderId)
+            if (vertexShaderId != 0) GL20.glDeleteShader(vertexShaderId)
+            if (fragmentShaderId != 0) GL20.glDeleteShader(fragmentShaderId)
             cleanup()
             throw failure
         } finally {
@@ -81,9 +55,10 @@ internal class GlShaderInstance(
     }
 
     override fun bind() {
-        requireCurrentContext()
-        check(id != 0) { "Shader is not compiled or is closed" }
-        glUseProgram(id)
+        requireLiveProgram()
+        uniformBlocks.validateBorrows()
+        selectProgram(id, GlRenderContext.shader === this, supportsFeedback)
+        uniformBlocks.bindValidated()
         GlRenderContext.shader = this
 
         providers.forEach { it.provide(this) }
@@ -91,17 +66,19 @@ internal class GlShaderInstance(
 
     override fun unbind() {
         requireCurrentContext()
-        glUseProgram(0)
-
-        GlRenderContext.shader = EmptyShaderInstance
+        releaseBinding()
     }
 
     override fun cleanup() {
         if (id != 0) {
-            if (isCurrentContext()) glDeleteProgram(id)
+            if (isCurrentContext()) {
+                releaseBinding()
+                GL20.glDeleteProgram(id)
+            }
             id = 0
         }
         uniformLocations.clear()
+        uniformBlocks.clear()
     }
 
     override fun addProvider(provider: UniformProvider) {
@@ -113,29 +90,33 @@ internal class GlShaderInstance(
     }
 
     override fun setUniform(name: String, value: Int) {
-        uniform(name) { glUniform1i(this, value) }
+        uniform(name) {
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform1i(id, this, value) },
+                bound = { GL20.glUniform1i(this, value) },
+            )
+        }
     }
 
     override fun setUniform(name: String, value: Float) {
-        uniform(name) { glUniform1f(this, value) }
+        uniform(name) {
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform1f(id, this, value) },
+                bound = { GL20.glUniform1f(this, value) },
+            )
+        }
     }
 
     override fun setUniform(name: String, value: Matrix3) {
         uniform(name) {
             MemoryStack.stackPush().use { stack ->
-                glUniformMatrix3fv(
-                    this,
-                    false,
-                    stack.mallocFloat(MATRIX3F_SIZE).put(value.v00)
-                        .put(value.v10)
-                        .put(value.v20)
-                        .put(value.v01)
-                        .put(value.v11)
-                        .put(value.v21)
-                        .put(value.v02)
-                        .put(value.v12)
-                        .put(value.v22)
-                        .flip()
+                val data = stack.matrixBuffer(value)
+                uniformTarget.update(
+                    id,
+                    direct = { GL41.glProgramUniformMatrix3fv(id, this, false, data) },
+                    bound = { GL20.glUniformMatrix3fv(this, false, data) },
                 )
             }
         }
@@ -144,26 +125,11 @@ internal class GlShaderInstance(
     override fun setUniform(name: String, value: Matrix4) {
         uniform(name) {
             MemoryStack.stackPush().use { stack ->
-                glUniformMatrix4fv(
-                    this,
-                    false,
-                    stack.mallocFloat(MATRIX4F_SIZE).put(value.v00)
-                        .put(value.v10)
-                        .put(value.v20)
-                        .put(value.v30)
-                        .put(value.v01)
-                        .put(value.v11)
-                        .put(value.v21)
-                        .put(value.v31)
-                        .put(value.v02)
-                        .put(value.v12)
-                        .put(value.v22)
-                        .put(value.v32)
-                        .put(value.v03)
-                        .put(value.v13)
-                        .put(value.v23)
-                        .put(value.v33)
-                        .flip()
+                val data = stack.matrixBuffer(value)
+                uniformTarget.update(
+                    id,
+                    direct = { GL41.glProgramUniformMatrix4fv(id, this, false, data) },
+                    bound = { GL20.glUniformMatrix4fv(this, false, data) },
                 )
             }
         }
@@ -171,86 +137,90 @@ internal class GlShaderInstance(
 
     override fun setUniform(name: String, value: Vector4F) {
         uniform(name) {
-            glUniform4f(this, value.x, value.y, value.z, value.w)
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform4f(id, this, value.x, value.y, value.z, value.w) },
+                bound = { GL20.glUniform4f(this, value.x, value.y, value.z, value.w) },
+            )
         }
     }
 
     override fun setUniform(name: String, value: Vector3F) {
         uniform(name) {
-            glUniform3f(this, value.x, value.y, value.z)
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform3f(id, this, value.x, value.y, value.z) },
+                bound = { GL20.glUniform3f(this, value.x, value.y, value.z) },
+            )
         }
     }
 
     override fun setUniform(name: String, value: Vector2F) {
         uniform(name) {
-            glUniform2f(this, value.x, value.y)
+            uniformTarget.update(
+                id,
+                direct = { GL41.glProgramUniform2f(id, this, value.x, value.y) },
+                bound = { GL20.glUniform2f(this, value.x, value.y) },
+            )
         }
     }
 
     override fun uploadUniformBuffer(name: String, buffer: UniformBuffer) {
-        requireCurrentContext()
-        check(buffer.resourceGeneration == 0L || buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
-        val blockIndex = glGetUniformBlockIndex(id, name)
-        if (blockIndex != GL_INVALID_INDEX) {
-            glUniformBlockBinding(id, blockIndex, 0)
-            glBindBufferBase(GL_UNIFORM_BUFFER, 0, buffer.id)
-        }
+        requireLiveProgram()
+        require(buffer is GlUniformBuffer) { "Uniform buffer belongs to a different backend" }
+        check(buffer.resourceGeneration == resourceGeneration) { "Uniform buffer belongs to an old context" }
+        uniformBlocks.upload(id, name, buffer)
     }
 
-    private fun uniform(name: String, value: Int.() -> Unit) {
+    private inline fun uniform(name: String, value: Int.() -> Unit) {
+        requireLiveProgram()
+        val location: Int = uniformLocations.getOrPut(name) { GL20.glGetUniformLocation(id, name) }
+
+        if (location != -1) value.invoke(location)
+    }
+
+    private fun releaseBinding() {
+        val released = unbindProgram(id, supportsFeedback)
+        // A host can change the native program directly. Clear only a stale reference to this
+        // shader, unless we actually removed the current native program and no shader remains.
+        if (released || GlRenderContext.shader === this) GlRenderContext.shader = EmptyShaderInstance
+    }
+
+    private fun requireLiveProgram() {
         requireCurrentContext()
         check(id != 0) { "Shader is not compiled or is closed" }
-        val location: Int = uniformLocations.getOrPut(name) { glGetUniformLocation(id, name) }
-
-        if (location != -1) {
-            value.invoke(location)
-        }
     }
 
     private fun createShader(shaderCode: String, shaderType: Int): Int {
-        val shaderId = glCreateShader(shaderType)
-        if (shaderId == 0) {
-            throw RuntimeException("Error creating shader. Type: $shaderType")
-        }
+        val shaderId = GL20.glCreateShader(shaderType)
+        check(shaderId != 0) { "Error creating shader of type $shaderType" }
 
-        glShaderSource(shaderId, shaderCode)
-        glCompileShader(shaderId)
+        GL20.glShaderSource(shaderId, shaderCode)
+        GL20.glCompileShader(shaderId)
 
-        if (glGetShaderi(shaderId, GL_COMPILE_STATUS) == 0) {
-            val message = glGetShaderInfoLog(shaderId, MAX_LOG_LENGTH)
-            glDeleteShader(shaderId)
+        if (GL20.glGetShaderi(shaderId, GL20.GL_COMPILE_STATUS) == 0) {
+            val message = GL20.glGetShaderInfoLog(shaderId, MAX_LOG_LENGTH)
+            GL20.glDeleteShader(shaderId)
             error("Error compiling Shader code: $message")
         }
 
-        glAttachShader(id, shaderId)
+        GL20.glAttachShader(id, shaderId)
 
         return shaderId
     }
 
     private fun link() {
-        glLinkProgram(id)
+        GL20.glLinkProgram(id)
 
-        check(glGetProgrami(id, GL_LINK_STATUS) != 0) {
-            "Error linking Shader code: ${glGetProgramInfoLog(id, MAX_LOG_LENGTH)}"
+        check(GL20.glGetProgrami(id, GL20.GL_LINK_STATUS) != 0) {
+            "Error linking Shader code: ${GL20.glGetProgramInfoLog(id, MAX_LOG_LENGTH)}"
         }
 
-        glDetachShader(
-            id,
-            vertexShaderId
-        )
-        glDetachShader(
-            id,
-            fragmentShaderId
-        )
-
-        glDeleteShader(
-            vertexShaderId
-        )
-        glDeleteShader(
-            fragmentShaderId
-        )
+        GL20.glDetachShader(id, vertexShaderId)
+        GL20.glDetachShader(id, fragmentShaderId)
+        GL20.glDeleteShader(vertexShaderId)
+        GL20.glDeleteShader(fragmentShaderId)
     }
-
 
     object Factory : ShaderInstance.Factory {
 
@@ -263,11 +233,8 @@ internal class GlShaderInstance(
         }
     }
 
-    companion object {
+    private companion object {
 
-        private val MATRIX3F_SIZE = VertexType.FLOAT.size * 3
-        private val MATRIX4F_SIZE = VertexType.FLOAT.size * 4
-
-        private const val MAX_LOG_LENGTH = 1024
+        const val MAX_LOG_LENGTH = 1024
     }
 }

@@ -5,5 +5,6 @@ import arc.vk.device.VkOshiDevice
 
 internal object VkApplicationBackend : AbstractApplicationBackend("vulkan", VkOshiDevice) {
 
-    override val version: String = "unknown" // TODO
+    override val version: String
+        get() = VkApplication.physicalDevice.version
 }

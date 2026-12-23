@@ -1,18 +1,48 @@
 package arc.asset
 
-internal data class SimpleAssetStack<T : AssetLike>(
-     override val assets: MutableSet<T>
-) : MutableAssetStack<T> {
+internal open class SimpleAssetStack<T : AssetLike>(
+    protected val entries: MutableSet<T>
+) : AssetStack<T> {
 
-    override fun add(asset: T) {
-        assets.add(asset)
-    }
-
-    override fun remove(asset: T) {
-        assets.remove(asset)
-    }
+    override val assets: Set<T> = ReadOnlySet(entries)
 
     override fun iterator() = assets.iterator()
+
+    override fun equals(other: Any?) = other is SimpleAssetStack<*> && assets == other.assets
+
+    override fun hashCode() = assets.hashCode()
+
+    private class ReadOnlySet<T>(private val entries: Set<T>) : AbstractSet<T>() {
+
+        override val size get() = entries.size
+
+        override fun contains(element: T) = entries.contains(element)
+
+        override fun iterator(): Iterator<T> {
+            val source = entries.iterator()
+            return object : Iterator<T> {
+
+                override fun hasNext() = source.hasNext()
+
+                override fun next(): T {
+                    if (!source.hasNext()) throw NoSuchElementException()
+
+                    return source.next()
+                }
+            }
+        }
+    }
+
+    private class Mutable<T : AssetLike>(entries: MutableSet<T>) : SimpleAssetStack<T>(entries), MutableAssetStack<T> {
+
+        override fun add(asset: T) {
+            entries.add(asset)
+        }
+
+        override fun remove(asset: T) {
+            entries.remove(asset)
+        }
+    }
 
     object Factory : AssetStack.Factory {
 
@@ -24,7 +54,7 @@ internal data class SimpleAssetStack<T : AssetLike>(
     object MutableFactory : MutableAssetStack.Factory {
 
         override fun <T : AssetLike> create(assets: Set<T>): MutableAssetStack<T> {
-            return SimpleAssetStack(assets.toMutableSet())
+            return Mutable(assets.toMutableSet())
         }
     }
 }

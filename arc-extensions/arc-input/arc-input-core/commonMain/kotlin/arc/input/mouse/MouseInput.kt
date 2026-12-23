@@ -12,7 +12,7 @@ import korlibs.math.geom.Vector2F
 interface MouseInput : InputDevice {
 
     /**
-     * Position of mouse in previous frame.
+     * Previous cursor sample in logical window units.
      */
     val previousPosition: Vector2F
 
@@ -22,7 +22,7 @@ interface MouseInput : InputDevice {
     var position: Vector2F
 
     /**
-     * Vector that contains the difference between the old and new mouse position.
+     * Accumulated movement since the last reset, in logical window units.
      */
     val displayVec: Vector2F
 
@@ -36,4 +36,11 @@ interface MouseInput : InputDevice {
      * Reset [displayVec].
      */
     fun reset()
+
+    /**
+     * Discard pending movement and use the next cursor position as a new origin.
+     */
+    fun resetTracking() {
+        reset()
+    }
 }

@@ -1,3 +1,5 @@
+import arc.build.wasmBrowser
+
 plugins {
     id("arc.multiplatform")
     id("arc.publishing")
@@ -6,6 +8,8 @@ plugins {
 }
 
 kotlin {
+    wasmBrowser()
+
     sourceSets {
         commonMain.dependencies {
             api(libs.kotlinx.io)
@@ -18,8 +22,14 @@ kotlin {
             implementation(libs.kotlinx.coroutines)
         }
 
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+
         desktopMain.dependencies {
             api(libs.bundles.logging)
         }
     }
 }
+
+tasks.withType<Test>().configureEach { useJUnitPlatform() }

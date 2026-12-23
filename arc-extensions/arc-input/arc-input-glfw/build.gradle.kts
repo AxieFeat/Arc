@@ -7,10 +7,7 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            api(projects.arcExtensions.arcInput.arcInputCore)
-        }
-        desktopMain.dependencies {
-            lwjglDesktop(libs.lwjgl.glfw)
+            api(projects.arcExtensions.arcInput.arcInputCommon)
         }
     }
 }

@@ -4,7 +4,6 @@ import arc.model.animation.Animation
 import arc.model.cube.Cube
 import arc.model.group.ElementGroup
 import arc.model.texture.ModelTexture
-import kotlin.math.abs
 
 internal data class SimpleModel(
     override val cubes: List<Cube> = emptyList(),
@@ -13,71 +12,21 @@ internal data class SimpleModel(
     override val texture: ModelTexture
 ) : Model {
 
-    override fun hasNearFace(cube: Cube, face: Face): Boolean {
-        val epsilon = 0.001f
-        val from = cube.from
-        val to = cube.to
+    override fun hasNearFace(cube: Cube, face: Face): Boolean = hasNearFace(cube, face, cubes)
 
-        fun rangesOverlap(aMin: Float, aMax: Float, bMin: Float, bMax: Float): Boolean {
-            return aMin < bMax - epsilon && aMax > bMin + epsilon
-        }
-
-        for (other in cubes) {
-            if (other == cube) continue
-
-            val oFrom = other.from
-            val oTo = other.to
-
-            when (face) {
-                Face.NORTH -> {
-                    if (abs(from.z - oTo.z) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.SOUTH -> {
-                    if (abs(to.z - oFrom.z) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.WEST -> {
-                    if (abs(from.x - oTo.x) <= epsilon &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.EAST -> {
-                    if (abs(to.x - oFrom.x) <= epsilon &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z) &&
-                        rangesOverlap(from.y, to.y, oFrom.y, oTo.y)
-                    ) return true
-                }
-
-                Face.DOWN -> {
-                    if (abs(from.y - oTo.y) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z)
-                    ) return true
-                }
-
-                Face.UP -> {
-                    if (abs(to.y - oFrom.y) <= epsilon &&
-                        rangesOverlap(from.x, to.x, oFrom.x, oTo.x) &&
-                        rangesOverlap(from.z, to.z, oFrom.z, oTo.z)
-                    ) return true
+    override fun cullFaces() {
+        for (section in cullingSections(cubes, groups)) {
+            val index = FaceCoverageIndex.create(section)
+            for (cube in section) {
+                cube.removeFaceIf { (face, settings) ->
+                    settings.isCullable && (index?.covers(cube, face) ?: hasNearFace(cube, face, section))
                 }
             }
         }
-
-        return false
     }
 
     override fun greedy() {
-
+        // Geometry merging is not implemented by this provider.
     }
 
     override fun reset() {
@@ -99,8 +48,7 @@ internal data class SimpleModel(
         private val groups = mutableListOf<ElementGroup>()
         private val animations = mutableListOf<Animation>()
 
-        private var isTextureSet = false
-        private lateinit var texture: ModelTexture
+        private var texture: ModelTexture? = null
 
         override fun addCube(vararg cube: Cube): Model.Builder {
             this.cubes.addAll(cube)
@@ -122,17 +70,14 @@ internal data class SimpleModel(
 
         override fun setTexture(texture: ModelTexture): Model.Builder {
             this.texture = texture
-            this.isTextureSet = true
 
             return this
         }
 
         override fun build(): Model {
-            if (!isTextureSet) throw IllegalStateException("Can not build model, texture not set")
+            val image = checkNotNull(texture) { "Can not build model, texture not set" }
 
-            return SimpleModel(cubes, groups, animations, texture)
+            return SimpleModel(cubes.toList(), groups.toList(), animations.toList(), image)
         }
-
     }
-
 }

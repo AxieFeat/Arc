@@ -3,6 +3,7 @@ package arc.window
 import arc.Arc.single
 import arc.annotations.TypeFactory
 import arc.annotations.InternalApi
+import arc.input.KeyCode
 import korlibs.math.geom.Vector2I
 import kotlin.jvm.JvmStatic
 
@@ -24,8 +25,9 @@ interface Window {
         get() = throw UnsupportedOperationException("This window does not provide ordered events")
 
     /**
-     * Represents the unique native handle identifier for the window.
+     * Driver-specific identifier for legacy integrations, valid only while the window is open.
      */
+    @Deprecated("Use Window.events for input and a typed window adapter for native presentation")
     val handle: Long
 
     /**
@@ -94,6 +96,16 @@ interface Window {
     var isShowCursor: Boolean
 
     /**
+     * Queries a physical key or button independently of UI masking.
+     * Hosts without a physical polling API report false.
+     *
+     * @param key Physical key to query.
+     *
+     * @return True if the physical key is currently down.
+     */
+    fun isPhysicallyPressed(key: KeyCode): Boolean = false
+
+    /**
      * Resizes the window to the specified width and height.
      *
      * @param width The new width of the window.
@@ -103,6 +115,8 @@ interface Window {
 
     /**
      * Selects a standard cursor shape for the current window.
+     *
+     * @param shape System cursor to display.
      */
     fun setCursor(shape: CursorShape) {
         throw UnsupportedOperationException("Cursor shapes are not supported by this window")
@@ -114,12 +128,27 @@ interface Window {
     fun create()
 
     /**
+     * Processes pending events when rendering is suspended. Event-driven hosts receive them directly.
+     */
+    fun pollEvents() {}
+
+    /**
+     * Wait for input for at most [timeout] seconds while the drawable is unavailable.
+     * Event-driven hosts retain control of their own scheduler.
+     *
+     * @param timeout Maximum time to wait for an event.
+     */
+    fun waitEvents(timeout: Double = IDLE_TIMEOUT) = pollEvents()
+
+    /**
      * Closes the window and releases any associated resources.
      */
     fun close()
 
     /**
      * Is window should close.
+     *
+     * @return True if the window has received a close request.
      */
     fun shouldClose(): Boolean
 
@@ -138,11 +167,11 @@ interface Window {
 
     companion object {
 
+        private const val IDLE_TIMEOUT = 0.05
+
         /**
-         * Create new instance of [Window].
-         *
-         * In fact, we not recommend use factory of window. Because it can return not correct instance type.
-         * In example, you wait GLFW window, but expected EGL. Check type of returned instance!
+         * Creates an adapter using the window factory negotiated for this application.
+         * The caller owns the returned window and calls [Window.create] before using it.
          *
          * @param name Name of a window.
          * @param handler Event handler of a window.

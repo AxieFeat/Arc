@@ -1,11 +1,9 @@
 package arc.annotations
 
 /**
- * Indicates that the marked type is immutable.
- *
- * The annotation processor will check annotated types for immutability, in the following ways:
- * * If the type is an interface, it will ensure that all fields are read-only.
- * * If the type is a class, it will ensure it is a final data class annotated with `@JvmRecord`.
+ * Marks an interface with a read-only property API, or a data class annotated with `@JvmRecord`.
+ * Declared and inherited properties must be `val`; normal Kotlin getters are supported.
+ * This is a shallow contract: the processor does not check the mutability of the objects returned by those properties.
  */
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.SOURCE)

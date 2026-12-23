@@ -25,6 +25,7 @@ internal data class OshiGPU(
     override val info: String = graphicsCard.versionInfo
 
     companion object {
+
         private val iGpuKeywords = listOf(
             // Intel iGPU's
             "UHD",

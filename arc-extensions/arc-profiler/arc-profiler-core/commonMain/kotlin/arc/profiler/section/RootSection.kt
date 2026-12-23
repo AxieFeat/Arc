@@ -14,7 +14,8 @@ interface RootSection : ActiveSection {
     override val result: TreeSectionResult?
 
     /**
-     * End this section. Before calling end all children.
+     * Finish a frame and begin the next one. End all active children first.
+     * The returned tree is not modified when later frames are recorded.
      *
      * @return Instance of [TreeSectionResult].
      */

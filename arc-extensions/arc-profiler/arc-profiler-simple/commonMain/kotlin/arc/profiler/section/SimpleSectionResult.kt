@@ -1,11 +1,11 @@
 package arc.profiler.section
 
 internal class SimpleSectionResult(
-    override var name: String,
-    override var child: List<SectionResult>,
-    override var startTime: Long,
-    override var endTime: Long = ProfilerClock.nanoTime()
+    override val name: String,
+    override val child: List<SectionResult>,
+    override val startTime: Long,
+    override val endTime: Long,
 ) : SectionResult {
 
-    override val duration: Long = endTime - startTime
+    override val duration = endTime - startTime
 }

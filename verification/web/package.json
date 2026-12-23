@@ -1,0 +1,11 @@
+{
+    "name": "arc-web-checks",
+    "private": true,
+    "scripts": {
+        "test": "node verify.cjs production chromium && node verify.cjs production firefox"
+    },
+    "devDependencies": {
+        "playwright": "1.58.2",
+        "pngjs": "7.0.0"
+    }
+}

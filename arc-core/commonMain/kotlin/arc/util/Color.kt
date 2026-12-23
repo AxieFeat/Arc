@@ -2,7 +2,6 @@ package arc.util
 
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmField
-
 import arc.Arc.single
 import arc.annotations.ImmutableType
 import arc.annotations.TypeFactory
@@ -12,7 +11,7 @@ import arc.annotations.InternalApi
 import arc.annotations.Range
 
 /**
- * Represents a mutable color, which includes red, green, blue, and alpha (transparency) channels.
+ * Represents an immutable color, which includes red, green, blue, and alpha (transparency) channels.
  * Each channel must adhere to specific ranges:
  * - Red, green, and blue values are integers between 0 and 255 (inclusive).
  * - Alpha value is a double between 0.0 and 1.0 (inclusive), where 1.0 represents full opacity and 0.0 full transparency.
@@ -50,7 +49,7 @@ interface Color : Copyable<Color>, Interpolatable<Color> {
     val alpha: @Range(from = 0, to = 1) Double
 
     /**
-     * Interpolate with other color.
+     * Linearly interpolates all four channels, rounding the RGB channels to the nearest integer.
      *
      * @param other Color for interpolation.
      * @param progress Progress of interpolation in ``0.0..1.0`` range.
@@ -63,18 +62,18 @@ interface Color : Copyable<Color>, Interpolatable<Color> {
     override fun interpolate(other: Color, progress: @Range(from = 0, to = 1) Float): Color
 
     /**
-     * Multiply values in color.
+     * Multiplies each channel by the given factor and clamps the result to its channel range.
      *
-     * @param value Multiply value.
+     * @param value Channel multiplier.
      *
      * @return New instance of [Color].
      */
     operator fun times(value: Float): Color = times(value.toDouble())
 
     /**
-     * Multiply values in color.
+     * Multiplies each channel by the given factor and clamps the result to its channel range.
      *
-     * @param value Multiply value.
+     * @param value Channel multiplier.
      *
      * @return New instance of [Color].
      */
@@ -107,7 +106,7 @@ interface Color : Copyable<Color>, Interpolatable<Color> {
         ): Color
     }
 
-    @Suppress("UndocumentedPublicProperty")
+    @Suppress("UndocumentedPublicProperty") // The enum entries share the mapping described by the type.
     companion object {
 
         @JvmField val BLACK = of(0, 0, 0)

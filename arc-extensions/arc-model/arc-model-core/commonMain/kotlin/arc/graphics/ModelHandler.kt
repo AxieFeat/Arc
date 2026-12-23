@@ -4,17 +4,18 @@ import kotlin.jvm.JvmStatic
 import arc.Application
 import arc.Arc.single
 import arc.annotations.TypeFactory
+import arc.graphics.vertex.Mesh
+import arc.graphics.vertex.MeshProvider
 import arc.math.AABB
 import arc.model.Model
 import arc.shader.ShaderInstance
 import arc.util.pattern.Cleanable
 import arc.annotations.InternalApi
-import arc.annotations.Range
 
 /**
  * This interface represents renderer of models.
  */
-interface ModelHandler : Cleanable {
+interface ModelHandler : Cleanable, MeshProvider {
 
     /**
      * Drawer of model handler.
@@ -27,33 +28,47 @@ interface ModelHandler : Cleanable {
     val model: Model
 
     /**
-     * Bounding box of this model.
+     * World-space bounds of the cube volumes at the current sampled pose, including cubes with culled faces.
      */
     val aabb: AABB
 
     /**
-     * Tick animation. Call it before [render].
+     * Borrowed rest geometry in section order, excluding sections without faces. Valid until the handler is released.
+     */
+    override val meshes: List<Mesh> get() = emptyList()
+
+    /**
+     * Borrowed, posed view for frustum culling when section vertex positions remain as uploaded. Bounds and geometry
+     * are captured at construction; animation and handler transforms still apply each draw. Do not use this view after
+     * rewriting vertex positions or for shaders that displace them outside the captured bounds. Submit this handler
+     * directly for mutable buffers. Views expire with the handler.
+     * Providers without authored bounds may return the ordinary mesh provider.
+     */
+    val cullableGeometry: MeshProvider get() = this
+
+    /**
+     * Advance every active group by a finite, nonnegative number of seconds. Rendering does not advance or consume a pose.
      *
-     * @param delta Delta tick for animating.
+     * @param delta Elapsed seconds.
      */
     fun tick(delta: Float)
 
     /**
-     * Render this model via specific shader.
+     * Render this model with the supplied shader. A simple handler with no drawable faces does not bind the shader or allocate an atlas.
      *
      * @param shader Shader for rendering.
      */
     fun render(shader: ShaderInstance)
 
     /**
-     * Play some animation in model.
+     * Start or restart the named clip on the groups it targets. Other groups keep their current clip. Unknown names do nothing.
      *
      * @param name Name of animation to play.
      */
     fun playAnimation(name: String)
 
     /**
-     * Force stop any animation.
+     * Stop the named clip only on groups still playing it and restore their rest pose.
      *
      * @param name Name of animation to stop.
      */
@@ -76,9 +91,9 @@ interface ModelHandler : Cleanable {
      * @param z Z scale.
      */
     fun scale(
-        x: @Range(from = 0, to = 1) Float = 1f,
-        y: @Range(from = 0, to = 1) Float = x,
-        z: @Range(from = 0, to = 1) Float = y
+        x: Float = 1f,
+        y: Float = x,
+        z: Float = y
     )
 
     /**

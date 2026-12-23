@@ -2,7 +2,6 @@ package arc.asset
 
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmField
-
 import arc.Arc.single
 import arc.annotations.ImmutableType
 import arc.annotations.TypeFactory
@@ -17,7 +16,8 @@ import arc.annotations.InternalApi
 interface AssetStack<T : AssetLike> : Iterable<T> {
 
     /**
-     * Set of all assets in this stack.
+     * Read-only set of all assets in this stack, in iteration order.
+     * For a [MutableAssetStack], this view reflects changes made through its methods.
      */
     val assets: Set<T>
 
@@ -40,7 +40,7 @@ interface AssetStack<T : AssetLike> : Iterable<T> {
          * Create a new stack of assets.
          *
          * @param T Type of asset.
-         * @param assets Assets of stack.
+         * @param assets Assets of stack, copied before returning.
          *
          * @return New instance of [AssetStack].
          */

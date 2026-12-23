@@ -5,15 +5,9 @@ import korlibs.math.geom.Vector3F
 /**
  * Represents a directional face in a 3D coordinate system.
  *
- * The `Face` enum defines six possible orientations commonly used
- * in 3D spatial representations. These directions are relative
- * to a standard Cartesian coordinate system:
- * - `NORTH`: The positive Z-axis direction.
- * - `EAST`: The positive X-axis direction.
- * - `SOUTH`: The negative Z-axis direction.
- * - `WEST`: The negative X-axis direction.
- * - `UP`: The positive Y-axis direction.
- * - `DOWN`: The negative Y-axis direction.
+ * North points along negative Z and south points along positive Z.
+ *
+ * @property normal Unit vector pointing out of the face.
  */
 enum class Face(
     val normal: Vector3F

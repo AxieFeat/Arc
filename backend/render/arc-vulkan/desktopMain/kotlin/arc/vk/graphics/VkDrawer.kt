@@ -1,15 +1,24 @@
 package arc.vk.graphics
 
-import arc.graphics.Drawer
+import arc.graphics.AbstractDrawer
+import arc.graphics.GeometryDraw
 import arc.graphics.vertex.VertexBuffer
-import korlibs.math.geom.Matrix4
+import arc.vk.graphics.vertex.VkVertexBuffer
+import arc.vk.shader.VkShaderInstance
 
-object VkDrawer : Drawer {
-    override fun draw(buffer: VertexBuffer) {
-        TODO("Not yet implemented")
+internal class VkDrawer(private val owner: VkRenderContext) : AbstractDrawer(owner) {
+
+    override fun drawGeometry(draw: GeometryDraw) {
+        val current = owner.shader as? VkShaderInstance ?: error("Bind a Vulkan shader before drawing")
+        if (owner.canDraw()) owner.encoder.draw(current.program, draw)
     }
 
-    override fun draw(matrix: Matrix4, buffer: VertexBuffer) {
-        TODO("Not yet implemented")
+    override fun drawVertices(buffer: VertexBuffer) {
+        require(buffer is VkVertexBuffer) { "Vertex buffer belongs to a different backend" }
+        val current = owner.shader as? VkShaderInstance ?: error("Bind a Vulkan shader before drawing")
+        if (owner.canDraw()) {
+            owner.encoder.draw(current.program, buffer)
+            owner.device.statistics.recordDraw(1)
+        }
     }
 }
