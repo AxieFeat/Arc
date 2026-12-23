@@ -44,6 +44,11 @@ if(!isDetektSkipped()) {
         }
     }
 
+    // Detekt 1.23.8 runs on JDK 21 and cannot analyze a JVM 25 target.
+    tasks.withType<Detekt>().configureEach {
+        jvmTarget = "21"
+    }
+
     tasks.named<Detekt>("detekt") {
         reports {
             html.required.set(true)
@@ -54,4 +59,3 @@ if(!isDetektSkipped()) {
 
 private fun Project.isDetektSkipped(): Boolean =
     findProperty("skipDetekt")?.toString()?.equals("true", ignoreCase = true) == true
-

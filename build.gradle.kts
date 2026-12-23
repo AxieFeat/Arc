@@ -90,7 +90,8 @@ tasks.register<Exec>("auditStyle") {
     val tool = layout.projectDirectory.file("tools/style/ArcStyle.java")
     val output = layout.buildDirectory.file("reports/style/findings.tsv")
     val strict = providers.gradleProperty("arc.style.strict").map { it == "true" }.orElse(false)
-    val java = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }
+    val version = providers.gradleProperty("javaVersion").get()
+    val java = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(version)) }
 
     inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(tool).withPathSensitivity(PathSensitivity.RELATIVE)

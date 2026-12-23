@@ -4,7 +4,7 @@
 
 ## Подготовка
 
-Для этих демо нужны JDK 21, графический сеанс и локальный Pixzel с адаптером для Arc `feat/vulkan`. Если каталоги `arc-engine` и `Pixzel` лежат рядом, Gradle найдёт зависимость автоматически. При другом расположении добавьте путь к Pixzel в свой `local.properties` в корне Arc.
+Для этих демо нужны JDK 25, графический сеанс и локальный Pixzel с адаптером для Arc `feat/vulkan`. Если каталоги `arc-engine` и `Pixzel` лежат рядом, Gradle найдёт зависимость автоматически. При другом расположении добавьте путь к Pixzel в свой `local.properties` в корне Arc.
 
 ```properties
 pixzel.dir=D:/Projects/Pixzel

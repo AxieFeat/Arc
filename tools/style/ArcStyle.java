@@ -1,9 +1,11 @@
+import org.jetbrains.kotlin.cli.FrontendConfigurationKeysKt;
 import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles;
 import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment;
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer;
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement;
 import org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement;
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil;
+import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar;
 import org.jetbrains.kotlin.config.CompilerConfiguration;
 import org.jetbrains.kotlin.lexer.KtTokens;
 import org.jetbrains.kotlin.psi.KtClassOrObject;
@@ -37,8 +39,10 @@ final class ArcStyle {
         var findings = new ArrayList<Finding>();
         var disposable = Disposer.newDisposable();
         try {
+            var configuration = new CompilerConfiguration();
+            FrontendConfigurationKeysKt.setExtensionsStorage(configuration, new CompilerPluginRegistrar.ExtensionStorage());
             var environment = KotlinCoreEnvironment.createForProduction(
-                    disposable, new CompilerConfiguration(), EnvironmentConfigFiles.JVM_CONFIG_FILES);
+                    disposable, configuration, EnvironmentConfigFiles.JVM_CONFIG_FILES);
             var parser = new KtPsiFactory(environment.getProject(), false);
             for (var path : paths) {
                 var source = Path.of(path);

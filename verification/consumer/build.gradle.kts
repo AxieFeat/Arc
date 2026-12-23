@@ -7,7 +7,7 @@ val full = providers.gradleProperty("full").orNull == "true"
 val version = providers.gradleProperty("arcVersion").get()
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
     sourceSets.main {
         kotlin.srcDir(if (full) "full" else "minimal")
     }

@@ -1,6 +1,11 @@
 # Arc verification
 
-Run Gradle from the repository root with JDK 21. On Windows use `.\gradlew.bat` in place of `./gradlew`.
+Run Gradle from the repository root with JDK 25. On Windows use `.\gradlew.bat` in place of `./gradlew`.
+Run `./gradlew detekt` separately with `JAVA_HOME` set to JDK 21. Detekt 1.23.8 runs inside Gradle
+and cannot parse the JDK 25 runtime version. Set `JAVA_HOME_25_X64` to the JDK 25 installation directory
+if Gradle cannot locate it automatically. Switch `JAVA_HOME` back to JDK 25 before compilation so KSP
+can load Arc's annotation processor.
+
 The [interactive demos](../demos/README.md) have their own launchers and settings.
 
 | Directory | Purpose | Entry point |
