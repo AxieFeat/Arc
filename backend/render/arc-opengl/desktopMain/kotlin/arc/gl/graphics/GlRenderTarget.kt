@@ -44,6 +44,16 @@ internal class GlRenderTarget(config: Attachment) : GlContextResource(), RenderT
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, buffers.framebuffer())
     }
 
+    fun requireReadable() {
+        checkOpen()
+        require(buffers.config.samples == 1) { "Readback requires single-sample storage" }
+
+        val expected = buffers.framebuffer()
+        check(GL.glGetInteger(GL.GL_READ_FRAMEBUFFER_BINDING) == expected &&
+                GL.glGetInteger(GL.GL_DRAW_FRAMEBUFFER_BINDING) == expected) { "Bind the same target for reading and drawing" }
+        check(GL.glCheckFramebufferStatus(GL.GL_READ_FRAMEBUFFER) == GL.GL_FRAMEBUFFER_COMPLETE) { "Incomplete read target" }
+    }
+
     override fun resize(width: Int, height: Int): Boolean {
         checkOpen()
         if (!buffers.resizeStorage(width, height, GL.glGetInteger(GL.GL_MAX_TEXTURE_SIZE))) return false

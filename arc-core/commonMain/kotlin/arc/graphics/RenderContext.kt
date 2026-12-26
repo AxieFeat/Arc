@@ -9,6 +9,11 @@ import arc.texture.Texture
 interface RenderContext : RenderStateCommands {
 
     /**
+     * Optional framebuffer operations for this generation, or `null` when unsupported.
+     */
+    public val framebuffer: FramebufferAccess? get() = null
+
+    /**
      * Resource factory for the current lifetime of the graphics context.
      */
     val device: GraphicsDevice get() = unsupportedRenderOperation("Graphics device")

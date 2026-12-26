@@ -9,6 +9,7 @@ import arc.graphics.BlendState
 import arc.graphics.CullMode
 import arc.graphics.DepthState
 import arc.graphics.Drawer
+import arc.graphics.FramebufferAccess
 import arc.graphics.GeometryDraw
 import arc.graphics.PixelRect
 import arc.graphics.RasterState
@@ -27,6 +28,13 @@ import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL33
 
 internal object GlRenderContext : AbstractImmediateRenderContext(GlContextIdentity::state) {
+
+    override val framebuffer: FramebufferAccess?
+        get() {
+            if (GlContextIdentity.installed()?.OpenGL41 != true) return null
+
+            return GlContextIdentity.state()?.framebufferAccess(::GlFramebufferAccess)
+        }
 
     override val resourceGeneration get() = GlContextIdentity.current()
 
