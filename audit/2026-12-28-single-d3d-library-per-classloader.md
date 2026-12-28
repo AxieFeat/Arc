@@ -1,0 +1,6 @@
+# Keep one native Direct3D DLL per backend and class loader
+
+- Baseline dc2f33e. The old D3dDriver lazily extracted and loaded a new DLL per driver instance. Existing JNI caches and future loaderLookup FFM exports could then address different native thread-local Device instances.
+- Move the extraction and the original System.load call into a class-loader-local D3dLibraries object with a synchronized D3dLibraryCache. For each backend ID, only one successful load is recorded. Concurrent callers wait, a recursive partial load is rejected, and an unsuccessful attempt is removed so a later explicit retry remains possible. A failed extraction/load removes only its own temporary file where possible, preserving the original exception; loaded DLL cleanup follows the existing deleteOnExit behavior.
+- Preserve D3dDriver's two-argument constructor, loadLibrary() Unit signature, Windows x64 check, resource path and old application registration. No second System.load/libraryLookup from the FFM binding and no shared C++ bridge edits. D3D11 and D3D12 keep distinct backend IDs.
+- Added deterministic fake-loader tests for repeated IDs, distinct backends, concurrent wait, failure retry and recursion. No JVM, Gradle, native build, real library load or GPU test executed in this source-only lane.

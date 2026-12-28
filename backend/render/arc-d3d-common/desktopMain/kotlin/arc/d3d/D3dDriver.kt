@@ -6,7 +6,6 @@ import arc.graphics.GraphicsDriver
 import arc.util.provider.ObjectProvider
 import arc.util.provider.register
 import arc.window.Win32SurfaceRequest
-import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicLong
 
 @InternalApi
@@ -14,19 +13,9 @@ class D3dDriver(override val id: String, private val bridge: D3dBridge) : Graphi
 
     override val surface = Win32SurfaceRequest
 
-    private val library by lazy {
-        val os = System.getProperty("os.name")
-        val arch = System.getProperty("os.arch")
-        check(os.startsWith("Windows") && arch in setOf("amd64", "x86_64")) { "$id requires Windows x64, found $os $arch" }
-
-        val file = Files.createTempFile("arc-$id-", ".dll")
-        file.toFile().deleteOnExit()
-        val input = checkNotNull(javaClass.getResourceAsStream("/windows-x64/arc-$id.dll")) { "Missing Windows x64 bridge for $id" }
-        input.use { stream -> Files.newOutputStream(file).use { stream.copyTo(it) } }
-        System.load(file.toAbsolutePath().toString())
+    fun loadLibrary() {
+        D3dLibraries.load(id)
     }
-
-    fun loadLibrary() = library
 
     override fun register(provider: ObjectProvider) {
         val application = D3dApplication(id, bridge, ::loadLibrary)
