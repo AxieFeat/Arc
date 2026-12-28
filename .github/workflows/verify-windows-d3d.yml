@@ -125,3 +125,23 @@ jobs:
           path: ${{ runner.temp }}/arc-d3d11-no-gpu.json
           if-no-files-found: error
           overwrite: true
+
+      - name: Record exact required JUnit diagnostics
+        if: always()
+        shell: pwsh
+        run: |
+          $diagnostics = Join-Path $env:RUNNER_TEMP 'arc-d3d11-junit-diagnostics.json'
+          python -B verification/windows-d3d11/inspect_results.py --source "$env:GITHUB_SHA" --output "$diagnostics"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not record required JUnit diagnostics.' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: arc-d3d11-junit-diagnostics-${{ github.sha }}
+          path: |
+            backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-arc.d3d.D3dLibraryCacheTest.xml
+            backend/render/arc-d3d11/build/test-results/desktopTest/TEST-arc.d3d11.BridgeTest.xml
+            backend/render/arc-d3d11/build/test-results/desktopTest/TEST-arc.d3d11.PanamaBridgeTest.xml
+            ${{ runner.temp }}/arc-d3d11-junit-diagnostics.json
+          if-no-files-found: warn
+          overwrite: true

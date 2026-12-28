@@ -62,12 +62,16 @@ def verify_pe(data, expect_dll):
 
 
 def case_name(name):
-    return name[:-2] if name.endswith("()") else name
+    # Gradle Kotlin Multiplatform desktop JUnit display identity, not a generic suffix stripper.
+    match = re.fullmatch(r"([A-Za-z][A-Za-z0-9_]*)\(\)\[desktop\]", name)
+    require(match is not None, "Wrong desktop JUnit testcase identity.")
+    return match.group(1)
 
 
 def verify_suite(raw, class_name, expected, loaded_sha=None):
     suite = ET.fromstring(raw)
-    require(suite.tag == "testsuite" and suite.get("name") == class_name, "Wrong JUnit suite identity.")
+    desktop_name = class_name.rsplit(".", 1)[-1] + "[desktop]"
+    require(suite.tag == "testsuite" and suite.get("name") == desktop_name, "Wrong desktop JUnit suite identity.")
     cases = suite.findall("testcase")
     for attribute in ("failures", "errors", "skipped"):
         require(suite.get(attribute) == "0", "Failed, errored or skipped required suite: " + class_name)
@@ -81,7 +85,7 @@ def verify_suite(raw, class_name, expected, loaded_sha=None):
                 "Required testcase was not executed successfully: " + name)
         seen.add(name)
     require(expected <= seen, "Missing exact required testcases: " + ", ".join(sorted(expected - seen)))
-    result = {**digest(raw), "class": class_name, "tests": sorted(seen)}
+    result = {**digest(raw), "class": class_name, "suite": desktop_name, "tests": sorted(seen)}
     if loaded_sha is not None:
         output = "\n".join(element.text or "" for element in suite.findall("system-out"))
         matches = re.findall(r"(?m)^D3D11_PANAMA_LOADED_RESOURCE_SHA256=([a-f0-9]{64})\r?$", output)

@@ -1,11 +1,13 @@
 """Synthetic negative controls only; no Gradle, native executable, or GPU is started."""
 from pathlib import Path
+import json
 import struct
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
 import verify_receipt as gate
+import inspect_results
 
 
 def pe(dll):
@@ -21,9 +23,10 @@ def pe(dll):
 
 
 def suite(klass, names):
-    root = ET.Element("testsuite", name=klass, tests=str(len(names)), failures="0", errors="0", skipped="0")
+    root = ET.Element("testsuite", name=klass.rsplit(".", 1)[-1] + "[desktop]",
+                      tests=str(len(names)), failures="0", errors="0", skipped="0")
     for name in names:
-        ET.SubElement(root, "testcase", classname=klass, name=name + "()")
+        ET.SubElement(root, "testcase", classname=klass, name=name + "()[desktop]")
     return root
 
 
@@ -50,11 +53,50 @@ class WindowsReceiptTest(unittest.TestCase):
         class_name = "arc.d3d11.PanamaBridgeTest"
         expected = gate.REQUIRED_SUITES[(gate.D3D11, class_name)]
         raw = ET.tostring(suite(class_name, sorted(expected)))
-        self.assertEqual(sorted(expected), gate.verify_suite(raw, class_name, expected)["tests"])
+        result = gate.verify_suite(raw, class_name, expected)
+        self.assertEqual(sorted(expected), result["tests"])
+        self.assertEqual("PanamaBridgeTest[desktop]", result["suite"])
         wrong = sorted(expected)
         wrong[0] = "unrelatedTest"
         with self.assertRaisesRegex(ValueError, "Missing exact"):
             gate.verify_suite(ET.tostring(suite(class_name, wrong)), class_name, expected)
+
+    def test_wrong_target_plain_suite_or_foreign_case_cannot_pass(self):
+        class_name = "arc.d3d11.PanamaBridgeTest"
+        expected = gate.REQUIRED_SUITES[(gate.D3D11, class_name)]
+        names = sorted(expected)
+        for invalid in ("PanamaBridgeTest[jvm]", "PanamaBridgeTest", class_name + "[desktop]", class_name):
+            document = suite(class_name, names)
+            document.set("name", invalid)
+            with self.subTest(suite=invalid), self.assertRaisesRegex(ValueError, "suite identity"):
+                gate.verify_suite(ET.tostring(document), class_name, expected)
+        for invalid in (names[0] + "()[wasmJs]", names[0] + "()", names[0] + "[desktop]"):
+            document = suite(class_name, names)
+            document.find("testcase").set("name", invalid)
+            with self.subTest(case=invalid), self.assertRaisesRegex(ValueError, "testcase identity"):
+                gate.verify_suite(ET.tostring(document), class_name, expected)
+        document = suite(class_name, names)
+        document.find("testcase").set("classname", "foreign.PanamaBridgeTest")
+        with self.assertRaisesRegex(ValueError, "Foreign"):
+            gate.verify_suite(ET.tostring(document), class_name, expected)
+
+    def test_diagnostic_summary_only_includes_exact_named_results_without_logs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            module, klass = next(iter(gate.REQUIRED_SUITES))
+            relative = module + "/build/test-results/desktopTest/TEST-" + klass + ".xml"
+            result = root / relative
+            result.parent.mkdir(parents=True)
+            document = suite(klass, ["oneCase"])
+            ET.SubElement(document, "system-out").text = "private-log-sentinel"
+            result.write_bytes(ET.tostring(document))
+            report = inspect_results.inspect(root)
+            self.assertEqual(report["scope"], "junit-diagnostic-only")
+            self.assertFalse(report["qualification"])
+            self.assertEqual(len(report["results"]), len(gate.REQUIRED_SUITES))
+            self.assertEqual(report["results"][relative]["suite"], klass.rsplit(".", 1)[-1] + "[desktop]")
+            self.assertTrue(any(value["status"] == "missing" for value in report["results"].values()))
+            self.assertNotIn("private-log-sentinel", json.dumps(report))
 
     def test_skipped_duplicate_or_failed_cannot_pass(self):
         class_name = "arc.d3d11.PanamaBridgeTest"
