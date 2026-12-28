@@ -103,6 +103,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
         }
         'arc-d3d12' = [ordered]@{
             'arc.d3d12.RayFeatureBindingTest' = @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput','rejectsInvalidExports')
+            'arc.d3d12.ReadyDriverTest' = @('initializesDefaultDriver','initializesOptInDriver')
             'arc.d3d12.ReadyBindingTest' = @('selectsReadyRoute','checksReadyStatusAndOutput','rejectsInvalidReadyExports','actualReadyNoOwner')
             'arc.d3d12.BridgeLifecycleTest' = @('rejectsClosedAndForeignOwner')
         }
@@ -130,7 +131,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
             }
         }
     }
-    if ($qualified.Count -ne 12) { throw 'Incomplete D3D12 and common required test evidence.' }
+    if ($qualified.Count -ne 14) { throw 'Incomplete D3D12 and common required test evidence.' }
 
     $dll = Join-Path $root 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
     if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or (Get-Item -LiteralPath $dll).Length -le 0) { throw 'Missing actual D3D12 DLL.' }

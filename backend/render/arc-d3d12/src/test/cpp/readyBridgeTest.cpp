@@ -1,3 +1,4 @@
+#include "../../main/cpp/readbackReady.hpp"
 #include "../../main/cpp/readyBridge.hpp"
 #include <array>
 #include <cassert>
@@ -7,8 +8,34 @@
 
 using rayFeatureBridge::Status;
 
+static void testFenceCompletion() {
+    unsigned checks = 0;
+    const auto removed = [&] {
+        ++checks;
+        throw std::runtime_error("device removed");
+    };
+    assert(!readbackReady(3, 4, removed));
+    assert(readbackReady(4, 4, removed));
+    assert(readbackReady(UINT64_MAX - 1, 4, removed));
+    assert(checks == 0);
+
+    std::int32_t output = -1;
+    constexpr auto capacity = rayFeatureBridge::errorCapacity;
+    std::array<char, capacity> error{};
+    const auto query = [&](auto checkRemoval) {
+        return readyBridge::query(1, &output, error.data(), capacity, [&](std::uint32_t) {
+            return readbackReady(UINT64_MAX, 4, checkRemoval);
+        });
+    };
+    assert(query(removed) == Status::failed);
+    assert(checks == 1 && output == -1 && std::strcmp(error.data(), "device removed") == 0);
+    assert(query([] {}) == Status::failed);
+    assert(output == -1 && std::strcmp(error.data(), "D3D12 fence reported device removal") == 0);
+}
+
 int main() {
     constexpr auto capacity = rayFeatureBridge::errorCapacity;
+    testFenceCompletion();
     constexpr std::int32_t sentinel = -1;
     std::int32_t output = sentinel;
     std::array<char, capacity + 1> error{};

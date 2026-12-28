@@ -10,6 +10,7 @@ $fixture = Join-Path $base ("arc-d3d12-receipt-synthetic-" + [Guid]::NewGuid().T
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $common = 'backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-arc.d3d.D3dLibraryCacheTest.xml'
 $ffm = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.RayFeatureBindingTest.xml'
+$driver = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyDriverTest.xml'
 $ready = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyBindingTest.xml'
 $readyFixture = 'backend/render/arc-d3d12/build/native-tests/readyBridgeTest.exe'
 $owner = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.BridgeLifecycleTest.xml'
@@ -37,6 +38,7 @@ function Write-PositiveFixture {
         'concurrentLoadIsDeduplicated','retriesAfterRecursiveLoad'))
     Write-FixtureText $ffm (Suite 'arc.d3d12.RayFeatureBindingTest' @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput',
         'rejectsInvalidExports'))
+    Write-FixtureText $driver (Suite 'arc.d3d12.ReadyDriverTest' @('initializesDefaultDriver','initializesOptInDriver'))
     Write-FixtureText $ready (Suite 'arc.d3d12.ReadyBindingTest' @('selectsReadyRoute','checksReadyStatusAndOutput','rejectsInvalidReadyExports','actualReadyNoOwner'))
     Write-FixtureText $readyFixture 'synthetic-only readiness fixture'
     # Synthetic bytes and synthetic objdump text exercise only the acceptance logic; no actual native proof is created.
@@ -84,12 +86,18 @@ function Reject([string]$Label, [string]$Reason, [scriptblock]$Mutation) {
 
 Write-PositiveFixture
 $accepted = Read-D3d12Qualification $fixture $source
-if ($accepted.requiredTests.Count -ne 12 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
+if ($accepted.requiredTests.Count -ne 14 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
     throw 'The complete synthetic fixture was not accepted correctly.'
 }
 if ($accepted.dll.requiredReadyExport -cne 'arc_d3d12_ready_v1' -or $accepted.dll.remainingJni -cnotcontains 'ready' -or
     $accepted.readyFixture.sha256 -cne (Sha (Join-Path $fixture $readyFixture))) {
     throw 'Missing readiness receipt evidence.'
+}
+Reject 'missing default driver test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $driver 'initializesDefaultDriver()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing opt-in driver test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $driver 'initializesOptInDriver()[desktop]' 'unrelated()[desktop]'
 }
 Reject 'missing readiness test' 'Missing, duplicated, skipped or failed actual test' {
     Mutate $ready 'checksReadyStatusAndOutput()[desktop]' 'unrelated()[desktop]'
@@ -178,4 +186,4 @@ Reject 'wrong PE architecture' 'not Windows x64 PE' {
     Write-FixtureText "$reports/dll-format.txt" 'fixture.dll: file format pei-i386'
 }
 if (Test-Path -LiteralPath (Join-Path $fixture "$reports/qualification.json")) { throw 'Synthetic controls must not write a real qualification receipt.' }
-Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 28 synthetic rejection controls passed; no actual qualification receipt written.'
+Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 30 synthetic rejection controls passed; no actual qualification receipt written.'

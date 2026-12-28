@@ -1,5 +1,6 @@
 #include "commands.hpp"
 #include "sampledDescriptor.hpp"
+#include "readbackReady.hpp"
 #include "rasterPipelines.hpp"
 
 struct Texture {
@@ -184,7 +185,10 @@ struct Device : Rays {
     }
 
     bool ready(UINT id) {
-        return fence->GetCompletedValue() >= buffers.at(id).lastWrite;
+        const auto lastWrite = buffers.at(id).lastWrite;
+        return readbackReady(fence->GetCompletedValue(), lastWrite, [this] {
+            check(device->GetDeviceRemovedReason(), "D3D12 device removed");
+        });
     }
 
     template<class Copy>
