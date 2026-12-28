@@ -1,0 +1,9 @@
+# Direct3D 12 hosted no-GPU qualification
+
+- Exact source: `4afe47a21b93c554c76e7f5d061b5d22efa54357`.
+- GitHub Actions run [52252263209](https://github.com/AxieFeat/Arc/actions/runs/52252263209), job `161586077322`: successful. The independent source/style/native build run [52252263134](https://github.com/AxieFeat/Arc/actions/runs/52252263134) also succeeded; publication was skipped.
+- Actual Java 25 build log: 64 of 64 tasks executed, including `compileNativeRayFeatureBridgeTest` and `runNativeRayFeatureBridgeTest`, both passed. The source/style stage on JDK 21 passed separately.
+- Artifact `18032701720`: independently downloaded ZIP SHA-256 `82541e8015531e478c375f08cc27f689cc8de0eff6cb2f2a518332a4d0413ad0`. The extracted qualification JSON SHA-256 is `429eb2b46f9bb4d7b18d18b6c77aede337029ca5bdd22e6ffd3a2e109cd1ce7d`.
+- Independently checked all five receipt input hashes and eight named, unskipped XML test identities. Eight XML suites contain 23 tests, zero failures, errors or skips. The exact PE names show 22 remaining JNI exports and one `arc_d3d12_ray_features_v1` FFM export, with no old JNI ray feature method. Receipt reports identical built/loaded-resource DLL digest `2819582eb8d7c0c336ed9c51b5cca60ebedaa94a79dff95f75d77d7d050cd474` (2,884,935 bytes). Native fixture digest `11501015766e381a840a5c8ace750ebcc18ccbb1216f217c5026d0f9e18e1d1a`.
+- The initial failed receipt parsing and exact export-format correction remain in the history. The final workflow passed 21 synthetic rejection controls and one positive control before executing native tests; synthetic cases are not runtime evidence.
+- This proves only Windows x64 hosted no-GPU behavior of this source. Real D3D12/DXR device activation, performance, other platforms, and the remaining JNI operations are outside the verified scope. No standard local Maven snapshot or package was replaced.
