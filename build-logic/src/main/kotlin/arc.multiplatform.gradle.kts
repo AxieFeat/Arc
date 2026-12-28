@@ -4,11 +4,12 @@ plugins {
     kotlin("multiplatform")
 }
 
+val localDesktop = gradle.extra["arc.localDesktopProfile"] == true
 val hasCommonSources = hasKotlinSources("commonMain")
 val hasSharedIosSources = hasCommonSources ||
     listOf("nativeMain", "appleMain", "iosMain").any { hasKotlinSources(it) }
 
-if (hasCommonSources || hasKotlinSources("androidMain")) {
+if (!localDesktop && (hasCommonSources || hasKotlinSources("androidMain"))) {
     pluginManager.apply("com.android.kotlin.multiplatform.library")
 }
 
@@ -35,14 +36,16 @@ kotlin {
         minSdk = 24
     }
 
-    if (hasSharedIosSources || hasKotlinSources("iosArm64Main")) {
-        iosArm64()
-    }
-    if (hasSharedIosSources || hasKotlinSources("iosSimulatorArm64Main")) {
-        iosSimulatorArm64()
-    }
-    if (hasSharedIosSources || hasKotlinSources("iosX64Main")) {
-        iosX64()
+    if (!localDesktop) {
+        if (hasSharedIosSources || hasKotlinSources("iosArm64Main")) {
+            iosArm64()
+        }
+        if (hasSharedIosSources || hasKotlinSources("iosSimulatorArm64Main")) {
+            iosSimulatorArm64()
+        }
+        if (hasSharedIosSources || hasKotlinSources("iosX64Main")) {
+            iosX64()
+        }
     }
 
     sourceSets {

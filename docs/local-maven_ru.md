@@ -1,6 +1,6 @@
 # Локальная публикация Arc
 
-Запускайте из корня Arc с JDK 25 и Android SDK 36. Для первой сборки может понадобиться доступ к внешним репозиториям.
+Запускайте из корня Arc с JDK 25. Для первой сборки может понадобиться доступ к внешним репозиториям.
 Команда публикует 12 модулей для Pixzel и Aurora в Maven Local. Токены не нужны.
 В Windows PowerShell замените `./gradlew` на `.\gradlew.bat`. Скопируйте всю строку целиком.
 
@@ -8,7 +8,10 @@
 ./gradlew "-PpublishingVersion=1.0-layout-SNAPSHOT" :arc-annotations:publishToMavenLocal :arc-core:publishToMavenLocal :arc-common:publishToMavenLocal :arc-glfw:publishToMavenLocal :arc-egl-common:publishToMavenLocal :arc-sdl:publishToMavenLocal :arc-opengl:publishToMavenLocal :arc-vulkan:publishToMavenLocal :arc-extensions:arc-font:arc-font-core:publishToMavenLocal :arc-extensions:arc-font:arc-font-native:publishToMavenLocal :arc-extensions:arc-input:arc-input-core:publishToMavenLocal :arc-extensions:arc-input:arc-input-common:publishToMavenLocal
 ```
 
-Команда сохраняет метаданные Kotlin Multiplatform и все доступные на машине варианты выбранных модулей.
+Версия `1.0-layout-SNAPSHOT` автоматически включает локальный профиль. Для другой локальной версии
+можно передать `-Parc.localDesktop=true`. Профиль исключает цели Android и iOS и запрещает удалённую публикацию.
+В пустом репозитории ожидаются 29 публикаций — 12 корневых, 12 для JVM и 5 для Wasm.
+Проверьте все ссылки `available-at` в файлах `.module`. Каждая должна вести на существующий файл.
 Для JVM проверьте корневые публикации и артефакты с суффиксом `-desktop`.
 Вариант Wasm есть у arc-annotations, arc-core, arc-common, arc-input-core и arc-input-common.
 
@@ -31,5 +34,6 @@
 `--refresh-dependencies`.
 
 В исходной версии Aurora действует отдельная проверка хешей и закреплена другая сборка Arc.
-В этой ветке Arc отсутствуют нужные Aurora типы LinearReadback и FramebufferAccess.
+В эту ветку включены LinearReadback и FramebufferAccess. Для проверки в Aurora нужно согласовать изменение
+настроек репозитория и проверки артефактов на стороне потребителя.
 Список модулей и ограничения совместимости приведены в [аудите](local-maven.md).

@@ -52,6 +52,14 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
+// Keep the target graph and the platform-specific projects in sync.
+val localDesktop = providers.gradleProperty("arc.localDesktop").orNull == "true" ||
+    providers.gradleProperty("publishingVersion").orNull == "1.0-layout-SNAPSHOT"
+require(!localDesktop || providers.gradleProperty("publishRemote").orNull != "true") {
+    "The desktop profile is for local publication only."
+}
+gradle.extra["arc.localDesktopProfile"] = localDesktop
+
 // Main modules
 project("annotations")
 project("annotation-processor")
@@ -65,7 +73,9 @@ render("vulkan")
 render("d3d-common")
 render("d3d11")
 render("d3d12")
-render("metal")
+if (!localDesktop) {
+    render("metal")
+}
 render("webgl")
 render("webgpu")
 
@@ -74,7 +84,9 @@ window("glfw")
 window("egl-common")
 window("egl")
 window("sdl")
-window("android")
+if (!localDesktop) {
+    window("android")
+}
 window("canvas")
 
 project("extensions")
@@ -109,11 +121,13 @@ include(":demos:render-graph")
 include(":demos:sound")
 include(":demos:input")
 
-// Keep existing task paths and type-safe accessors independent of the verification layout.
-project("samples")
-settings.project(":arc-samples").projectDir = file("verification/integration")
-include(":arc-android-sample")
-settings.project(":arc-android-sample").projectDir = file("verification/android")
+if (!localDesktop) {
+    // Keep existing task paths and type-safe accessors independent of the verification layout.
+    project("samples")
+    settings.project(":arc-samples").projectDir = file("verification/integration")
+    include(":arc-android-sample")
+    settings.project(":arc-android-sample").projectDir = file("verification/android")
+}
 
 /**
  * Function for including main subprojects.
