@@ -110,7 +110,7 @@ jobs:
 
   publish:
     needs: [detekt, windows-native]
-    if: ${{ github.event.deleted != true && (github.event_name == 'workflow_dispatch' || github.ref_type != 'tag' || (github.event.created == true && startsWith(github.ref_name, 'v'))) }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
 
     permissions:
@@ -180,7 +180,10 @@ jobs:
           bash .publish-workflow/.github/scripts/stage-publications.sh "$staging" "$PUBLISHING_VERSION"
 
       - name: Publish
-        run: ./gradlew publish --no-daemon --stacktrace "-PpublishingVersion=$PUBLISHING_VERSION" "-Preposilite.url=https://repo.arial.su/$PUBLISHING_CHANNEL"
+        run: >-
+          ./gradlew publish --no-daemon --stacktrace -PpublishRemote=true
+          "-PpublishingVersion=$PUBLISHING_VERSION"
+          "-Preposilite.url=https://repo.arial.su/$PUBLISHING_CHANNEL"
         env:
           PUBLISHING_VERSION: ${{ steps.coordinates.outputs.version }}
           PUBLISHING_CHANNEL: ${{ steps.coordinates.outputs.channel }}

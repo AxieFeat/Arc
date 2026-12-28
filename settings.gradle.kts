@@ -9,6 +9,11 @@ dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.PREFER_SETTINGS
 
     repositories {
+        mavenLocal() {
+            content {
+                includeVersionByRegex("arc[.]engine", "arc-.*", "1[.]0-layout-SNAPSHOT")
+            }
+        }
         google()
         mavenCentral()
         maven("https://repo.arial.su/releases")

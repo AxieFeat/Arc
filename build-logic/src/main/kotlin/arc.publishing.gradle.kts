@@ -7,12 +7,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Convention plugin for publishing library modules to GitHub Packages.
- *
- * The workflow provides PUBLISHING_VERSION and PUBLISHING_CHANNEL, along with credentials.
- * For local publishing, -PpublishingVersion, -Preposilite.channel, -Pgpr.user and -Pgpr.key can be used.
- *
- * It will be skipped, if `skipPublishing` property is set to "true".
+ * Publishes library modules locally with -PpublishingVersion or the existing version fallback.
+ * Only -PpublishRemote=true registers GitHub Packages and Reposilite destinations.
+ * Setting skipPublishing=true disables both modes.
  */
 if (!isPublishingSkipped()) {
     if (!pluginManager.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
@@ -28,6 +25,7 @@ if (!isPublishingSkipped()) {
     // Project dependencies must use the same version as their published artifacts.
     version = publishingVersion.get()
 
+    val publishRemote = providers.gradleProperty("publishRemote").orNull == "true"
     val githubRepository = providers.gradleProperty("githubRepository")
         .orElse(providers.environmentVariable("GITHUB_REPOSITORY"))
         .orElse("AxieFeat/${rootProject.name}")
@@ -78,24 +76,26 @@ if (!isPublishingSkipped()) {
             }
         }
 
-        repositories {
-            maven {
-                name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/${githubRepository.get()}")
+        if (publishRemote) {
+            repositories {
+                maven {
+                    name = "GitHubPackages"
+                    url = uri("https://maven.pkg.github.com/${githubRepository.get()}")
 
-                credentials {
-                    username = githubActor.orNull
-                    password = githubToken.orNull
+                    credentials {
+                        username = githubActor.orNull
+                        password = githubToken.orNull
+                    }
                 }
-            }
 
-            maven {
-                name = "Reposilite"
-                url = uri(reposiliteUrl.get())
+                maven {
+                    name = "Reposilite"
+                    url = uri(reposiliteUrl.get())
 
-                credentials {
-                    username = reposiliteUsername.orNull
-                    password = reposiliteToken.orNull
+                    credentials {
+                        username = reposiliteUsername.orNull
+                        password = reposiliteToken.orNull
+                    }
                 }
             }
         }
