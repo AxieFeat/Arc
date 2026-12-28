@@ -17,6 +17,7 @@ Error resolving plugin [id: 'org.gradle.toolchains.foojay-resolver-convention']
 * Try:`;
 
 const graphicsTasks = [':arc-opengl:compileTestKotlinDesktop', ':arc-opengles:compileTestKotlinDesktop'];
+const audioTasks = [':arc-extensions:arc-audio:arc-audio-openal:desktopTest'];
 
 function check(t, failures, { plan = 'graphics-tests\n', tasks = graphicsTasks, historical = false, javaVersion = 21 } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'arc-source-check-'));
@@ -55,12 +56,19 @@ if (failure) { console.error(failure); process.exit(23); }
 
 test('JDK 25 builds isolate Detekt and retry only the failed compilation phase', t => {
     const options = {
-        javaVersion: 25, plan: 'graphics-tests\nhost-native\naudit-style\n',
-        tasks: [...graphicsTasks, ':checkNative', 'auditStyle', '-Parc.style.strict=true']
+        javaVersion: 25, plan: 'graphics-tests\naudio-tests\nhost-native\naudit-style\n',
+        tasks: [...graphicsTasks, ...audioTasks, ':checkNative', 'auditStyle', '-Parc.style.strict=true']
     };
     assert.deepEqual(check(t, [null, transient], options), { status: 0, attempts: 3, delays: ['15'] });
     assert.deepEqual(check(t, ['Analysis failed.'], options), { status: 23, attempts: 1, delays: [] });
     assert.deepEqual(check(t, [null, 'Compilation failed.'], options), { status: 23, attempts: 2, delays: [] });
+});
+
+test('the audio plan runs real desktop test task under the JDK 25 phase and does not retry failures', t => {
+    const options = { javaVersion: 25, plan: 'audio-tests\n', tasks: audioTasks };
+    assert.deepEqual(check(t, [], options), { status: 0, attempts: 2, delays: [] });
+    assert.deepEqual(check(t, [null, 'OpenAL listener assertion failed.'], options),
+        { status: 23, attempts: 2, delays: [] });
 });
 
 test('source verification retries a temporary dependency failure without invoking any publication task', t => {
