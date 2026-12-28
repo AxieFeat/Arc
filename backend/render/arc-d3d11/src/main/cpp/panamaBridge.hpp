@@ -2,6 +2,7 @@
 
 // Included only in the D3D11 translation unit, after bridge.hpp.
 // Use the exact same native thread-local device as the retained JNI calls.
+#include "panamaDispatch.hpp"
 #include "panamaCall.hpp"
 
 #include <cstdint>
@@ -129,6 +130,16 @@ ARC_D3D11_CALL(read)(std::int32_t id, std::int32_t offset, void* destination,
             if (length) std::memcpy(destination, source, length);
             return length;
         });
+    });
+}
+
+ARC_D3D11_CALL(dispatch_v1)(std::int32_t id, std::int32_t groupsX, std::int32_t groupsY, std::int32_t groupsZ,
+        const std::int32_t* slots, std::int32_t slotWords, const std::int32_t* constants, std::int32_t constantWords) noexcept {
+    return panamaError.invoke([&] {
+        d3d11::panama::dispatchPacket<Storage>({groupsX, groupsY, groupsZ}, slots, slotWords, constants, constantWords,
+            [&](const auto& groups, std::span<const Storage> active, const auto& values) {
+                gpu().dispatch(UINT(id), groups.data(), active, std::bit_cast<Constants>(values));
+            });
     });
 }
 

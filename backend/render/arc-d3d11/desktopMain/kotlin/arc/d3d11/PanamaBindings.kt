@@ -1,5 +1,6 @@
 package arc.d3d11
 
+import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
 import java.lang.foreign.MemoryLayout
@@ -11,7 +12,7 @@ import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.lang.invoke.MethodHandle
 
-/** Fixed-width Windows x64 ABI with one linker and independently cached device and buffer calls. */
+/** Fixed-width Windows x64 ABI with one linker and cached device, buffer and dispatch calls. */
 internal class PanamaBindings(lookup: SymbolLookup) {
 
     private val symbols = PanamaSymbols(lookup)
@@ -23,6 +24,32 @@ internal class PanamaBindings(lookup: SymbolLookup) {
 
     val device: DeviceCalls = PanamaDeviceCalls(symbols)
     val buffers: BufferCalls = PanamaBufferCalls(symbols)
+
+    private val dispatchHandle = symbols.function(
+        "dispatch_v1",
+        JAVA_INT,
+        JAVA_INT,
+        JAVA_INT,
+        JAVA_INT,
+        ADDRESS,
+        JAVA_INT,
+        ADDRESS,
+        JAVA_INT,
+    )
+
+    fun dispatch(id: Int, groups: IntArray, slots: IntArray, constants: IntArray): Int {
+        Arena.ofConfined().use { arena ->
+            val resources = arena.copyWords(slots)
+            val values = if (constants.isEmpty()) MemorySegment.NULL else arena.copyWords(constants)
+            return dispatchHandle.invokeExact(id, groups[0], groups[1], groups[2], resources, slots.size, values, constants.size) as Int
+        }
+    }
+
+    private fun Arena.copyWords(words: IntArray): MemorySegment {
+        val segment = allocate(JAVA_INT, words.size.toLong())
+        MemorySegment.copy(words, 0, segment, JAVA_INT, 0, words.size)
+        return segment
+    }
 
     internal interface DeviceCalls {
 

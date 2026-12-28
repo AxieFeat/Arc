@@ -15,6 +15,10 @@ import java.nio.ByteBuffer
  */
 internal object PanamaBridge : D3dBridge {
 
+    private const val MAX_GROUPS = 65535
+    private const val SLOT_WORDS = 3
+    private const val MAX_SLOTS = 8
+    private const val MAX_CONSTANT_WORDS = 48
     private const val SUCCESS = 0
     private const val FAILURE = 1
     private const val ERROR_CAPACITY = 1024
@@ -147,6 +151,14 @@ internal object PanamaBridge : D3dBridge {
         }
     }
 
+    override fun dispatch(id: Int, groups: IntArray, bindings: IntArray, constants: IntArray) {
+        checkThread()
+        check(groups.size == 3 && groups.all { it in 1..MAX_GROUPS }) { "Invalid dispatch groups" }
+        check(bindings.size in SLOT_WORDS..MAX_SLOTS * SLOT_WORDS && bindings.size % SLOT_WORDS == 0) { "Invalid dispatch bindings" }
+        check(constants.size <= MAX_CONSTANT_WORDS) { "Invalid dispatch constants" }
+        requireSuccess(this.bindings.dispatch(id, groups, bindings, constants))
+    }
+
     override fun release(id: Int) {
         checkThread()
         requireSuccess(bindings.buffers.release(id))
@@ -176,10 +188,5 @@ internal object PanamaBridge : D3dBridge {
     override fun kernel(id: Int, code: ByteArray) {
         checkThread()
         Native.kernel(id, code)
-    }
-
-    override fun dispatch(id: Int, groups: IntArray, bindings: IntArray, constants: IntArray) {
-        checkThread()
-        Native.dispatch(id, groups, bindings, constants)
     }
 }

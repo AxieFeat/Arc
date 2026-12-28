@@ -15,7 +15,7 @@
 
 ## Что действительно перенесено
 
-Включённый профиль вызывает через Panama `open`, `close`, `downlevel`, `begin`, `present`, `clear`, `buffer`, `write`, `copy`, `ready`, `read`, `readInto` и `release`. `capture`, `program`, `texture`, `draw`, `kernel` и `dispatch` **пока сознательно выполняются через существующие JNI entry points**. Это частичный переход, не удаление JNI целиком и не подтверждение новой производительности.
+Включённый профиль вызывает через Panama `open`, `close`, `downlevel`, `begin`, `present`, `clear`, `buffer`, `write`, `copy`, `ready`, `read`, `readInto`, `release` и `dispatch`. `capture`, `program`, `texture`, `draw` и `kernel` **пока сознательно выполняются через существующие JNI entry points**. Это частичный переход, не удаление JNI целиком и не подтверждение новой производительности.
 
 C ABI добавлен только в translation unit D3D11. Он использует тот же самый существующий `thread_local unique_ptr<Device>`, что и оставшиеся JNI функции. Нет второго устройства, повторной загрузки DLL, копии общего состояния, второго native allocator или поддельной реализации. Общий D3D driver кеширует одну успешную загрузку для конкретного backend ID внутри своего classloader. FFM получает символы через `SymbolLookup.loaderLookup()` после существующего `System.load` и требует тот же classloader. Нет отдельного `libraryLookup` или второй копии DLL. D3D12 и остальные backend по-прежнему используют их существующие native API.
 
@@ -37,7 +37,7 @@ C ABI добавлен только в translation unit D3D11. Он исполь
 .\gradlew.bat :arc-d3d11:desktopTest --tests arc.d3d11.BridgeTest --tests arc.d3d11.PanamaBridgeTest
 ```
 
-`panamaCallTest.cpp` переносимый C++20 fixture без Windows GPU. JVM тесты direct slice, virtual thread, нулевой readInto не требуют GPU; два теста Windows x64 поднимают реальную DLL, проверяют отказ invalid HWND, отличающийся от bool/status, и неизменённый Java destination. В module desktopTest native access уже явно включён.
+`panamaCallTest.cpp` переносимый C++20 fixture без Windows GPU. JVM тесты direct slice, virtual thread, нулевой readInto не требуют GPU; три теста Windows x64 поднимают реальную DLL, проверяют отказ invalid HWND, отличающийся от bool/status, и неизменённый Java destination. В module desktopTest native access уже явно включён.
 
 Обычный существующий physical integration gate: `:arc-samples:verifyDirect3D`. Прогнать отдельно с обычным выбором, затем с опцией Panama:
 
@@ -48,10 +48,14 @@ C ABI добавлен только в translation unit D3D11. Он исполь
 
 Опция Gradle передаёт `-Darc.d3d11.panama=true` и `--enable-native-access=ALL-UNNAMED` именно запускаемым JVM sample с D3D11. Другие backend и Gradle daemon не получают этих настроек. При прямом запуске приложения укажите оба параметра в его JVM options. Используйте отдельные каталоги отчётов/checkout для обоих физических запусков и проверяйте визуальные/fallback gates по прежним требованиям. Не использовать `arc.localDesktop=true` для этого sample gate, поскольку локальный профиль намеренно исключает samples.
 
-Следующий логический коммит должен перенести packed draw/dispatch и resource creation, проверив fixed-width packet lengths, exact bit patterns, row packing, bounded scratch и capture allocation по actual surface size. После полного перехода и отдельной квалификации можно обсуждать удаление JNI exports D3D11 и новый общий loader; не делать это в текущем срезе. D3D12 JNI и shared native header остаются без изменений.
+Следующий логический коммит должен перенести packed draw и resource creation, проверив fixed-width packet lengths, exact bit patterns, row packing, bounded scratch и capture allocation по actual surface size. После полного перехода и отдельной квалификации можно обсуждать удаление JNI exports D3D11 и новый общий loader; не делать это в текущем срезе. D3D12 JNI и shared native header остаются без изменений.
 
 На этой контрольной точке добавлены только исходники и тесты. Gradle, JVM-тесты, native компиляция и физический GPU запуск не проводились; сравнительная производительность не измерялась.
 
-## Граница переноса dispatch
+## Вычислительные команды
 
-В обоих профилях `dispatch` пока остаётся на JNI. Помимо идентификатора ядра и трёх размеров сетки, один вызов передаёт привязки буферов и константы. Если передавать через FFM только числа, придётся отдельно хранить пакеты между вызовами и очищать их при ошибке. [План переноса](../audit/2026-12-28-d3d11-dispatch.md) предусматривает один синхронный вызов с явными длинами обоих пакетов в 32-битных словах. Этот вариант ещё не реализован и не проверен.
+При включённом профиле Panama требуется экспорт `arc_d3d11_dispatch_v1` из той же DLL. Если символ отсутствует, загрузка привязок завершается ошибкой. По умолчанию сохраняется JNI. Повторного вызова после ошибки нет.
+
+Один вызов передаёт идентификатор ядра, три размера сетки (от 1 до 65535), от 1 до 8 троек слов для UAV и от 0 до 48 слов констант. Нулевой размер сетки по-прежнему обрабатывается в D3dCompute до обращения к мосту. Длины пакетов заданы в 32-битных словах. Пустому массиву констант соответствует нулевой указатель. Память принадлежит вызывающему потоку и освобождается после синхронного вызова. Биты констант сохраняются, оставшаяся часть блока заполняется нулями.
+
+[Описание ABI и проверок](../audit/2026-12-28-d3d11-dispatch.md). Новые тесты добавлены в исходники. Проверка предыдущей версии DLL не распространяется на этот экспорт.
