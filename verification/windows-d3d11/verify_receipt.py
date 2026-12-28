@@ -25,7 +25,7 @@ REQUIRED_SUITES = {
         "usesSliceCapacityAndCursor",
         "validatesReadBeforeAccess",
         "rejectsVirtualThreads",
-        "clearPairPreservesRawFloatWords",
+        "clearPairPreservesRawWords",
         "actualInvalidWindowNoGpu",
         "actualStatusAndBooleanOutput",
     },

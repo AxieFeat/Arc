@@ -54,7 +54,7 @@ class PanamaBridgeTest {
     }
 
     @Test
-    fun clearPairPreservesRawFloatWords() {
+    fun clearPairPreservesRawWords() {
         val first = Float.fromBits(LOW_COLOR_WORD)
         val second = Float.fromBits(HIGH_COLOR_WORD)
         val pair = PanamaFloatPair.of(first, second)
