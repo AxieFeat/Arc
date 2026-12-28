@@ -4,6 +4,12 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import org.lwjgl.openal.AL
 import org.lwjgl.openal.AL10.AL_FORMAT_MONO16
 import org.lwjgl.openal.AL10.AL_FORMAT_STEREO16
+import org.lwjgl.openal.AL10.AL_NO_ERROR
+import org.lwjgl.openal.AL10.AL_ORIENTATION
+import org.lwjgl.openal.AL10.AL_POSITION
+import org.lwjgl.openal.AL10.alGetError
+import org.lwjgl.openal.AL10.alListener3f
+import org.lwjgl.openal.AL10.alListenerfv
 import org.lwjgl.openal.ALC
 import org.lwjgl.openal.ALC10.alcCloseDevice
 import org.lwjgl.openal.ALC10.alcCreateContext
@@ -17,13 +23,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
-internal object AlSoundEngine : SoundEngine {
+internal object AlSoundEngine : SpatialSoundEngine {
 
     private const val POLL_MS = 10L
 
     private val logger = KotlinLogging.logger {}
     private val sounds = mutableSetOf<AlSound>()
     private val active = mutableSetOf<AlSound>()
+    private val orientation = FloatArray(6)
     private var device: Long = NULL
     private var context: Long = NULL
     private var monitor: ScheduledExecutorService? = null
@@ -36,6 +43,22 @@ internal object AlSoundEngine : SoundEngine {
         private set
 
     override val supportsPcm16: Boolean get() = true
+
+    @Synchronized
+    override fun setListener(pose: ListenerPose) {
+        check(isLoaded) { "Start the sound engine before setting the listener" }
+        val (position, forward, up) = pose
+        orientation[0] = forward.x
+        orientation[1] = forward.y
+        orientation[2] = forward.z
+        orientation[3] = up.x
+        orientation[4] = up.y
+        orientation[orientation.lastIndex] = up.z
+        alListener3f(AL_POSITION, position.x, position.y, position.z)
+        alListenerfv(AL_ORIENTATION, orientation)
+        val error = alGetError()
+        check(error == AL_NO_ERROR) { "OpenAL listener update failed: $error" }
+    }
 
     override fun createPcm16(samples: ShortArray, sampleRate: Int, layout: PcmLayout): Sound {
         require(sampleRate > 0) { "PCM sample rate must be positive" }

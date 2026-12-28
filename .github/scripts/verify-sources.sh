@@ -8,6 +8,7 @@ if [[ -f .github/source-checks ]]; then
     while IFS= read -r check || [[ -n "$check" ]]; do
         case "$check" in
             graphics-tests) tasks+=(:arc-opengl:compileTestKotlinDesktop :arc-opengles:compileTestKotlinDesktop) ;;
+            audio-tests) tasks+=(:arc-extensions:arc-audio:arc-audio-openal:desktopTest) ;;
             host-native) tasks+=(:checkNative) ;;
             audit-style) tasks+=(auditStyle -Parc.style.strict=true) ;;
             *) echo "Unknown Arc source check: $check" >&2; exit 2 ;;
