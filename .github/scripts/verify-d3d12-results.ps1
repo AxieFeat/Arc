@@ -18,13 +18,18 @@ function Read-TestReport([string]$Path, [string]$Root) {
         $document.XmlResolver = $null
         $document.Load($reader)
         foreach ($case in $document.SelectNodes('//testcase')) {
+            $class = $case.GetAttribute('classname')
+            $suite = $case.ParentNode.GetAttribute('name')
             $name = $case.GetAttribute('name')
-            if ($name -cmatch '^[A-Za-z0-9_]+\(\)$') { $name = $name.Substring(0, $name.Length - 2) }
+            $shortClass = ($class -split '\.')[-1]
+            $desktop = $suite -ceq "$shortClass[desktop]" -and $name -cmatch '^[A-Za-z0-9_]+\(\)\[desktop\]$'
+            if ($desktop) { $name = $name.Substring(0, $name.Length - '()[desktop]'.Length) }
             $output = @($case.SelectNodes('system-out') | ForEach-Object { $_.InnerText }) +
                 @($case.ParentNode.SelectNodes('system-out') | ForEach-Object { $_.InnerText })
             [pscustomobject]@{
-                class = $case.GetAttribute('classname')
+                class = $class
                 name = $name
+                desktop = $desktop
                 denied = $case.SelectNodes('skipped|failure|error').Count -ne 0
                 output = $output -join [Environment]::NewLine
                 report = [IO.Path]::GetRelativePath($root, $Path).Replace('\','/')
@@ -58,7 +63,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
         foreach ($class in $expected[$module].Keys) {
             foreach ($method in $expected[$module][$class]) {
                 $rows = @($cases | Where-Object { $_.class -ceq $class -and $_.name -ceq $method })
-                if ($rows.Count -ne 1 -or $rows[0].denied) { throw "Missing, duplicated, skipped or failed actual test: $class.$method" }
+                if ($rows.Count -ne 1 -or !$rows[0].desktop -or $rows[0].denied) { throw "Missing, duplicated, skipped or failed actual test: $class.$method" }
                 $row = $rows[0]
                 $qualified.Add([ordered]@{ class = $class; method = $method; report = $row.report; sha256 = Sha (Join-Path $root $row.report) })
                 if ($class -ceq 'arc.d3d12.BridgeLifecycleTest') {

@@ -25,14 +25,15 @@ function Write-FixtureText([string]$Relative, [string]$Text) {
 }
 
 function Suite([string]$Class, [string[]]$Names, [string]$Output = '') {
-    $rows = @($Names | ForEach-Object { '<testcase classname="' + $Class + '" name="' + $_ + '"/>' })
-    '<testsuite>' + ($rows -join [Environment]::NewLine) + '<system-out>' + $Output + '</system-out></testsuite>'
+    $shortClass = ($Class -split '\.')[-1]
+    $rows = @($Names | ForEach-Object { '<testcase classname="' + $Class + '" name="' + $_ + '()[desktop]"/>' })
+    '<testsuite name="' + $shortClass + '[desktop]">' + ($rows -join [Environment]::NewLine) + '<system-out>' + $Output + '</system-out></testsuite>'
 }
 
 function Write-PositiveFixture {
     Write-FixtureText $common (Suite 'arc.d3d.D3dLibraryCacheTest' @('oneSuccessfulLoadPerBackend','retriesFailedLoad',
         'concurrentLoadIsDeduplicated','retriesAfterRecursiveLoad'))
-    Write-FixtureText $ffm (Suite 'arc.d3d12.RayFeatureBindingTest' @('preservesZeroAndCapabilityBits()','rejectsFailureAndNoOutput',
+    Write-FixtureText $ffm (Suite 'arc.d3d12.RayFeatureBindingTest' @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput',
         'rejectsInvalidExports'))
     # Synthetic bytes and synthetic objdump text exercise only the acceptance logic; no actual native proof is created.
     Write-FixtureText $dll 'synthetic-only, not a PE DLL'
@@ -74,13 +75,19 @@ if ($accepted.requiredTests.Count -ne 8 -or $accepted.dll.sha256 -cne $accepted.
     throw 'The complete synthetic fixture was not accepted correctly.'
 }
 Reject 'missing FFM test' 'Missing, duplicated, skipped or failed actual test' {
-    Mutate $ffm '<testcase classname="arc.d3d12.RayFeatureBindingTest" name="rejectsInvalidExports"/>' ''
+    Mutate $ffm '<testcase classname="arc.d3d12.RayFeatureBindingTest" name="rejectsInvalidExports()[desktop]"/>' ''
 }
 Reject 'skipped FFM test' 'Missing, duplicated, skipped or failed actual test' {
-    Mutate $ffm 'name="rejectsInvalidExports"/>' 'name="rejectsInvalidExports"><skipped/></testcase>'
+    Mutate $ffm 'name="rejectsInvalidExports()[desktop]"/>' 'name="rejectsInvalidExports()[desktop]"><skipped/></testcase>'
 }
 Reject 'duplicate FFM test' 'Missing, duplicated, skipped or failed actual test' {
-    Mutate $ffm '<system-out>' '<testcase classname="arc.d3d12.RayFeatureBindingTest" name="rejectsInvalidExports"/><system-out>'
+    Mutate $ffm '<system-out>' '<testcase classname="arc.d3d12.RayFeatureBindingTest" name="rejectsInvalidExports()[desktop]"/><system-out>'
+}
+Reject 'wrong KMP suite' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ffm 'RayFeatureBindingTest[desktop]' 'RayFeatureBindingTest[wasmJs]'
+}
+Reject 'wrong KMP test target' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ffm 'rejectsInvalidExports()[desktop]' 'rejectsInvalidExports()[jvm]'
 }
 Reject 'missing loaded resource marker' 'did not report completed native owner controls' {
     Mutate $owner 'D3D12_PANAMA_LOADED_RESOURCE_SHA256=' 'SYNTHETIC_IGNORED='
@@ -105,4 +112,4 @@ Reject 'wrong PE architecture' 'not Windows x64 PE' {
     Write-FixtureText "$reports/dll-format.txt" 'fixture.dll: file format pei-i386'
 }
 if (Test-Path -LiteralPath (Join-Path $fixture "$reports/qualification.json")) { throw 'Synthetic controls must not write a real qualification receipt.' }
-Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 10 synthetic rejection controls passed; no actual qualification receipt written.'
+Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 12 synthetic rejection controls passed; no actual qualification receipt written.'
