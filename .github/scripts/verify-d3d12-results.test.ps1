@@ -45,9 +45,18 @@ function Write-PositiveFixture {
         'readInto','texture','draw','kernel','dispatch','storageImage','acceleration','rayProgram','trace','release') |
         ForEach-Object { "Java_arc_d3d12_Native_$_" }
     $names = @($names) + @('arc_d3d12_ray_features_v1')
-    $exports = '[Ordinal/Name Pointer] Table' + [Environment]::NewLine +
-        ((0..($names.Count - 1) | ForEach-Object { "    [ $_] $($names[$_])" }) -join [Environment]::NewLine)
-    Write-FixtureText "$reports/dll-exports.txt" $exports
+    $count = $names.Count.ToString('x8')
+    $addressRows = @(0..($names.Count - 1) | ForEach-Object {
+        "    [$_] +base[$($_ + 1)] $((0x1000 + $_ * 16).ToString('x8')) Export RVA"
+    })
+    $nameRows = @(0..($names.Count - 1) | ForEach-Object {
+        "    [$_] +base[$($_ + 1)] $($_.ToString('x4')) $($names[$_])"
+    })
+    $exports = @('Number in:', "    Export Address Table $count", "    [Name Pointer/Ordinal] Table $count", '',
+        'Export Address Table -- Ordinal Base 1', '    Ordinal Address Type') + $addressRows + @('',
+        '[Ordinal/Name Pointer] Table -- Ordinal Base 1', '    Ordinal Hint Name') + $nameRows + @('',
+        'The Function Table (interpreted .pdata section contents)')
+    Write-FixtureText "$reports/dll-exports.txt" ($exports -join [Environment]::NewLine)
     foreach ($name in @('jdk21.txt','jdk25.txt','compiler.txt')) { Write-FixtureText "$reports/$name" 'synthetic toolchain marker' }
 }
 
@@ -96,14 +105,42 @@ Reject 'different actual DLL bytes' 'differs from the actual generated DLL' {
     Write-FixtureText $dll 'different synthetic-only bytes'
 }
 Reject 'old JNI route still exported' 'obsolete JNI exclusion' {
-    Mutate "$reports/dll-exports.txt" 'arc_d3d12_ray_features_v1' ("arc_d3d12_ray_features_v1" + [Environment]::NewLine +
-        '    [ 99] Java_arc_d3d12_Native_rayFeatures')
+    Mutate "$reports/dll-exports.txt" 'arc_d3d12_ray_features_v1' 'Java_arc_d3d12_Native_rayFeatures'
 }
 Reject 'missing Panama export' 'obsolete JNI exclusion' {
     Mutate "$reports/dll-exports.txt" 'arc_d3d12_ray_features_v1' 'unrelated_synthetic_export'
 }
 Reject 'missing retained JNI export' 'Missing unchanged D3D12 JNI export' {
     Mutate "$reports/dll-exports.txt" 'Java_arc_d3d12_Native_storageImage' 'wrong_synthetic_export'
+}
+Reject 'wrong adjusted PE ordinal' 'Invalid or duplicate PE ordinal' {
+    Mutate "$reports/dll-exports.txt" '[22] +base[23] 0016 arc_d3d12_ray_features_v1' '[22] +base[24] 0016 arc_d3d12_ray_features_v1'
+}
+Reject 'duplicate PE ordinal' 'Invalid or duplicate PE ordinal' {
+    Mutate "$reports/dll-exports.txt" '[22] +base[23] 0016 arc_d3d12_ray_features_v1' '[21] +base[22] 0016 arc_d3d12_ray_features_v1'
+}
+Reject 'duplicate PE name' 'Invalid or duplicate actual PE export name or hint' {
+    Mutate "$reports/dll-exports.txt" 'arc_d3d12_ray_features_v1' 'Java_arc_d3d12_Native_createDevice'
+}
+Reject 'duplicate PE hint' 'Invalid or duplicate actual PE export name or hint' {
+    Mutate "$reports/dll-exports.txt" '0016 arc_d3d12_ray_features_v1' '0015 arc_d3d12_ray_features_v1'
+}
+Reject 'null direct PE export' 'Null actual PE export RVA' {
+    Mutate "$reports/dll-exports.txt" '00001000 Export RVA' '00000000 Export RVA'
+}
+Reject 'forwarded not direct PE export' 'Malformed or excessive actual PE row' {
+    Mutate "$reports/dll-exports.txt" '00001000 Export RVA' '00001000 Forwarder RVA -- unrelated.fixture'
+}
+Reject 'mismatched PE export count' 'Invalid actual PE export table counts' {
+    Mutate "$reports/dll-exports.txt" '[Name Pointer/Ordinal] Table 00000017' '[Name Pointer/Ordinal] Table 00000016'
+}
+Reject 'duplicate actual export table' 'Missing or duplicate actual PE table' {
+    Mutate "$reports/dll-exports.txt" 'The Function Table (interpreted .pdata section contents)' '[Ordinal/Name Pointer] Table -- Ordinal Base 1'
+}
+Reject 'missing export inside actual table cannot be forged outside' 'obsolete JNI exclusion' {
+    Mutate "$reports/dll-exports.txt" 'arc_d3d12_ray_features_v1' 'unrelated_synthetic_export'
+    Mutate "$reports/dll-exports.txt" 'The Function Table (interpreted .pdata section contents)' ('The Function Table (interpreted .pdata section contents)' +
+        [Environment]::NewLine + '    [22] +base[23] 0016 arc_d3d12_ray_features_v1')
 }
 Reject 'missing compiled native fixture' 'Missing actual compiled ray feature native fixture' {
     Write-FixtureText $nativeFixture ''
@@ -112,4 +149,4 @@ Reject 'wrong PE architecture' 'not Windows x64 PE' {
     Write-FixtureText "$reports/dll-format.txt" 'fixture.dll: file format pei-i386'
 }
 if (Test-Path -LiteralPath (Join-Path $fixture "$reports/qualification.json")) { throw 'Synthetic controls must not write a real qualification receipt.' }
-Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 12 synthetic rejection controls passed; no actual qualification receipt written.'
+Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 21 synthetic rejection controls passed; no actual qualification receipt written.'

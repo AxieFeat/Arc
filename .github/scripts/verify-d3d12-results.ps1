@@ -38,6 +38,61 @@ function Read-TestReport([string]$Path, [string]$Root) {
     } finally { $reader.Dispose() }
 }
 
+function Read-PeTable([string]$Dump, [string]$Title, [string]$Columns, [string]$Row, [int]$Count) {
+    $escaped = [regex]::Escape($Title)
+    $headers = [regex]::Matches($Dump, "(?m)^$escaped(?:[ \t].*)?\r?$")
+    if ($headers.Count -ne 1) { throw "Missing or duplicate actual PE table: $Title" }
+    $header = $headers[0]
+    $base = [regex]::Match($header.Value, "^$escaped -- Ordinal Base ([0-9]{1,5})\r?$")
+    if (!$base.Success) { throw "Unexpected actual PE table header: $Title" }
+    $ordinalBase = [int]$base.Groups[1].Value
+    if ($ordinalBase -lt 1 -or $ordinalBase + $Count -gt 65536) { throw 'Invalid PE ordinal base.' }
+    $lines = $Dump.Substring($header.Index) -split '\r?\n'
+    if ($lines.Count -lt 3 -or $lines[1] -cnotmatch $Columns) { throw "Unexpected actual PE table columns: $Title" }
+    $entries = [Collections.Generic.List[object]]::new()
+    $indices = [Collections.Generic.HashSet[int]]::new()
+    for ($i = 2; $i -lt $lines.Count -and ![string]::IsNullOrWhiteSpace($lines[$i]); $i++) {
+        $match = [regex]::Match($lines[$i], $Row)
+        if (!$match.Success -or $entries.Count -ge $Count) { throw "Malformed or excessive actual PE row: $Title" }
+        $index = [int]$match.Groups[1].Value
+        $ordinal = [int]$match.Groups[2].Value
+        if ($index -ge $Count -or $ordinal -ne ($index + $ordinalBase) -or !$indices.Add($index)) {
+            throw "Invalid or duplicate PE ordinal: $Title"
+        }
+        $entries.Add($match)
+    }
+    if ($entries.Count -ne $Count -or $i -ge $lines.Count) { throw "Incomplete actual PE table: $Title" }
+    return [pscustomobject]@{ ordinalBase = $ordinalBase; entries = $entries.ToArray() }
+}
+
+function Read-NamedPeExports([string]$Dump) {
+    $numbers = [regex]::Matches($Dump, '(?m)^Number in:[ \t]*\r?\n[ \t]+Export Address Table[ \t]+([0-9a-fA-F]{8})[ \t]*\r?\n[ \t]+\[Name Pointer/Ordinal\] Table[ \t]+([0-9a-fA-F]{8})[ \t]*\r?$')
+    if ($numbers.Count -ne 1) { throw 'Missing or duplicate actual PE export table counts.' }
+    $addresses = [Convert]::ToUInt32($numbers[0].Groups[1].Value,16)
+    $names = [Convert]::ToUInt32($numbers[0].Groups[2].Value,16)
+    if ($addresses -ne $names -or $names -lt 1 -or $names -gt 4096) { throw 'Invalid actual PE export table counts.' }
+
+    # The reviewed UCRT64 objdump names both the ordinal index and its adjusted base, followed by the RVA or hint.
+    # Parse only the two actual table bodies; unrelated addresses, symbols or text elsewhere cannot stand in for exports.
+    $prefix = '^[ \t]*\[[ \t]*([0-9]{1,5})\][ \t]+\+base\[[ \t]*([0-9]{1,5})\][ \t]+'
+    $addressTable = Read-PeTable $Dump 'Export Address Table' '^[ \t]*Ordinal[ \t]+Address[ \t]+Type[ \t]*$' ($prefix + '([0-9a-fA-F]{8})[ \t]+Export RVA[ \t]*$') $addresses
+    $nameTable = Read-PeTable $Dump '[Ordinal/Name Pointer] Table' '^[ \t]*Ordinal[ \t]+Hint[ \t]+Name[ \t]*$' ($prefix + '([0-9a-fA-F]{4})[ \t]+([A-Za-z_][A-Za-z0-9_@$?]*)[ \t]*$') $names
+    if ($addressTable.ordinalBase -ne $nameTable.ordinalBase) { throw 'Inconsistent actual PE ordinal bases.' }
+    foreach ($entry in $addressTable.entries) {
+        if ([Convert]::ToUInt32($entry.Groups[3].Value,16) -eq 0) { throw 'Null actual PE export RVA.' }
+    }
+    $exports = [Collections.Generic.List[string]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $hints = [Collections.Generic.HashSet[int]]::new()
+    foreach ($entry in $nameTable.entries) {
+        $hint = [Convert]::ToInt32($entry.Groups[3].Value,16)
+        $name = $entry.Groups[4].Value
+        if ($hint -ge $names -or !$hints.Add($hint) -or !$seen.Add($name)) { throw 'Invalid or duplicate actual PE export name or hint.' }
+        $exports.Add($name)
+    }
+    return $exports.ToArray()
+}
+
 function Read-D3d12Qualification([string]$Root, [string]$Source) {
     $evidence = Join-Path $root 'build\verification\windows-d3d12'
     # Exact current positive test identities; a test task/report merely existing is not a pass.
@@ -91,9 +146,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
     $format = Get-Content -LiteralPath $formatPath -Raw
     if ($format -notmatch 'file format\s+pei-x86-64\b') { throw 'The D3D12 output is not Windows x64 PE.' }
     $dump = Get-Content -LiteralPath $exportPath -Raw
-    if ($dump -notmatch '\[Ordinal/Name Pointer\] Table') { throw 'Missing actual PE export table in objdump evidence.' }
-    $exports = @([regex]::Matches($dump, '(?m)^\s*\[\s*\d+\]\s+([A-Za-z_][A-Za-z0-9_@$?]*)\s*$') |
-        ForEach-Object { $_.Groups[1].Value })
+    $exports = @(Read-NamedPeExports $dump)
     if ($exports -cnotcontains 'arc_d3d12_ray_features_v1' -or $exports -ccontains 'Java_arc_d3d12_Native_rayFeatures') {
         throw 'The exact versioned FFM ray export or obsolete JNI exclusion is incorrect.'
     }
@@ -102,6 +155,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
     foreach ($method in $remainingJni) {
         if ($exports -cnotcontains "Java_arc_d3d12_Native_$method") { throw "Missing unchanged D3D12 JNI export: $method" }
     }
+    if ($exports.Count -ne ($remainingJni.Count + 1)) { throw 'Unexpected additional D3D12 PE export.' }
 
     $files = [ordered]@{}
     foreach ($name in @('jdk21.txt','jdk25.txt','compiler.txt','dll-format.txt','dll-exports.txt')) {
