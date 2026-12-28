@@ -8,6 +8,7 @@ import org.lwjgl.openal.AL10.AL_LOOPING
 import org.lwjgl.openal.AL10.AL_NO_ERROR
 import org.lwjgl.openal.AL10.AL_PITCH
 import org.lwjgl.openal.AL10.AL_POSITION
+import org.lwjgl.openal.AL10.AL_SOURCE_RELATIVE
 import org.lwjgl.openal.AL10.AL_SOURCE_STATE
 import org.lwjgl.openal.AL10.AL_STOPPED
 import org.lwjgl.openal.AL10.AL_TRUE
@@ -25,7 +26,7 @@ import org.lwjgl.system.MemoryStack
 import org.lwjgl.system.MemoryUtil.memGetInt
 import java.nio.ShortBuffer
 
-internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) : Sound {
+internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) : SpatialSound {
 
     private var samples: AlSoundBuffer? = null
     private var source = 0
@@ -66,6 +67,20 @@ internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) 
                 if (field == value) return
                 if (source != 0) {
                     alSourcef(source, AL_PITCH, value)
+                    checkError()
+                }
+                field = value
+            }
+        }
+
+    @Volatile
+    override var space = SoundSpace.WORLD
+        set(value) {
+            synchronized(AlSoundEngine) {
+                checkOpen()
+                if (field == value) return
+                if (source != 0) {
+                    alSourcei(source, AL_SOURCE_RELATIVE, if (value == SoundSpace.LISTENER_RELATIVE) AL_TRUE else AL_FALSE)
                     checkError()
                 }
                 field = value
@@ -170,6 +185,7 @@ internal class AlSound private constructor(acquireSamples: () -> AlSoundBuffer) 
         check(handle != 0) { "OpenAL source allocation failed: ${alGetError()}" }
         try {
             alSourcei(handle, AL_BUFFER, checkOpen().id)
+            if (space == SoundSpace.LISTENER_RELATIVE) alSourcei(handle, AL_SOURCE_RELATIVE, AL_TRUE)
             if (volume != 1f) alSourcef(handle, AL_GAIN, volume)
             if (pitch != 1f) alSourcef(handle, AL_PITCH, pitch)
             if (position != Vector3F.ZERO) alSource3f(handle, AL_POSITION, position.x, position.y, position.z)
