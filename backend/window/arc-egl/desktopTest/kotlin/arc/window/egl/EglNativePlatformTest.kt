@@ -10,7 +10,7 @@ private const val UNSIGNED_INT_OVERFLOW = 0x100000000L
 class EglNativePlatformTest {
 
     @Test
-    fun preservesNonMacHandlesWithoutLoadingTheLibrary() {
+    fun preservesNonMacHandles() {
         for (platform in listOf(EglNativePlatform.WINDOWS, EglNativePlatform.LINUX)) {
             for (handle in listOf(0L, 1L, -1L, Long.MIN_VALUE)) {
                 assertEquals(handle, platform.resolveLayer(handle) { error("Unexpected native library load") })
@@ -23,7 +23,7 @@ class EglNativePlatformTest {
     }
 
     @Test
-    fun requiresNonNullMacInputAndResult() {
+    fun rejectsNullMacInputAndResult() {
         val mac = EglNativePlatform.MACOS
         assertThrows(IllegalArgumentException::class.java) {
             mac.resolveLayer(0L) { error("Unexpected null native call") }
@@ -36,7 +36,7 @@ class EglNativePlatformTest {
     }
 
     @Test
-    fun selectsOnlySupportedHostsAndMacArchitectures() {
+    fun selectsSupportedHostsAndArch() {
         assertEquals(EglNativePlatform.MACOS, EglNativePlatform.fromOsName("Mac OS X"))
         assertEquals(EglNativePlatform.MACOS, EglNativePlatform.fromOsName("Darwin"))
         assertEquals(EglNativePlatform.WINDOWS, EglNativePlatform.fromOsName("Windows 11"))
@@ -50,7 +50,7 @@ class EglNativePlatformTest {
     }
 
     @Test
-    fun convertsUnsignedWordsWithoutTruncation() {
+    fun validatesUnsignedWords() {
         assertEquals(EglNativeWord.WORD32, EglNativeWord.forPointerWidth(4L))
         assertEquals(EglNativeWord.WORD64, EglNativeWord.forPointerWidth(8L))
         assertThrows(UnsupportedOperationException::class.java) { EglNativeWord.forPointerWidth(16L) }

@@ -23,7 +23,9 @@ internal class EglNativeBinding private constructor(
                 EglNativeWord.widen(handle.invokeWithArguments(argument) as Int)
             }
 
-            EglNativeWord.WORD64 -> handle.invokeWithArguments(windowPtr) as Long
+            EglNativeWord.WORD64 -> {
+                handle.invokeWithArguments(windowPtr) as Long
+            }
         }
     }
 

@@ -15,7 +15,9 @@ internal enum class EglNativePlatform {
                 layer
             }
 
-            WINDOWS, LINUX -> windowPtr
+            WINDOWS, LINUX -> {
+                windowPtr
+            }
         }
     }
 

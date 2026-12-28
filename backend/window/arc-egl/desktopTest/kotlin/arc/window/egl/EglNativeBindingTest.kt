@@ -18,7 +18,7 @@ private const val TEST_TIMEOUT_SECONDS = 5L
 class EglNativeBindingTest {
 
     @Test
-    fun roundTripsNativeWidthAndRejectsUseAfterClose() {
+    fun roundTripsAndRejectsClosed() {
         val binding = EglNativeBinding.open(fixture("stub"))
         binding.use {
             val boundary = if (ValueLayout.ADDRESS.byteSize() == Long.SIZE_BYTES.toLong()) Long.MIN_VALUE else 0x80000000L
@@ -31,7 +31,7 @@ class EglNativeBindingTest {
     }
 
     @Test
-    fun rejectsMissingLibraryAndAbsentAbiSymbol(@TempDir directory: Path) {
+    fun rejectsInvalidLibraries(@TempDir directory: Path) {
         assertThrows(IllegalArgumentException::class.java) { EglNativeBinding.open(Path.of("relative-library")) }
         assertThrows(IllegalArgumentException::class.java) { EglNativeBinding.open(directory.resolve("missing")) }
         assertThrows(IllegalArgumentException::class.java) { EglNativeBinding.open(directory) }
@@ -44,7 +44,7 @@ class EglNativeBindingTest {
     }
 
     @Test
-    fun loadsActualPackagedMacLibraryAndRejectsInvalidCallsBeforeDereference() {
+    fun guardsPackagedMacCalls() {
         assumeTrue(EglNativePlatform.fromOsName(System.getProperty("os.name")) == EglNativePlatform.MACOS)
         val input = checkNotNull(javaClass.getResourceAsStream("/macos-universal/libArcEGLBridge.dylib"))
         EglNativeLibrary.openResource(input).use { binding ->
