@@ -1,0 +1,3 @@
+# Keep the raw float pair witness within the established naming limit
+
+Published Detekt run #249, job 161568776288, on 5c21d686 reported one remaining finding at PanamaBridgeTest.kt:57:9: the new test name exceeded 30 characters. Rename it to clearPairPreservesRawWords (26 characters) and update the exact required JUnit identity in the Windows receipt verifier. The signed-zero and noncanonical quiet-NaN assertions, grouped native calls and actual no-device clear witness are unchanged. No policy suppression, compile or native test run locally; the hosted retry must verify the result independently.

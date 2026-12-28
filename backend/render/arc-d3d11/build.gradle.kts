@@ -18,7 +18,10 @@ kotlin {
     }
 }
 
-tasks.withType<Test>().configureEach { useJUnitPlatform() }
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
 
 apply(from = "../d3d.gradle.kts")
 apply(from = "../d3d-tests.gradle.kts")

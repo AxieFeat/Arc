@@ -246,6 +246,11 @@ fun JavaExec.configureSample(backend: String, sample: String = sampleId, window:
     systemProperty("arc.window", window)
     systemProperty("arc.application", backend)
     systemProperty("arc.d3d11.maxFeatureLevel", providers.gradleProperty("arc.d3d11.maxFeatureLevel").getOrElse("11.1"))
+    // Native access is granted to the actual selected D3D11 sample JVM, not the Gradle daemon.
+    if (backend == "d3d11" && providers.gradleProperty("arc.d3d11.panama").orNull == "true") {
+        systemProperty("arc.d3d11.panama", true)
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
+    }
     systemProperty("arc.d3d12.gpuValidation", providers.gradleProperty("arc.d3d12.gpuValidation").getOrElse("false"))
     systemProperty("arc.d3d.debug", providers.gradleProperty("arc.d3d.debug").getOrElse("false"))
     systemProperty("arc.vulkan.validation", providers.gradleProperty("arc.vulkan.validation").getOrElse("false"))

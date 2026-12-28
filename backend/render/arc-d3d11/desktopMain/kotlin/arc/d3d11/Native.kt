@@ -5,17 +5,7 @@ import java.nio.ByteBuffer
 
 internal object Native : D3dBridge {
 
-    @Suppress("MagicNumber") // Numeric slots match the Direct3D bridge and shader layout.
-    override fun open(hwnd: Long, debug: Boolean): String {
-        val limit = when (val value = System.getProperty("arc.d3d11.maxFeatureLevel", "11.1")) {
-            "11.1" -> 0xb100
-            "11.0" -> 0xb000
-            "10.1" -> 0xa100
-            "10.0" -> 0xa000
-            else -> error("Unsupported Direct3D 11 feature level $value")
-        }
-        return createDevice(hwnd, debug, limit)
-    }
+    override fun open(hwnd: Long, debug: Boolean): String = createDevice(hwnd, debug, featureLevelLimit())
 
     private external fun createDevice(hwnd: Long, debug: Boolean, limit: Int): String
     external override fun downlevel(): Boolean
