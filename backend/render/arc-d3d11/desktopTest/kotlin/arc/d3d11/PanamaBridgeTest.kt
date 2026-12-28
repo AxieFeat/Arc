@@ -19,23 +19,23 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 class PanamaBridgeTest {
 
     @Test
-    fun selectsOnlyExplicitTransitionProfile() {
+    fun selectsExplicitProfile() {
         assertSame(Native, selectD3d11Bridge(false))
         assertSame(PanamaBridge, selectD3d11Bridge(true))
     }
 
     @Test
-    fun directUploadUsesExactSlicedCapacityWithoutChangingCallerCursor() {
-        val storage = ByteBuffer.allocateDirect(12)
+    fun usesSliceCapacityAndCursor() {
+        val storage = ByteBuffer.allocateDirect(SOURCE_BYTES)
         repeat(storage.capacity()) { index -> storage.put(index, index.toByte()) }
-        val slice = storage.slice(3, 5)
+        val slice = storage.slice(SLICE_START, SLICE_BYTES)
         slice.position(1)
         slice.limit(4)
 
         val segment = directUploadSegment(slice)
         assertTrue(segment.isNative)
-        assertEquals(5L, segment.byteSize())
-        assertContentEquals(byteArrayOf(3, 4, 5, 6, 7), segment.toArray(JAVA_BYTE))
+        assertEquals(SLICE_BYTES.toLong(), segment.byteSize())
+        assertContentEquals(ByteArray(SLICE_BYTES) { (SLICE_START + it).toByte() }, segment.toArray(JAVA_BYTE))
         assertEquals(1, slice.position())
         assertEquals(4, slice.limit())
         assertFailsWith<IllegalStateException> { directUploadSegment(ByteBuffer.allocate(4)) }
@@ -43,16 +43,16 @@ class PanamaBridgeTest {
     }
 
     @Test
-    fun emptyReadIntoAndInvalidDestinationAreResolvedBeforeNativeAccess() {
+    fun validatesReadBeforeAccess() {
         val destination = byteArrayOf(1, 2, 3, 4)
-        PanamaBridge.readInto(123, 0, destination, destination.size, 0)
-        assertFailsWith<IllegalStateException> { PanamaBridge.readInto(123, -1, destination, 0, 0) }
-        assertFailsWith<IllegalStateException> { PanamaBridge.readInto(123, 0, destination, Int.MAX_VALUE, 2) }
+        PanamaBridge.readInto(INVALID_BUFFER, 0, destination, destination.size, 0)
+        assertFailsWith<IllegalStateException> { PanamaBridge.readInto(INVALID_BUFFER, -1, destination, 0, 0) }
+        assertFailsWith<IllegalStateException> { PanamaBridge.readInto(INVALID_BUFFER, 0, destination, Int.MAX_VALUE, 2) }
         assertContentEquals(byteArrayOf(1, 2, 3, 4), destination)
     }
 
     @Test
-    fun virtualThreadsAreRejectedBeforeNativeAccess() {
+    fun rejectsVirtualThreads() {
         val failure = AtomicReference<Throwable?>()
         Thread.ofVirtual().start {
             failure.set(runCatching { PanamaBridge.close() }.exceptionOrNull())
@@ -62,35 +62,36 @@ class PanamaBridgeTest {
     }
 
     @Test
-    fun actualWindowsExportsRejectAnInvalidWindowWithoutGpu() {
+    fun actualInvalidWindowNoGpu() {
         requireWindowsX64()
-        D3dDriver("d3d11", PanamaBridge).loadLibrary()
+        D3dDriver(D3D11, PanamaBridge).loadLibrary()
         repeat(2) {
             val invalidWindow = assertFailsWith<IllegalStateException> { PanamaBridge.open(0L, false) }
             assertTrue("HWND failed, HRESULT 0x80070006" in invalidWindow.message.orEmpty())
             val noDevice = assertFailsWith<IllegalStateException> { PanamaBridge.downlevel() }
             assertTrue("No active Direct3D device" in noDevice.message.orEmpty())
-            assertFailsWith<IllegalStateException> { PanamaBridge.ready(123) }
+            assertFailsWith<IllegalStateException> { PanamaBridge.ready(INVALID_BUFFER) }
 
-            val destination = byteArrayOf(7, 8, 9)
-            assertFailsWith<IllegalStateException> { PanamaBridge.readInto(123, 0, destination, 1, 1) }
-            assertContentEquals(byteArrayOf(7, 8, 9), destination)
+            val destination = ByteArray(3) { (READ_SENTINEL_START + it).toByte() }
+            val expected = destination.copyOf()
+            assertFailsWith<IllegalStateException> { PanamaBridge.readInto(INVALID_BUFFER, 0, destination, 1, 1) }
+            assertContentEquals(expected, destination)
             PanamaBridge.close()
         }
     }
 
     @Test
-    fun actualWindowsStatusAndDiagnosticsAreSeparateFromBooleanOutput() {
+    fun actualStatusAndBooleanOutput() {
         requireWindowsX64()
-        D3dDriver("d3d11", Native).loadLibrary()
+        D3dDriver(D3D11, Native).loadLibrary()
         val bindings = PanamaBindings(SymbolLookup.loaderLookup())
         Arena.ofConfined().use { arena ->
             val output = arena.allocate(JAVA_INT)
-            val capacity = 1024
+            val capacity = DIAGNOSTIC_CAPACITY
             val diagnostic = arena.allocate(capacity.toLong())
-            output.set(JAVA_INT, 0, 77)
+            output.set(JAVA_INT, 0, UNWRITTEN_RESULT)
             assertEquals(1, bindings.downlevel(output))
-            assertEquals(77, output.get(JAVA_INT, 0))
+            assertEquals(UNWRITTEN_RESULT, output.get(JAVA_INT, 0))
             assertEquals(0, bindings.lastError(diagnostic, capacity))
             assertTrue("No active Direct3D device" in diagnostic.getString(0))
             assertEquals(0, bindings.close())
@@ -101,5 +102,17 @@ class PanamaBridgeTest {
 
     private fun requireWindowsX64() {
         assumeTrue(System.getProperty("os.name").startsWith("Windows") && System.getProperty("os.arch") in setOf("amd64", "x86_64"))
+    }
+
+    private companion object {
+
+        const val D3D11 = "d3d11"
+        const val SOURCE_BYTES = 12
+        const val SLICE_START = 3
+        const val SLICE_BYTES = 5
+        const val INVALID_BUFFER = 123
+        const val READ_SENTINEL_START = 7
+        const val DIAGNOSTIC_CAPACITY = 1024
+        const val UNWRITTEN_RESULT = 77
     }
 }
