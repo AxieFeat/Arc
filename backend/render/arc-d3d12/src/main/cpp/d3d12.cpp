@@ -1,5 +1,6 @@
 #include "commands.hpp"
 #include "sampledDescriptor.hpp"
+#include "readbackReady.hpp"
 #include "rasterPipelines.hpp"
 
 struct Texture {
@@ -184,7 +185,10 @@ struct Device : Rays {
     }
 
     bool ready(UINT id) {
-        return fence->GetCompletedValue() >= buffers.at(id).lastWrite;
+        const auto lastWrite = buffers.at(id).lastWrite;
+        return readbackReady(fence->GetCompletedValue(), lastWrite, [this] {
+            check(device->GetDeviceRemovedReason(), "D3D12 device removed");
+        });
     }
 
     template<class Copy>
@@ -428,6 +432,14 @@ struct Device : Rays {
 #define ARC_METHOD(name) Java_arc_d3d12_Native_##name
 #include "bridge.hpp"
 #include "dxr.hpp"
+#include "readyBridge.hpp"
+
+extern "C" __declspec(dllexport) std::int32_t arc_d3d12_ready_v1(
+        std::int32_t id, std::int32_t* output, char* error, std::int32_t capacity) noexcept {
+    return static_cast<std::int32_t>(readyBridge::query(id, output, error, capacity, [](std::uint32_t buffer) {
+        return gpu().ready(buffer);
+    }));
+}
 
 JNI_CALL(jstring, createDevice, jlong hwnd, jboolean debug, jboolean validation) {
     return openDevice(env, hwnd, debug, validation);

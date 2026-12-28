@@ -61,6 +61,10 @@ class BridgeLifecycleTest {
     }
 
     private fun assertNoOwner() {
+        val original = assertFailsWith<IllegalStateException> { Native.ready(1) }
+        val optedIn = assertFailsWith<IllegalStateException> { selectD3d12Bridge(true).ready(1) }
+        assertEquals(NO_OWNER, original.message)
+        assertEquals(original.message, optedIn.message)
         val failure = assertFailsWith<IllegalStateException> { Native.rayFeatures() }
         assertEquals(NO_OWNER, failure.message)
     }
