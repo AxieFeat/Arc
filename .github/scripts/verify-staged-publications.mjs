@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Inspect the same Gradle module metadata that consumers resolve. Never fetch files from outside staging.
-export function verifyStagedPublications(repository, version) {
+// Inspect the staged metadata and payloads that consumers resolve. The optional native reference is explicit.
+export function verifyStagedPublications(repository, version, eglBridge) {
     if (!version || /[\\/\r\n]/.test(version) || version === '.' || version === '..') {
         throw new Error(`Invalid publication version: ${version}`);
     }
@@ -58,10 +59,29 @@ export function verifyStagedPublications(repository, version) {
             throw new Error(`${jar} does not contain a nonempty ${name}`);
         }
     }
+
+    if (eglBridge !== undefined) {
+        if (!modules.has('arc-egl') || !modules.has('arc-egl-desktop')) throw new Error('Missing staged EGL publication');
+        const id = 'arc-egl-desktop';
+        const jar = checkedFile(join(group, id, version), `${id}-${version}.jar`);
+        const name = 'macos-universal/libArcEGLBridge.dylib';
+        const expected = readFileSync(eglBridge);
+        if (!expected.length) throw new Error('Empty reviewed EGL bridge');
+        const entries = execFileSync('jar', ['--list', '--file', jar], { encoding: 'utf8' }).split(/\r?\n/);
+        if (entries.filter(entry => entry === name).length !== 1) throw new Error(`${jar} must contain exactly one ${name}`);
+        const directory = mkdtempSync(join(tmpdir(), 'arc-egl-staging-'));
+        try {
+            execFileSync('jar', ['--extract', '--file', jar, name], { cwd: directory });
+            const actual = readFileSync(join(directory, name));
+            if (!actual.equals(expected)) throw new Error(`${jar} does not contain the reviewed EGL bridge bytes`);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }
     return modules.size;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    const count = verifyStagedPublications(process.argv[2], process.argv[3]);
+    const count = verifyStagedPublications(process.argv[2], process.argv[3], process.argv[4]);
     console.log(`Validated ${count} staged Arc publications at ${process.argv[3]}`);
 }

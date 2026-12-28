@@ -71,3 +71,29 @@ test('requires the Windows bridge inside the actual published desktop JAR', t =>
     execFileSync('jar', ['--create', '--file', jar, '-C', resources, '.']);
     assert.equal(verifyStagedPublications(root, version), 3);
 });
+
+test('requires the exact reviewed universal EGL bridge inside the desktop JAR for FFM sources', t => {
+    const { root, module } = fixture(t);
+    module('arc-core', []);
+    module('arc-egl', []);
+    const prefix = module('arc-egl-desktop', []);
+    const jar = `${prefix}.jar`;
+    const resources = join(root, 'resources');
+    const folder = join(resources, 'macos-universal');
+    const native = join(folder, 'libArcEGLBridge.dylib');
+    const expected = join(root, 'reviewed.dylib');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(expected, 'reviewed native bytes');
+    execFileSync('jar', ['--create', '--file', jar, '-C', resources, '.']);
+    assert.throws(() => verifyStagedPublications(root, version, expected), /must contain exactly one/);
+    // Historical sources can still be verified without the new optional ABI requirement.
+    assert.equal(verifyStagedPublications(root, version), 3);
+    writeFileSync(native, 'incorrect native bytes');
+    execFileSync('jar', ['--create', '--file', jar, '-C', resources, '.']);
+    assert.throws(() => verifyStagedPublications(root, version, expected), /reviewed EGL bridge bytes/);
+    writeFileSync(native, 'reviewed native bytes');
+    execFileSync('jar', ['--create', '--file', jar, '-C', resources, '.']);
+    assert.equal(verifyStagedPublications(root, version, expected), 3);
+    writeFileSync(expected, '');
+    assert.throws(() => verifyStagedPublications(root, version, expected), /Empty reviewed EGL bridge/);
+});
