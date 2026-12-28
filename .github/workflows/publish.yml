@@ -145,7 +145,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace "-Dmaven.repo.local=$repository" "-PpublishingVersion=$version" \
             -Parc.egl.requirePackagedNative=true :arc-egl:verifyEglBridge :arc-egl:publishToMavenLocal
           bridge="$PWD/backend/window/arc-egl/build/generated/native/macos-universal/libArcEGLBridge.dylib"
-          lipo -verify_arch arm64 x86_64 "$bridge"
+          lipo "$bridge" -verify_arch arm64 x86_64
           for architecture in arm64 x86_64; do
             nm -arch "$architecture" -gU "$bridge" | grep -Eq ' _arc_egl_get_native_layer_v1$'
           done

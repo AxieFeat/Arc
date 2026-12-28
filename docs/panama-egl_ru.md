@@ -77,7 +77,7 @@ Windows/Linux. Общая задача `checkNative` включает эти п�
 
 ```sh
 ./gradlew -PpublishingVersion=1.0-layout-SNAPSHOT -Parc.egl.requirePackagedNative=true :arc-egl:verifyEglBridge :arc-egl:publishToMavenLocal
-lipo -verify_arch arm64 x86_64 backend/window/arc-egl/build/generated/native/macos-universal/libArcEGLBridge.dylib
+lipo backend/window/arc-egl/build/generated/native/macos-universal/libArcEGLBridge.dylib -verify_arch arm64 x86_64
 ```
 
 CI macOS выполняет аналогичный изолированный локальный Maven publish,
