@@ -6,6 +6,8 @@ import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout.JAVA_BYTE
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -98,6 +100,14 @@ class PanamaBridgeTest {
             assertEquals(0, bindings.lastError(diagnostic, capacity))
             assertEquals("", diagnostic.getString(0))
         }
+        reportBridgeResource()
+    }
+
+    private fun reportBridgeResource() {
+        // D3dDriver and D3dLibraries share the loader which extracts this absolute resource.
+        val input = checkNotNull(D3dDriver::class.java.getResourceAsStream("/windows-x64/arc-d3d11.dll"))
+        val hash = input.use { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(it.readBytes())) }
+        println("D3D11_PANAMA_LOADED_RESOURCE_SHA256=$hash")
     }
 
     private fun requireWindowsX64() {

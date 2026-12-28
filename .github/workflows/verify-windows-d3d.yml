@@ -1,0 +1,127 @@
+name: Verify Windows Direct3D 11 bridges (no GPU)
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - '.github/workflows/verify-windows-d3d.yml'
+      - 'verification/windows-d3d11/**'
+      - 'backend/render/arc-d3d-common/**'
+      - 'backend/render/arc-d3d11/**'
+      - 'backend/render/d3d.gradle.kts'
+      - 'backend/render/d3d-tests.gradle.kts'
+      - 'arc-native/src/main/cpp/d3d/**'
+      - 'arc-core/**'
+      - 'arc-common/**'
+      - 'build-logic/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew.bat'
+      - 'settings.gradle.kts'
+  pull_request:
+    paths:
+      - '.github/workflows/verify-windows-d3d.yml'
+      - 'verification/windows-d3d11/**'
+      - 'backend/render/arc-d3d-common/**'
+      - 'backend/render/arc-d3d11/**'
+      - 'backend/render/d3d.gradle.kts'
+      - 'backend/render/d3d-tests.gradle.kts'
+      - 'arc-native/src/main/cpp/d3d/**'
+      - 'arc-core/**'
+      - 'arc-common/**'
+      - 'build-logic/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'gradlew.bat'
+      - 'settings.gradle.kts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-d3d11-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  no-gpu:
+    name: Windows x64 native ABI and JVM fixtures
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: temurin
+          architecture: x64
+          cache: gradle
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Require exact checkout, wrapper, and verification controls
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'Unexpected source revision.' }
+          $jar = (Get-FileHash gradle/wrapper/gradle-wrapper.jar -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($jar -cne '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8') {
+              throw 'Unexpected wrapper JAR.'
+          }
+          $distribution = Get-Content gradle/wrapper/gradle-wrapper.properties
+          if ($distribution -cnotcontains 'distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b' -or
+              $distribution -cnotcontains 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.4-bin.zip') {
+              throw 'Unexpected Gradle distribution.'
+          }
+          python -B verification/windows-d3d11/test_verify_receipt.py -q
+          if ($LASTEXITCODE -ne 0) { throw 'No-GPU verification controls failed.' }
+
+      - name: Run real host C++ fixtures and both Java 25 desktop test suites
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64') { throw 'Windows x64 is required.' }
+          $bin = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin'
+          $env:PATH = "$bin;$env:PATH"
+          $compiler = Join-Path $bin 'g++.exe'
+          if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Missing UCRT64 g++.' }
+          $compilerLines = @(& $compiler --version)
+          if ($LASTEXITCODE -ne 0 -or $compilerLines.Count -lt 1) { throw 'Cannot identify UCRT64 compiler.' }
+          $compilerVersion = $compilerLines[0]
+          $java = Join-Path $env:JAVA_HOME 'bin/java.exe'
+          $javaProperties = (& $java -XshowSettings:properties -version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $javaProperties -notmatch '(?m)^\s*java\.specification\.version = 25\s*$' -or
+              $javaProperties -notmatch '(?m)^\s*os\.arch = (amd64|x86_64)\s*$') {
+              throw 'Expected Java 25 x64.'
+          }
+          $tasks = @(
+              ':arc-d3d-common:desktopTest'
+              ':arc-d3d11:checkNative'
+              ':arc-d3d11:compileBridge'
+              ':arc-d3d11:desktopTest'
+          )
+          # The D3D11 test task already opts its own JVM into native access. No global native-access or hardware flags.
+          & .\gradlew.bat @tasks --no-daemon --stacktrace --console=plain --rerun-tasks --max-workers=2 `
+              -Parc.localDesktop=true "-Parc.d3d.compiler=$compiler" "-Parc.nativeTests.compiler=$compiler"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Direct3D no-GPU tests failed.' }
+          $receipt = Join-Path $env:RUNNER_TEMP 'arc-d3d11-no-gpu.json'
+          python -B verification/windows-d3d11/verify_receipt.py --source "$env:GITHUB_SHA" --compiler-version "$compilerVersion" --receipt "$receipt"
+          if ($LASTEXITCODE -ne 0) { throw 'Missing or invalid real test receipt.' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arc-d3d11-no-gpu-${{ github.sha }}
+          path: ${{ runner.temp }}/arc-d3d11-no-gpu.json
+          if-no-files-found: error
+          overwrite: true

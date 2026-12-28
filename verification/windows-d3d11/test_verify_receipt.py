@@ -1,0 +1,126 @@
+"""Synthetic negative controls only; no Gradle, native executable, or GPU is started."""
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+import verify_receipt as gate
+
+
+def pe(dll):
+    data = bytearray(512)
+    data[:2] = b"MZ"
+    offset = 128
+    struct.pack_into("<I", data, 0x3C, offset)
+    data[offset:offset + 4] = b"PE\0\0"
+    struct.pack_into("<HH", data, offset + 4, 0x8664, 1)
+    struct.pack_into("<HH", data, offset + 20, 240, 0x0002 | (0x2000 if dll else 0))
+    struct.pack_into("<H", data, offset + 24, 0x20B)
+    return bytes(data)
+
+
+def suite(klass, names):
+    root = ET.Element("testsuite", name=klass, tests=str(len(names)), failures="0", errors="0", skipped="0")
+    for name in names:
+        ET.SubElement(root, "testcase", classname=klass, name=name + "()")
+    return root
+
+
+class WindowsReceiptTest(unittest.TestCase):
+
+    def test_exact_x64_dll_and_exe(self):
+        for dll in (False, True):
+            with self.subTest(dll=dll):
+                data = pe(dll)
+                self.assertEqual(gate.verify_pe(data, expect_dll=dll), gate.digest(data))
+                with self.assertRaisesRegex(ValueError, "image kind"):
+                    gate.verify_pe(data, expect_dll=not dll)
+
+    def test_wrong_architecture_and_truncation_rejected(self):
+        changed = bytearray(pe(True))
+        struct.pack_into("<H", changed, 128 + 4, 0x14C)
+        with self.assertRaisesRegex(ValueError, "x64"):
+            gate.verify_pe(changed, expect_dll=True)
+        for data in (b"not an executable", pe(True)[:128], pe(True)[:300]):
+            with self.subTest(data=data[:16]), self.assertRaises(ValueError):
+                gate.verify_pe(data, expect_dll=True)
+
+    def test_required_actual_named_cases(self):
+        class_name = "arc.d3d11.PanamaBridgeTest"
+        expected = gate.REQUIRED_SUITES[(gate.D3D11, class_name)]
+        raw = ET.tostring(suite(class_name, sorted(expected)))
+        self.assertEqual(sorted(expected), gate.verify_suite(raw, class_name, expected)["tests"])
+        wrong = sorted(expected)
+        wrong[0] = "unrelatedTest"
+        with self.assertRaisesRegex(ValueError, "Missing exact"):
+            gate.verify_suite(ET.tostring(suite(class_name, wrong)), class_name, expected)
+
+    def test_skipped_duplicate_or_failed_cannot_pass(self):
+        class_name = "arc.d3d11.PanamaBridgeTest"
+        names = sorted(gate.REQUIRED_SUITES[(gate.D3D11, class_name)])
+        expected = set(names)
+        for status in ("skipped", "failure", "error"):
+            document = suite(class_name, names)
+            ET.SubElement(document.find("testcase"), status)
+            with self.subTest(status=status), self.assertRaisesRegex(ValueError, "not executed"):
+                gate.verify_suite(ET.tostring(document), class_name, expected)
+        document = suite(class_name, names)
+        document.set("skipped", "1")
+        with self.assertRaisesRegex(ValueError, "skipped"):
+            gate.verify_suite(ET.tostring(document), class_name, expected)
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            gate.verify_suite(ET.tostring(suite(class_name, names + [names[0]])), class_name, expected)
+
+    def test_exercised_resource_must_match_compiled_dll(self):
+        class_name = "arc.d3d11.PanamaBridgeTest"
+        expected = gate.REQUIRED_SUITES[(gate.D3D11, class_name)]
+        loaded_sha = gate.digest(pe(True))["sha256"]
+        document = suite(class_name, sorted(expected))
+        with self.assertRaisesRegex(ValueError, "classloader DLL resource"):
+            gate.verify_suite(ET.tostring(document), class_name, expected, loaded_sha)
+        output = ET.SubElement(document, "system-out")
+        output.text = "D3D11_PANAMA_LOADED_RESOURCE_SHA256=" + "0" * 64
+        with self.assertRaisesRegex(ValueError, "classloader DLL resource"):
+            gate.verify_suite(ET.tostring(document), class_name, expected, loaded_sha)
+        output.text = "D3D11_PANAMA_LOADED_RESOURCE_SHA256=" + loaded_sha
+        self.assertEqual(loaded_sha, gate.verify_suite(ET.tostring(document), class_name, expected, loaded_sha)["loadedResourceSha256"])
+
+    def test_actual_inventory_requires_every_fixture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in gate.NATIVE_TESTS:
+                source = root / gate.D3D11 / "src/test/cpp" / (name + ".cpp")
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("// synthetic test source\n", encoding="utf-8")
+                binary = root / gate.D3D11 / "build/native-tests" / (name + ".exe")
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_bytes(pe(False))
+            library = root / gate.DLL
+            library.parent.mkdir(parents=True, exist_ok=True)
+            library.write_bytes(pe(True))
+            for (module, klass), names in gate.REQUIRED_SUITES.items():
+                result = root / module / "build/test-results/desktopTest" / ("TEST-" + klass + ".xml")
+                result.parent.mkdir(parents=True, exist_ok=True)
+                document = suite(klass, sorted(names))
+                if klass == "arc.d3d11.PanamaBridgeTest":
+                    ET.SubElement(document, "system-out").text = (
+                        "D3D11_PANAMA_LOADED_RESOURCE_SHA256=" + gate.digest(pe(True))["sha256"]
+                    )
+                result.write_bytes(ET.tostring(document))
+            artifacts = gate.verify_artifacts(root)
+            self.assertEqual(len(gate.NATIVE_TESTS), len(artifacts["nativeTests"]))
+            self.assertEqual(len(gate.REQUIRED_SUITES), len(artifacts["requiredSuites"]))
+            added = root / gate.D3D11 / "src/test/cpp/nested/unknownTest.cpp"
+            added.parent.mkdir()
+            added.write_text("// unknown candidate\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "inventory differs"):
+                gate.verify_artifacts(root)
+            added.unlink()
+            library.unlink()
+            with self.assertRaises(FileNotFoundError):
+                gate.verify_artifacts(root)
+
+
+if __name__ == "__main__":
+    unittest.main()
