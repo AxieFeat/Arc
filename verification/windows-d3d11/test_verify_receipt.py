@@ -19,6 +19,25 @@ def pe(dll):
     struct.pack_into("<HH", data, offset + 4, 0x8664, 1)
     struct.pack_into("<HH", data, offset + 20, 240, 0x0002 | (0x2000 if dll else 0))
     struct.pack_into("<H", data, offset + 24, 0x20B)
+    if dll:
+        # Two synthetic sections. The table maps names to ordinals in reverse order.
+        data.extend(bytes(2560))
+        struct.pack_into("<H", data, offset + 6, 2)
+        struct.pack_into("<III", data, offset + 24 + 108, 16, 0x2000, 2048)
+        for index, (base, start, size, flags) in enumerate(((0x1000, 512, 512, 0x60000020), (0x2000, 1024, 2048, 0x40000040))):
+            header = offset + 24 + 240 + 40 * index
+            struct.pack_into("<IIII", data, header + 8, size, base, size, start)
+            struct.pack_into("<I", data, header + 36, flags)
+        count = len(gate.EXPORTS)
+        struct.pack_into("<IIIII", data, 1024 + 20, count, count, 0x2040, 0x2100, 0x2200)
+        cursor = 0x280
+        for index, name in enumerate(sorted(gate.EXPORTS)):
+            struct.pack_into("<I", data, 1024 + 0x40 + index * 4, 0x1000 + index)
+            struct.pack_into("<I", data, 1024 + 0x100 + index * 4, 0x2000 + cursor)
+            struct.pack_into("<H", data, 1024 + 0x200 + index * 2, count - index - 1)
+            encoded = name.encode("ascii") + b"\0"
+            data[1024 + cursor:1024 + cursor + len(encoded)] = encoded
+            cursor += len(encoded)
     return bytes(data)
 
 
@@ -36,9 +55,54 @@ class WindowsReceiptTest(unittest.TestCase):
         for dll in (False, True):
             with self.subTest(dll=dll):
                 data = pe(dll)
-                self.assertEqual(gate.verify_pe(data, expect_dll=dll), gate.digest(data))
+                expected = gate.digest(data)
+                if dll:
+                    expected["exports"] = sorted(gate.EXPORTS)
+                self.assertEqual(gate.verify_pe(data, expect_dll=dll), expected)
                 with self.assertRaisesRegex(ValueError, "image kind"):
                     gate.verify_pe(data, expect_dll=not dll)
+
+    def test_both_dispatch_exports_required_in_actual_table(self):
+        self.assertEqual((19, 15, 34), (len(gate.JNI_METHODS), len(gate.PANAMA_METHODS), len(gate.EXPORTS)))
+        for symbol in (b"arc_d3d11_dispatch_v1", b"Java_arc_d3d11_Native_dispatch"):
+            data = pe(True)
+            self.assertIn(symbol.decode(), gate.EXPORTS)
+            changed = data.replace(symbol, symbol[:-1] + b"X") + symbol + b"\0"
+            with self.subTest(symbol=symbol), self.assertRaisesRegex(ValueError, "Wrong D3D11 export, expected"):
+                gate.verify_pe(changed, expect_dll=True)
+
+    def test_invalid_export_tables_rejected(self):
+        for offset, fmt, value, reason in (
+            (128 + 24 + 108, "I", 0, "Missing export directory"),
+            (128 + 24 + 116, "I", 39, "Invalid export directory"),
+            (1024 + 20, "I", 33, "count"),
+            (1024 + 24, "I", 35, "count"),
+            (1024 + 0x200, "H", 0, "ordinal"),
+            (1024 + 0x40, "I", 0, "RVA"),
+            (1024 + 0x40, "I", 0x2001, "Forwarded"),
+            (1024 + 0x100, "I", 0xffffffff, "RVA"),
+            (128 + 24 + 240 + 36, "I", 0x40000040, "Non-executable"),
+        ):
+            changed = bytearray(pe(True))
+            struct.pack_into("<" + fmt, changed, offset, value)
+            with self.subTest(offset=offset, value=value), self.assertRaisesRegex(ValueError, reason):
+                gate.verify_pe(changed, expect_dll=True)
+
+    def test_dispatch_cases_cannot_be_omitted_or_replaced(self):
+        klass = "arc.d3d11.PanamaBridgeTest"
+        expected = gate.REQUIRED_SUITES[(gate.D3D11, klass)]
+        self.assertEqual(9, len(expected))
+        self.assertEqual(14, sum(map(len, gate.REQUIRED_SUITES.values())))
+        for name in ("validatesDispatchBeforeAccess", "actualDispatchNoGpu"):
+            self.assertIn(name, expected)
+            for replacement in (set(), {"unrelatedTest"}):
+                document = suite(klass, sorted((expected - {name}) | replacement))
+                with self.subTest(name=name, replacement=replacement), self.assertRaisesRegex(ValueError, name):
+                    gate.verify_suite(ET.tostring(document), klass, expected)
+        document = suite(klass, sorted(expected))
+        document.set("tests", "7")
+        with self.assertRaisesRegex(ValueError, "count differs"):
+            gate.verify_suite(ET.tostring(document), klass, expected)
 
     def test_wrong_architecture_and_truncation_rejected(self):
         changed = bytearray(pe(True))
@@ -156,6 +220,9 @@ class WindowsReceiptTest(unittest.TestCase):
                     )
                 result.write_bytes(ET.tostring(document))
             artifacts = gate.verify_artifacts(root)
+            self.assertEqual(sorted(gate.EXPORTS), artifacts["bridgeLibraries"][gate.DLL]["exports"])
+            self.assertEqual(6, len(artifacts["nativeTests"]))
+            self.assertIn(gate.D3D11 + "/build/native-tests/panamaCallTest.exe", artifacts["nativeTests"])
             self.assertEqual(len(gate.NATIVE_TESTS), len(artifacts["nativeTests"]))
             self.assertEqual(len(gate.REQUIRED_SUITES), len(artifacts["requiredSuites"]))
             added = root / gate.D3D11 / "src/test/cpp/nested/unknownTest.cpp"

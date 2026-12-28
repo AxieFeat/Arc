@@ -26,6 +26,8 @@ REQUIRED_SUITES = {
         "validatesReadBeforeAccess",
         "rejectsVirtualThreads",
         "clearPairPreservesRawWords",
+        "validatesDispatchBeforeAccess",
+        "actualDispatchNoGpu",
         "actualInvalidWindowNoGpu",
         "actualStatusAndBooleanOutput",
     },
@@ -34,6 +36,15 @@ NATIVE_TESTS = {
     "attachmentBindingsTest", "bufferCopyTest", "constantUploadTest",
     "panamaCallTest", "pipelineBindingsTest", "rawBufferViewsTest",
 }
+JNI_METHODS = {
+    "createDevice", "downlevel", "close", "begin", "present", "capture", "clear", "program", "buffer",
+    "write", "copy", "ready", "read", "readInto", "texture", "draw", "kernel", "dispatch", "release",
+}
+PANAMA_METHODS = {
+    "panama_abi", "last_error", "open", "close", "downlevel", "begin", "present", "clear",
+    "buffer", "write", "copy", "ready", "read", "dispatch_v1", "release",
+}
+EXPORTS = {"Java_arc_d3d11_Native_" + name for name in JNI_METHODS} | {"arc_d3d11_" + name for name in PANAMA_METHODS}
 DLL = D3D11 + "/build/generated/native/windows-x64/arc-d3d11.dll"
 
 
@@ -44,6 +55,45 @@ def require(ok, detail):
 
 def digest(data):
     return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def bridge_exports(data, optional, size, sections):
+    # PE32+ export directory. Resolve RVAs only in file-backed section data, never by scanning DLL strings.
+    require(size >= 120 and struct.unpack_from("<I", data, optional + 108)[0] >= 1, "Missing export directory.")
+    directory, length = struct.unpack_from("<II", data, optional + 112)
+    require(directory and length >= 40 and directory + length <= 2**32, "Invalid export directory.")
+    ranges = []
+    for index in range(sections):
+        header = optional + size + 40 * index
+        virtual, base, raw_size, start = struct.unpack_from("<IIII", data, header + 8)
+        flags, = struct.unpack_from("<I", data, header + 36)
+        if raw_size:
+            require(start >= optional + size + sections * 40 and start + raw_size <= len(data), "Invalid PE section.")
+            ranges.append((base, base + min(virtual, raw_size), start, flags))
+
+    def locate(rva, count, executable=False):
+        matches = [(start + rva - base, flags) for base, end, start, flags in ranges if base <= rva and rva + count <= end]
+        require(rva and len(matches) == 1, "Invalid export RVA.")
+        offset, flags = matches[0]
+        require(not executable or flags & 0x20000000, "Non-executable export.")
+        return offset
+
+    header = locate(directory, length)
+    functions, names, addresses, pointers, ordinals = struct.unpack_from("<IIIII", data, header + 20)
+    require(functions == names == len(EXPORTS), "Wrong D3D11 export count.")
+    targets = struct.unpack_from(f"<{names}I", data, locate(addresses, names * 4))
+    strings = struct.unpack_from(f"<{names}I", data, locate(pointers, names * 4))
+    indices = struct.unpack_from(f"<{names}H", data, locate(ordinals, names * 2))
+    require(sorted(indices) == list(range(names)), "Missing or duplicate export ordinal.")
+    expected = sorted(EXPORTS)
+    for name, pointer, ordinal in zip(expected, strings, indices):
+        # The PE name pointer table is lexically sorted and each entry is NUL terminated.
+        encoded = name.encode("ascii") + b"\0"
+        require(data.startswith(encoded, locate(pointer, len(encoded))), "Wrong D3D11 export, expected " + name)
+        target = targets[ordinal]
+        require(not directory <= target < directory + length, "Forwarded D3D11 export.")
+        locate(target, 1, executable=True)
+    return expected
 
 
 def verify_pe(data, expect_dll):
@@ -58,7 +108,10 @@ def verify_pe(data, expect_dll):
             "Expected x64 PE executable image.")
     magic, = struct.unpack_from("<H", data, offset + 24)
     require(magic == 0x20B and bool(flags & 0x2000) == expect_dll, "Wrong PE32+ image kind.")
-    return digest(data)
+    result = digest(data)
+    if expect_dll:
+        result["exports"] = bridge_exports(data, offset + 24, optional_size, sections)
+    return result
 
 
 def case_name(name):
