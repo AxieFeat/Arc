@@ -1,0 +1,165 @@
+name: Verify Windows D3D12 Panama
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'backend/render/arc-d3d12/**'
+      - 'backend/render/arc-d3d-common/**'
+      - 'backend/render/d3d.gradle.kts'
+      - 'backend/render/d3d-tests.gradle.kts'
+      - 'backend/window/arc-glfw/**'
+      - 'arc-native/src/main/cpp/d3d/**'
+      - 'build-logic/**'
+      - 'config/detekt.yml'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - '.github/workflows/verify-windows-d3d12.yml'
+      - '.github/scripts/verify-d3d12-results.ps1'
+      - '.github/scripts/verify-d3d12-results.test.ps1'
+  pull_request:
+    branches: ['**']
+    paths:
+      - 'backend/render/arc-d3d12/**'
+      - 'backend/render/arc-d3d-common/**'
+      - 'backend/render/d3d.gradle.kts'
+      - 'backend/render/d3d-tests.gradle.kts'
+      - 'backend/window/arc-glfw/**'
+      - 'arc-native/src/main/cpp/d3d/**'
+      - 'build-logic/**'
+      - 'config/detekt.yml'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - '.github/workflows/verify-windows-d3d12.yml'
+      - '.github/scripts/verify-d3d12-results.ps1'
+      - '.github/scripts/verify-d3d12-results.test.ps1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-d3d12-panama-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-d3d12:
+    name: D3D12 no-GPU checks
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          java-version: |
+            25
+            21
+          distribution: temurin
+          architecture: x64
+          cache: gradle
+
+      - name: Validate source and reviewed Gradle wrapper
+        shell: pwsh
+        run: |
+          $source = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $source -cne $env:GITHUB_SHA) { throw 'Unexpected checked source.' }
+          $jarHash = (Get-FileHash gradle/wrapper/gradle-wrapper.jar -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($jarHash -cne '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8') {
+              throw 'Unexpected Gradle wrapper JAR.'
+          }
+          $wrapper = Get-Content gradle/wrapper/gradle-wrapper.properties
+          if ($wrapper -cnotcontains 'distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b' -or
+              $wrapper -cnotcontains 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.4-bin.zip') {
+              throw 'Unexpected reviewed Gradle distribution.'
+          }
+          $evidence = 'build/verification/windows-d3d12'
+          if (Test-Path -LiteralPath $evidence) { throw 'Unexpected existing D3D12 evidence.' }
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          Write-Host "D3D12 qualification source: $source"
+
+      - name: Exercise receipt acceptance controls
+        shell: pwsh
+        run: .\.github\scripts\verify-d3d12-results.test.ps1 -ScratchRoot $env:RUNNER_TEMP
+
+      - name: Verify D3D12 and common source style on JDK 21
+        shell: pwsh
+        run: |
+          if (!$env:JAVA_HOME_21_X64) { throw 'Missing Detekt JDK 21.' }
+          $env:JAVA_HOME = $env:JAVA_HOME_21_X64
+          $env:PATH = "$(Join-Path $env:JAVA_HOME 'bin');$env:PATH"
+          $version = (& (Join-Path $env:JAVA_HOME 'bin/java.exe') -version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch 'version\s+"21[."]') { throw 'Wrong Detekt JDK.' }
+          $version | Set-Content build/verification/windows-d3d12/jdk21.txt -Encoding utf8
+          Write-Host $version
+          $arguments = @('--no-daemon','--no-build-cache','--rerun-tasks','--stacktrace','--console=plain','--max-workers=2',
+              '-PpublishRemote=false','-PpublishingVersion=1.0-layout-SNAPSHOT',':arc-d3d-common:detekt',':arc-d3d12:detekt')
+          .\gradlew.bat @arguments
+          if ($LASTEXITCODE -ne 0) { throw "D3D12 Detekt failed: $LASTEXITCODE" }
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: Build actual DLL and execute no-GPU tests on JDK 25
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          if (!$env:JAVA_HOME_25_X64 -or !$env:MSYS2_LOCATION) { throw 'Missing exact Windows toolchain inputs.' }
+          $env:JAVA_HOME = $env:JAVA_HOME_25_X64
+          $bin = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin'
+          $env:PATH = "$bin;$(Join-Path $env:JAVA_HOME 'bin');$env:PATH"
+          $compiler = Join-Path $bin 'g++.exe'
+          $objdump = Join-Path $bin 'objdump.exe'
+          if (!(Test-Path -LiteralPath $compiler -PathType Leaf) -or !(Test-Path -LiteralPath $objdump -PathType Leaf)) {
+              throw 'Missing UCRT64 native compiler or PE inspection tool.'
+          }
+          $evidence = 'build/verification/windows-d3d12'
+          $version = (& (Join-Path $env:JAVA_HOME 'bin/java.exe') -version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch 'version\s+"25[."]') { throw 'Wrong compilation JDK.' }
+          $version | Set-Content (Join-Path $evidence 'jdk25.txt') -Encoding utf8
+          Write-Host $version
+          $compilerVersion = (& $compiler --version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw 'UCRT64 g++ is unavailable.' }
+          $compilerVersion | Set-Content (Join-Path $evidence 'compiler.txt') -Encoding utf8
+          Write-Host $compilerVersion
+
+          $arguments = @('--no-daemon','--no-build-cache','--rerun-tasks','--stacktrace','--console=plain','--max-workers=2',
+              '-PpublishRemote=false','-PpublishingVersion=1.0-layout-SNAPSHOT',
+              "-Parc.d3d.compiler=$compiler","-Parc.nativeTests.compiler=$compiler",
+              ':arc-d3d-common:desktopTest',':arc-d3d12:checkNative',':arc-d3d12:compileBridge',':arc-d3d12:desktopTest',
+              'auditStyle','-Parc.style.strict=true')
+          .\gradlew.bat @arguments
+          if ($LASTEXITCODE -ne 0) { throw "D3D12 no-GPU verification failed: $LASTEXITCODE" }
+
+          $dll = 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
+          if (!(Test-Path -LiteralPath $dll -PathType Leaf)) { throw 'Missing generated D3D12 DLL.' }
+          $format = (& $objdump -f $dll 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the actual D3D12 PE format.' }
+          $format | Set-Content (Join-Path $evidence 'dll-format.txt') -Encoding utf8
+          $exports = (& $objdump -p $dll 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the actual D3D12 PE exports.' }
+          $exports | Set-Content (Join-Path $evidence 'dll-exports.txt') -Encoding utf8
+
+      - name: Require actual unskipped FFM tests and matching loaded DLL bytes
+        shell: pwsh
+        run: .\.github\scripts\verify-d3d12-results.ps1 -Source $env:GITHUB_SHA
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: arc-d3d12-panama-qualification
+          path: |
+            build/verification/windows-d3d12/
+            backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-*.xml
+            backend/render/arc-d3d12/build/test-results/desktopTest/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 14

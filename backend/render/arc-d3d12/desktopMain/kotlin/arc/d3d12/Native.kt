@@ -1,9 +1,17 @@
 package arc.d3d12
 
+import arc.d3d.D3dDriver
 import arc.d3d.DxrBridge
+import java.lang.foreign.SymbolLookup
 import java.nio.ByteBuffer
 
 internal object Native : DxrBridge {
+
+    // Existing D3dDriver System.load owns the DLL for this class loader. Resolve its export once, without another load.
+    private val rayFeatureBinding by lazy {
+        check(javaClass.classLoader === D3dDriver::class.java.classLoader) { "D3D12 JNI and Panama must share the same class loader" }
+        RayFeatureBinding(SymbolLookup.loaderLookup())
+    }
 
     override fun open(hwnd: Long, debug: Boolean): String {
         val validation = java.lang.Boolean.getBoolean("arc.d3d12.gpuValidation")
@@ -27,7 +35,7 @@ internal object Native : DxrBridge {
     external override fun draw(command: IntArray, layout: IntArray, constants: FloatArray)
     external override fun kernel(id: Int, code: ByteArray)
     external override fun dispatch(id: Int, groups: IntArray, bindings: IntArray, constants: IntArray)
-    external override fun rayFeatures(): Int
+    override fun rayFeatures(): Int = rayFeatureBinding.features()
     external override fun storageImage(id: Int, width: Int, height: Int)
     external override fun acceleration(id: Int, top: Boolean, update: Boolean, inputs: IntArray): LongArray
     external override fun rayProgram(id: Int, code: ByteArray, stages: Array<String>, recursion: Int)

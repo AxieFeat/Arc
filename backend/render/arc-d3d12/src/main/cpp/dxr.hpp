@@ -1,8 +1,13 @@
 #pragma once
 
-JNI_CALL(jint, rayFeatures) {
-    return gpu().features;
-} FAILURE(0)
+#include "rayFeatureBridge.hpp"
+
+extern "C" __declspec(dllexport) std::int32_t arc_d3d12_ray_features_v1(
+        std::int32_t* output, char* error, std::int32_t capacity) noexcept {
+    return static_cast<std::int32_t>(rayFeatureBridge::query(output, error, capacity, [] {
+        return static_cast<std::int32_t>(gpu().features);
+    }));
+}
 
 JNI_CALL(void, storageImage, jint id, jint width, jint height) {
     gpu().storageImage(id, width, height);
