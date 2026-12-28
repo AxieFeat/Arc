@@ -13,6 +13,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class AlSpatialSoundTest : AlSoundFixture() {
 
@@ -27,11 +28,19 @@ class AlSpatialSoundTest : AlSoundFixture() {
         alGetListenerfv(AL_ORIENTATION, orientation)
         assertContentEquals(floatArrayOf(1f, 2f, 3f), position)
         assertContentEquals(floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f), orientation)
+        assertFailsWith<IllegalArgumentException> { spatial.setListener(ListenerPose(forward = Vector3F.ZERO)) }
+        alGetListenerfv(AL_POSITION, position)
+        alGetListenerfv(AL_ORIENTATION, orientation)
+        assertContentEquals(floatArrayOf(1f, 2f, 3f), position)
+        assertContentEquals(floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f), orientation)
+
         engine.stop()
         assertFailsWith<IllegalStateException> { spatial.setListener(pose) }
         engine.start()
         alGetListenerfv(AL_POSITION, position)
+        alGetListenerfv(AL_ORIENTATION, orientation)
         assertContentEquals(FloatArray(3), position)
+        assertContentEquals(floatArrayOf(0f, 0f, -1f, 0f, 1f, 0f), orientation)
     }
 
     @Test
@@ -58,6 +67,28 @@ class AlSpatialSoundTest : AlSoundFixture() {
             }
             relative.close()
             assertFailsWith<IllegalStateException> { relative.space = SoundSpace.WORLD }
+        }
+    }
+
+    @Test
+    fun rejectsStaleVoiceAfterContextRestart() {
+        val stale = assertIs<SpatialSound>(engine.createPcm16(shortArrayOf(0, 0), sampleRate = 8000))
+        stale.space = SoundSpace.LISTENER_RELATIVE
+        stale.play(loop = true)
+
+        engine.stop()
+        engine.start()
+
+        engine.createPcm16(shortArrayOf(0, 0), sampleRate = 8000).use { successor ->
+            val world = assertIs<SpatialSound>(successor)
+            world.play(loop = true)
+
+            assertEquals(SoundSpace.WORLD, world.space)
+            assertFailsWith<IllegalStateException> { stale.space = SoundSpace.WORLD }
+            assertFailsWith<IllegalStateException> { stale.play() }
+            stale.close()
+            assertEquals(AL_FALSE, relativeFlag(world))
+            assertTrue(world.isPlaying)
         }
     }
 

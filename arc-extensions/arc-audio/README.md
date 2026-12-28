@@ -27,6 +27,10 @@ monitor thread unless stopped, closed or replaced before dispatch. If all slots 
 with `IllegalStateException`; no playing voice is stolen and the idle voice can
 be retried. Stopping the engine invalidates all its voices, even after a restart.
 
+Optional listener pose and per-voice coordinate frames are described in the
+[listener guide](listener.ru.md). They preserve the original Sound and SoundEngine
+interfaces; check the optional spatial capabilities before selecting listener-relative audio.
+
 The OpenAL desktop tests use the OpenAL Soft null driver, so they exercise an actual
 mixer without requiring audio hardware or producing audible output:
 
