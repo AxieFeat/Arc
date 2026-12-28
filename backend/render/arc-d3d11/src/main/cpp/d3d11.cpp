@@ -467,3 +467,5 @@ JNI_CALL(jstring, createDevice, jlong hwnd, jboolean debug, jint limit) {
 JNI_CALL(jboolean, downlevel) {
     return gpu().downlevel();
 } FAILURE(false)
+
+#include "panamaBridge.hpp"
