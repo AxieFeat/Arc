@@ -17,19 +17,19 @@ class RayFeatureBindingTest {
 
     @Test
     fun preservesZeroAndCapabilityBits() {
-        withBinding("zero") { assertEquals(0, it.features()) }
-        withBinding("supported") { assertEquals(3, it.features()) }
+        withBinding(ZERO_STUB) { assertEquals(0, it.features()) }
+        withBinding("supported") { assertEquals(SUPPORTED_FLAGS, it.features()) }
     }
 
     @Test
-    fun preservesFailureAndRejectsAnUnwrittenResult() {
+    fun rejectsFailureAndNoOutput() {
         withBinding("noOwner") {
             val failure = assertFailsWith<IllegalStateException> { it.features() }
-            assertEquals("No active Direct3D device on this thread", failure.message)
+            assertEquals(NO_OWNER, failure.message)
         }
         withBinding("unterminated") {
             val failure = assertFailsWith<IllegalStateException> { it.features() }
-            assertTrue("status 2" in failure.message.orEmpty())
+            assertTrue("status $FAILED" in failure.message.orEmpty())
         }
         withBinding("unwritten") {
             val failure = assertFailsWith<IllegalStateException> { it.features() }
@@ -38,12 +38,12 @@ class RayFeatureBindingTest {
     }
 
     @Test
-    fun rejectsMissingAndInvalidExports() {
+    fun rejectsInvalidExports() {
         val missing = assertFailsWith<IllegalStateException> { RayFeatureBinding(lookup(null)) }
         assertTrue(RayFeatureBinding.SYMBOL in missing.message.orEmpty())
         assertFailsWith<IllegalStateException> { RayFeatureBinding(lookup(MemorySegment.NULL)) }
         assertFailsWith<IllegalStateException> { RayFeatureBinding(lookup(MemorySegment.ofArray(byteArrayOf(0)))) }
-        withBinding("zero") { assertEquals(0, it.features()) }
+        withBinding(ZERO_STUB) { assertEquals(0, it.features()) }
     }
 
     private fun withBinding(name: String, verify: (RayFeatureBinding) -> Unit) {
@@ -62,34 +62,46 @@ class RayFeatureBindingTest {
         if (name == RayFeatureBinding.SYMBOL) Optional.ofNullable(address) else Optional.empty()
     }
 
-    @Suppress("UNUSED_PARAMETER", "UnusedParameter")
     companion object {
+
+        private const val ZERO_STUB = "zero"
+        private const val NO_OWNER = "No active Direct3D device on this thread"
+        private const val SUPPORTED_FLAGS = 3
+        private const val SUCCESS = 0
+        private const val INVALID_ARGUMENTS = 1
+        private const val FAILED = 2
 
         @JvmStatic
         fun zero(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, 0)
 
         @JvmStatic
-        fun supported(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, 3)
+        fun supported(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, SUPPORTED_FLAGS)
 
         @JvmStatic
         fun noOwner(output: MemorySegment, error: MemorySegment, capacity: Int): Int {
-            error.reinterpret(capacity.toLong()).setString(0L, "No active Direct3D device on this thread")
-            return 2
+            if (output.address() == 0L || capacity <= 0) return INVALID_ARGUMENTS
+            error.reinterpret(capacity.toLong()).setString(0L, NO_OWNER)
+            return FAILED
         }
 
         @JvmStatic
         fun unterminated(output: MemorySegment, error: MemorySegment, capacity: Int): Int {
+            if (output.address() == 0L || capacity <= 0) return INVALID_ARGUMENTS
             error.reinterpret(capacity.toLong()).fill('x'.code.toByte())
-            return 2
+            return FAILED
         }
 
         @JvmStatic
-        fun unwritten(output: MemorySegment, error: MemorySegment, capacity: Int): Int = 0
+        fun unwritten(output: MemorySegment, error: MemorySegment, capacity: Int): Int {
+            if (output.address() == 0L || capacity <= 0) return INVALID_ARGUMENTS
+            error.reinterpret(capacity.toLong()).set(ValueLayout.JAVA_BYTE, 0L, 0)
+            return SUCCESS
+        }
 
         private fun success(output: MemorySegment, error: MemorySegment, capacity: Int, features: Int): Int {
             output.reinterpret(ValueLayout.JAVA_INT.byteSize()).set(ValueLayout.JAVA_INT, 0L, features)
             error.reinterpret(capacity.toLong()).set(ValueLayout.JAVA_BYTE, 0L, 0)
-            return 0
+            return SUCCESS
         }
     }
 }

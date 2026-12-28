@@ -48,6 +48,14 @@ Pixzel или другого потребителя нельзя обращат�
 .\gradlew.bat "-PpublishingVersion=1.0-layout-SNAPSHOT" :arc-d3d12:detekt auditStyle "-Parc.style.strict=true"
 ```
 
+Отдельная hosted workflow `Verify Windows D3D12 Panama` запускает только
+no-GPU проверку на Windows x64, Detekt на JDK 21, C++/JVM на JDK 25
+и UCRT64 g++. Она требует все восемь конкретных тестов (четыре common
+и четыре D3D12) без пропуска/ошибки, физический новый native fixture,
+совпадение SHA-256 с ресурсом DLL, фактически проверенным loaded-library
+тестом, и точную PE таблицу экспортов. В workflow нет аппаратной задачи
+или публикации пакетов. Её receipt относится только к no-GPU проверке.
+
 Проверить реальную таблицу PE exports: новый
 `arc_d3d12_ray_features_v1` есть, старый
 `Java_arc_d3d12_Native_rayFeatures` отсутствует, остальные JNI

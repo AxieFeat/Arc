@@ -18,6 +18,8 @@ import org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window
 import java.util.concurrent.atomic.AtomicReference
 
 private const val NO_OWNER = "No active Direct3D device on this thread"
+private const val WINDOW_SIZE = 64
+private const val TIMEOUT_MILLIS = 5_000L
 
 /** Explicit Windows GPU witness. The JavaExec main owns the hidden GLFW window and both native device generations. */
 fun main() {
@@ -34,7 +36,7 @@ fun main() {
         glfwDefaultWindowHints()
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE)
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API)
-        val window = glfwCreateWindow(64, 64, "Arc D3D12 hidden Panama witness", 0L, 0L)
+        val window = glfwCreateWindow(WINDOW_SIZE, WINDOW_SIZE, "Arc D3D12 hidden Panama witness", 0L, 0L)
         check(window != 0L) { "Hidden GLFW Win32 window creation failed" }
         try {
             val hwnd = glfwGetWin32Window(window)
@@ -76,10 +78,9 @@ private fun requireForeignFailure() {
             result.set(failure)
         }
     }, "arc-d3d12-hardware-foreign")
-    val timeoutMillis = 5_000L
     worker.isDaemon = true
     worker.start()
-    worker.join(timeoutMillis)
+    worker.join(TIMEOUT_MILLIS)
     check(!worker.isAlive) { "Foreign-thread query did not terminate" }
     val failure = result.get()
     if (failure != null) throw IllegalStateException("Foreign-thread owner check failed", failure)
