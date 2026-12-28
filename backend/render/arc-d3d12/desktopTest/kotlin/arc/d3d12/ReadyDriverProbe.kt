@@ -12,8 +12,8 @@ internal object ReadyDriverProbe {
         val enabled = args.single().toBooleanStrict()
         val driver = Direct3D12
         // Inspect the actual delegate without relying on the Kotlin compiler's synthetic field name.
-        val field = driver.javaClass.declaredFields.single {
-            it.type != driver.javaClass && GraphicsDriver::class.java.isAssignableFrom(it.type)
+        val field = driver.javaClass.declaredFields.single { candidate ->
+            candidate.type != driver.javaClass && GraphicsDriver::class.java.isAssignableFrom(candidate.type)
         }
         check(field.trySetAccessible())
         val delegate = field.get(driver) as D3dDriver
