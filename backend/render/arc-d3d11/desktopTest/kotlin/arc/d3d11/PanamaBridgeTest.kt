@@ -54,6 +54,18 @@ class PanamaBridgeTest {
     }
 
     @Test
+    fun clearPairPreservesRawFloatWords() {
+        val first = Float.fromBits(LOW_COLOR_WORD)
+        val second = Float.fromBits(HIGH_COLOR_WORD)
+        val pair = PanamaFloatPair.of(first, second)
+        assertEquals(first.toRawBits(), pair.first.toRawBits())
+        assertEquals(second.toRawBits(), pair.second.toRawBits())
+        val reversed = PanamaFloatPair.of(second, first)
+        assertEquals(second.toRawBits(), reversed.first.toRawBits())
+        assertEquals(first.toRawBits(), reversed.second.toRawBits())
+    }
+
+    @Test
     fun rejectsVirtualThreads() {
         val failure = AtomicReference<Throwable?>()
         Thread.ofVirtual().start {
@@ -71,7 +83,9 @@ class PanamaBridgeTest {
             val invalidWindow = assertFailsWith<IllegalStateException> { PanamaBridge.open(0L, false) }
             assertTrue("HWND failed, HRESULT 0x80070006" in invalidWindow.message.orEmpty())
             val noDevice = assertFailsWith<IllegalStateException> { PanamaBridge.downlevel() }
-            assertTrue("No active Direct3D device" in noDevice.message.orEmpty())
+            assertTrue(NO_DEVICE in noDevice.message.orEmpty())
+            val noClear = assertFailsWith<IllegalStateException> { PanamaBridge.clear(INVALID_BUFFER, 0, 0f, 0f, 0f, 1f) }
+            assertTrue(NO_DEVICE in noClear.message.orEmpty())
             assertFailsWith<IllegalStateException> { PanamaBridge.ready(INVALID_BUFFER) }
 
             val destination = ByteArray(3) { (READ_SENTINEL_START + it).toByte() }
@@ -92,12 +106,12 @@ class PanamaBridgeTest {
             val capacity = DIAGNOSTIC_CAPACITY
             val diagnostic = arena.allocate(capacity.toLong())
             output.set(JAVA_INT, 0, UNWRITTEN_RESULT)
-            assertEquals(1, bindings.downlevel(output))
+            assertEquals(1, bindings.device.downlevel(output))
             assertEquals(UNWRITTEN_RESULT, output.get(JAVA_INT, 0))
-            assertEquals(0, bindings.lastError(diagnostic, capacity))
-            assertTrue("No active Direct3D device" in diagnostic.getString(0))
-            assertEquals(0, bindings.close())
-            assertEquals(0, bindings.lastError(diagnostic, capacity))
+            assertEquals(0, bindings.device.lastError(diagnostic, capacity))
+            assertTrue(NO_DEVICE in diagnostic.getString(0))
+            assertEquals(0, bindings.device.close())
+            assertEquals(0, bindings.device.lastError(diagnostic, capacity))
             assertEquals("", diagnostic.getString(0))
         }
         reportBridgeResource()
@@ -117,6 +131,7 @@ class PanamaBridgeTest {
     private companion object {
 
         const val D3D11 = "d3d11"
+        const val NO_DEVICE = "No active Direct3D device"
         const val SOURCE_BYTES = 12
         const val SLICE_START = 3
         const val SLICE_BYTES = 5
@@ -124,5 +139,7 @@ class PanamaBridgeTest {
         const val READ_SENTINEL_START = 7
         const val DIAGNOSTIC_CAPACITY = 1024
         const val UNWRITTEN_RESULT = 77
+        const val LOW_COLOR_WORD = Int.MIN_VALUE
+        const val HIGH_COLOR_WORD = 0x7FC0_1357
     }
 }

@@ -86,6 +86,11 @@ class WindowsReceiptTest(unittest.TestCase):
         output.text = "D3D11_PANAMA_LOADED_RESOURCE_SHA256=" + loaded_sha
         self.assertEqual(loaded_sha, gate.verify_suite(ET.tostring(document), class_name, expected, loaded_sha)["loadedResourceSha256"])
 
+    def test_powershell_dotted_gradle_properties_are_quoted_as_one_argument(self):
+        workflow = (gate.ROOT / ".github/workflows/verify-windows-d3d.yml").read_text(encoding="utf-8")
+        lines = [line.strip() for line in workflow.splitlines() if "-Parc.localDesktop=true" in line]
+        self.assertEqual(lines, ['"-Parc.localDesktop=true" "-Parc.d3d.compiler=$compiler" "-Parc.nativeTests.compiler=$compiler"'])
+
     def test_actual_inventory_requires_every_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

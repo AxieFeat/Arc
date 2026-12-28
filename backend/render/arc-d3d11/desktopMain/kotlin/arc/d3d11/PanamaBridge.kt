@@ -37,7 +37,7 @@ internal object PanamaBridge : D3dBridge {
         check(status == FAILURE) { "Unexpected Direct3D 11 Panama status $status" }
         Arena.ofConfined().use { arena ->
             val diagnostic = arena.allocate(ERROR_CAPACITY.toLong())
-            check(bindings.lastError(diagnostic, ERROR_CAPACITY) == SUCCESS) { "Direct3D 11 Panama diagnostic unavailable" }
+            check(bindings.device.lastError(diagnostic, ERROR_CAPACITY) == SUCCESS) { "Direct3D 11 Panama diagnostic unavailable" }
             error(diagnostic.getString(0))
         }
     }
@@ -59,7 +59,7 @@ internal object PanamaBridge : D3dBridge {
         val limit = featureLevelLimit()
         Arena.ofConfined().use { arena ->
             val profile = arena.allocate(PROFILE_CAPACITY.toLong())
-            requireSuccess(bindings.open(hwnd, if (debug) 1 else 0, limit, profile, PROFILE_CAPACITY))
+            requireSuccess(bindings.device.open(hwnd, if (debug) 1 else 0, limit, profile, PROFILE_CAPACITY))
             return try {
                 profile.getString(0)
             } catch (failure: Throwable) {
@@ -71,32 +71,32 @@ internal object PanamaBridge : D3dBridge {
 
     override fun downlevel(): Boolean {
         checkThread()
-        return readFlag(bindings::downlevel)
+        return readFlag(bindings.device::downlevel)
     }
 
     override fun close() {
         checkThread()
-        requireSuccess(bindings.close())
+        requireSuccess(bindings.device.close())
     }
 
     override fun begin(width: Int, height: Int) {
         checkThread()
-        requireSuccess(bindings.begin(width, height))
+        requireSuccess(bindings.device.begin(width, height))
     }
 
     override fun present(vsync: Boolean) {
         checkThread()
-        requireSuccess(bindings.present(if (vsync) 1 else 0))
+        requireSuccess(bindings.device.present(if (vsync) 1 else 0))
     }
 
     override fun clear(target: Int, flags: Int, red: Float, green: Float, blue: Float, alpha: Float) {
         checkThread()
-        requireSuccess(bindings.clear(target, flags, red, green, blue, alpha))
+        requireSuccess(bindings.device.clear(target, flags, PanamaFloatPair.of(red, green), PanamaFloatPair.of(blue, alpha)))
     }
 
     override fun buffer(id: Int, size: Int, flags: Int) {
         checkThread()
-        requireSuccess(bindings.buffer(id, size, flags))
+        requireSuccess(bindings.buffers.buffer(id, size, flags))
     }
 
     override fun write(id: Int, offset: Int, data: ByteBuffer) {
@@ -104,7 +104,7 @@ internal object PanamaBridge : D3dBridge {
         // Match JNI GetDirectBufferCapacity, not remaining(): Arc's upload code passes bounded slices.
         val segment = directUploadSegment(data)
         try {
-            requireSuccess(bindings.write(id, offset, segment, data.capacity()))
+            requireSuccess(bindings.buffers.write(id, offset, segment, data.capacity()))
         } finally {
             // UpdateSubresource borrows CPU data only for this synchronous downcall.
             Reference.reachabilityFence(data)
@@ -113,12 +113,12 @@ internal object PanamaBridge : D3dBridge {
 
     override fun copy(source: Int, destination: Int, bytes: Int, from: Int, to: Int) {
         checkThread()
-        requireSuccess(bindings.copy(source, destination, bytes, from, to))
+        requireSuccess(bindings.buffers.copy(source, destination, bytes, from, to))
     }
 
     override fun ready(id: Int): Boolean {
         checkThread()
-        return readFlag { result -> bindings.ready(id, result) }
+        return readFlag { result -> bindings.buffers.ready(id, result) }
     }
 
     override fun read(id: Int, offset: Int, size: Int): ByteArray {
@@ -142,14 +142,14 @@ internal object PanamaBridge : D3dBridge {
     private fun readNative(id: Int, offset: Int, destination: ByteArray, destinationOffset: Int, size: Int) {
         Arena.ofConfined().use { arena ->
             val output = if (size == 0) MemorySegment.NULL else arena.allocate(size.toLong())
-            requireSuccess(bindings.read(id, offset, output, size, size))
+            requireSuccess(bindings.buffers.read(id, offset, output, size, size))
             if (size != 0) MemorySegment.copy(output, 0, MemorySegment.ofArray(destination), destinationOffset.toLong(), size.toLong())
         }
     }
 
     override fun release(id: Int) {
         checkThread()
-        requireSuccess(bindings.release(id))
+        requireSuccess(bindings.buffers.release(id))
     }
 
     // These packet/resource calls deliberately remain JNI in the first profile.

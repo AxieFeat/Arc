@@ -113,7 +113,7 @@ jobs:
           )
           # The D3D11 test task already opts its own JVM into native access. No global native-access or hardware flags.
           & .\gradlew.bat @tasks --no-daemon --stacktrace --console=plain --rerun-tasks --max-workers=2 `
-              -Parc.localDesktop=true "-Parc.d3d.compiler=$compiler" "-Parc.nativeTests.compiler=$compiler"
+              "-Parc.localDesktop=true" "-Parc.d3d.compiler=$compiler" "-Parc.nativeTests.compiler=$compiler"
           if ($LASTEXITCODE -ne 0) { throw 'Windows Direct3D no-GPU tests failed.' }
           $receipt = Join-Path $env:RUNNER_TEMP 'arc-d3d11-no-gpu.json'
           python -B verification/windows-d3d11/verify_receipt.py --source "$env:GITHUB_SHA" --compiler-version "$compilerVersion" --receipt "$receipt"
