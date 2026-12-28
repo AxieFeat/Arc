@@ -89,9 +89,13 @@ class WindowsReceiptTest(unittest.TestCase):
                 gate.verify_pe(changed, expect_dll=True)
 
     def test_dispatch_cases_cannot_be_omitted_or_replaced(self):
-        klass = "arc.d3d11.PanamaBridgeTest"
+        klass = "arc.d3d11.PanamaDispatchTest"
         expected = gate.REQUIRED_SUITES[(gate.D3D11, klass)]
-        self.assertEqual(9, len(expected))
+        self.assertEqual(2, len(expected))
+        bridge = "arc.d3d11.PanamaBridgeTest"
+        self.assertEqual(7, len(gate.REQUIRED_SUITES[(gate.D3D11, bridge)]))
+        with self.assertRaisesRegex(ValueError, "suite identity"):
+            gate.verify_suite(ET.tostring(suite(bridge, sorted(expected))), klass, expected)
         self.assertEqual(14, sum(map(len, gate.REQUIRED_SUITES.values())))
         for name in ("validatesDispatchBeforeAccess", "actualDispatchNoGpu"):
             self.assertIn(name, expected)
@@ -100,7 +104,7 @@ class WindowsReceiptTest(unittest.TestCase):
                 with self.subTest(name=name, replacement=replacement), self.assertRaisesRegex(ValueError, name):
                     gate.verify_suite(ET.tostring(document), klass, expected)
         document = suite(klass, sorted(expected))
-        document.set("tests", "7")
+        document.set("tests", "1")
         with self.assertRaisesRegex(ValueError, "count differs"):
             gate.verify_suite(ET.tostring(document), klass, expected)
 

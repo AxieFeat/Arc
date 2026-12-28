@@ -26,10 +26,12 @@ REQUIRED_SUITES = {
         "validatesReadBeforeAccess",
         "rejectsVirtualThreads",
         "clearPairPreservesRawWords",
-        "validatesDispatchBeforeAccess",
-        "actualDispatchNoGpu",
         "actualInvalidWindowNoGpu",
         "actualStatusAndBooleanOutput",
+    },
+    (D3D11, "arc.d3d11.PanamaDispatchTest"): {
+        "validatesDispatchBeforeAccess",
+        "actualDispatchNoGpu",
     },
 }
 NATIVE_TESTS = {

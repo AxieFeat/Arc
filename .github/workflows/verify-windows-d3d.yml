@@ -142,6 +142,7 @@ jobs:
             backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-arc.d3d.D3dLibraryCacheTest.xml
             backend/render/arc-d3d11/build/test-results/desktopTest/TEST-arc.d3d11.BridgeTest.xml
             backend/render/arc-d3d11/build/test-results/desktopTest/TEST-arc.d3d11.PanamaBridgeTest.xml
+            backend/render/arc-d3d11/build/test-results/desktopTest/TEST-arc.d3d11.PanamaDispatchTest.xml
             ${{ runner.temp }}/arc-d3d11-junit-diagnostics.json
           if-no-files-found: warn
           overwrite: true

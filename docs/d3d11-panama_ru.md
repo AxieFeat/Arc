@@ -34,7 +34,7 @@ C ABI добавлен только в translation unit D3D11. Он исполь
 ```powershell
 .\gradlew.bat :arc-d3d-common:desktopTest --tests arc.d3d.D3dLibraryCacheTest
 .\gradlew.bat :arc-d3d11:checkNative :arc-d3d11:compileBridge
-.\gradlew.bat :arc-d3d11:desktopTest --tests arc.d3d11.BridgeTest --tests arc.d3d11.PanamaBridgeTest
+.\gradlew.bat :arc-d3d11:desktopTest --tests arc.d3d11.BridgeTest --tests arc.d3d11.PanamaBridgeTest --tests arc.d3d11.PanamaDispatchTest
 ```
 
 `panamaCallTest.cpp` переносимый C++20 fixture без Windows GPU. JVM тесты direct slice, virtual thread, нулевой readInto не требуют GPU; три теста Windows x64 поднимают реальную DLL, проверяют отказ invalid HWND, отличающийся от bool/status, и неизменённый Java destination. В module desktopTest native access уже явно включён.
@@ -62,6 +62,6 @@ C ABI добавлен только в translation unit D3D11. Он исполь
 
 ## План проверки dispatch на Windows x64
 
-1. Запустить `verify-windows-d3d.yml` для точного коммита. Проверить шесть нативных тестов, включая `panamaCallTest`, и 14 обязательных JVM-тестов в трёх наборах. В `PanamaBridgeTest` обязательны `validatesDispatchBeforeAccess` и `actualDispatchNoGpu`.
+1. Запустить `verify-windows-d3d.yml` для точного коммита. Проверить шесть нативных тестов, включая `panamaCallTest`, и 14 обязательных JVM-тестов в четырёх наборах. В `PanamaDispatchTest` обязательны `validatesDispatchBeforeAccess` и `actualDispatchNoGpu`.
 2. В отчёте сверить хеш загруженного ресурса с DLL сборки и список из 34 экспортов (19 JNI и 15 Panama). Обязательны обе точки входа — `Java_arc_d3d11_Native_dispatch` и `arc_d3d11_dispatch_v1`.
 3. После проверки без GPU отдельно сравнить результаты вычислений и чтения буферов на реальном устройстве в обоих профилях. Локально пройдены только 12 синтетических проверок отчёта и сверка исходников. Проверка DLL и GPU ещё предстоит.
