@@ -34,25 +34,27 @@ inline void writeError(char* destination, std::int32_t capacity, const char* tex
 
 // Output and error are distinct caller-owned buffers. Do not retain either pointer.
 template<class Query>
-Status query(std::int32_t* output, char* error, std::int32_t capacity, Query&& features) noexcept {
+Status query(std::int32_t* output, char* error, std::int32_t capacity, Query&& operation,
+        const char* invalid = "Invalid D3D12 ray feature arguments",
+        const char* unknown = "Unknown D3D12 ray feature failure") noexcept {
     // An overlapping request cannot preserve the output and write a diagnostic at the same time.
     const auto writable = capacity < errorCapacity ? capacity : errorCapacity;
     if (overlaps(output, error, writable)) return Status::invalidArguments;
     if (error && capacity > 0) error[0] = '\0';
     if (!output || reinterpret_cast<std::uintptr_t>(output) % alignof(std::int32_t) != 0
             || capacity < 0 || capacity > errorCapacity || (capacity > 0 && !error)) {
-        writeError(error, capacity, "Invalid D3D12 ray feature arguments");
+        writeError(error, capacity, invalid);
         return Status::invalidArguments;
     }
 
     try {
-        const auto value = features();
+        const auto value = operation();
         *output = value;
         return Status::success;
     } catch (const std::exception& failure) {
         writeError(error, capacity, failure.what());
     } catch (...) {
-        writeError(error, capacity, "Unknown D3D12 ray feature failure");
+        writeError(error, capacity, unknown);
     }
     return Status::failed;
 }

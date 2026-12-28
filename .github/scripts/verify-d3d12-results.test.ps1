@@ -10,6 +10,8 @@ $fixture = Join-Path $base ("arc-d3d12-receipt-synthetic-" + [Guid]::NewGuid().T
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $common = 'backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-arc.d3d.D3dLibraryCacheTest.xml'
 $ffm = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.RayFeatureBindingTest.xml'
+$ready = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyBindingTest.xml'
+$readyFixture = 'backend/render/arc-d3d12/build/native-tests/readyBridgeTest.exe'
 $owner = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.BridgeLifecycleTest.xml'
 $dll = 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
 $nativeFixture = 'backend/render/arc-d3d12/build/native-tests/rayFeatureBridgeTest.exe'
@@ -35,6 +37,8 @@ function Write-PositiveFixture {
         'concurrentLoadIsDeduplicated','retriesAfterRecursiveLoad'))
     Write-FixtureText $ffm (Suite 'arc.d3d12.RayFeatureBindingTest' @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput',
         'rejectsInvalidExports'))
+    Write-FixtureText $ready (Suite 'arc.d3d12.ReadyBindingTest' @('selectsReadyRoute','checksReadyStatusAndOutput','rejectsInvalidReadyExports','actualReadyNoOwner'))
+    Write-FixtureText $readyFixture 'synthetic-only readiness fixture'
     # Synthetic bytes and synthetic objdump text exercise only the acceptance logic; no actual native proof is created.
     Write-FixtureText $dll 'synthetic-only, not a PE DLL'
     Write-FixtureText $nativeFixture 'synthetic-only, not a native executable'
@@ -44,7 +48,7 @@ function Write-PositiveFixture {
     $names = @('createDevice','close','begin','present','capture','clear','program','buffer','write','copy','ready','read',
         'readInto','texture','draw','kernel','dispatch','storageImage','acceleration','rayProgram','trace','release') |
         ForEach-Object { "Java_arc_d3d12_Native_$_" }
-    $names = @($names) + @('arc_d3d12_ray_features_v1')
+    $names = @($names) + @('arc_d3d12_ray_features_v1','arc_d3d12_ready_v1')
     $count = $names.Count.ToString('x8')
     $addressRows = @(0..($names.Count - 1) | ForEach-Object {
         "    [$_] +base[$($_ + 1)] $((0x1000 + $_ * 16).ToString('x8')) Export RVA"
@@ -80,8 +84,33 @@ function Reject([string]$Label, [string]$Reason, [scriptblock]$Mutation) {
 
 Write-PositiveFixture
 $accepted = Read-D3d12Qualification $fixture $source
-if ($accepted.requiredTests.Count -ne 8 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
+if ($accepted.requiredTests.Count -ne 12 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
     throw 'The complete synthetic fixture was not accepted correctly.'
+}
+if ($accepted.dll.requiredReadyExport -cne 'arc_d3d12_ready_v1' -or $accepted.dll.remainingJni -cnotcontains 'ready' -or
+    $accepted.readyFixture.sha256 -cne (Sha (Join-Path $fixture $readyFixture))) {
+    throw 'Missing readiness receipt evidence.'
+}
+Reject 'missing readiness test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ready 'checksReadyStatusAndOutput()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'skipped readiness test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ready 'name="selectsReadyRoute()[desktop]"/>' 'name="selectsReadyRoute()[desktop]"><skipped/></testcase>'
+}
+Reject 'missing invalid readiness export test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ready 'rejectsInvalidReadyExports()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing actual readiness test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ready 'actualReadyNoOwner()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing readiness fixture' 'Missing actual compiled readiness native fixture' {
+    Write-FixtureText $readyFixture ''
+}
+Reject 'missing JNI ready' 'Missing unchanged D3D12 JNI export: ready' {
+    Mutate "$reports/dll-exports.txt" 'Java_arc_d3d12_Native_ready' 'Java_arc_d3d12_Native_readyOld'
+}
+Reject 'wrong readiness ABI' 'Missing versioned D3D12 readiness export' {
+    Mutate "$reports/dll-exports.txt" 'arc_d3d12_ready_v1' 'arc_d3d12_ready_v2'
 }
 Reject 'missing FFM test' 'Missing, duplicated, skipped or failed actual test' {
     Mutate $ffm '<testcase classname="arc.d3d12.RayFeatureBindingTest" name="rejectsInvalidExports()[desktop]"/>' ''
@@ -132,7 +161,7 @@ Reject 'forwarded not direct PE export' 'Malformed or excessive actual PE row' {
     Mutate "$reports/dll-exports.txt" '00001000 Export RVA' '00001000 Forwarder RVA -- unrelated.fixture'
 }
 Reject 'mismatched PE export count' 'Invalid actual PE export table counts' {
-    Mutate "$reports/dll-exports.txt" '[Name Pointer/Ordinal] Table 00000017' '[Name Pointer/Ordinal] Table 00000016'
+    Mutate "$reports/dll-exports.txt" '[Name Pointer/Ordinal] Table 00000018' '[Name Pointer/Ordinal] Table 00000017'
 }
 Reject 'duplicate actual export table' 'Missing or duplicate actual PE table' {
     Mutate "$reports/dll-exports.txt" 'The Function Table (interpreted .pdata section contents)' '[Ordinal/Name Pointer] Table -- Ordinal Base 1'
@@ -149,4 +178,4 @@ Reject 'wrong PE architecture' 'not Windows x64 PE' {
     Write-FixtureText "$reports/dll-format.txt" 'fixture.dll: file format pei-i386'
 }
 if (Test-Path -LiteralPath (Join-Path $fixture "$reports/qualification.json")) { throw 'Synthetic controls must not write a real qualification receipt.' }
-Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 21 synthetic rejection controls passed; no actual qualification receipt written.'
+Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 28 synthetic rejection controls passed; no actual qualification receipt written.'
