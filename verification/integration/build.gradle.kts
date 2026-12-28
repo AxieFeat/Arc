@@ -229,7 +229,10 @@ fun JavaExec.configureSample(backend: String, sample: String = sampleId, window:
     }
     mainClass.set("arc.samples.MainKt")
 
-    if (os.startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
+    if (os.startsWith("Mac")) {
+        jvmArgs("-XstartOnFirstThread")
+        if (window == "egl") jvmArgs("--enable-native-access=ALL-UNNAMED")
+    }
 
     if (sdl && os.startsWith("Windows") && backend in setOf("opengles", "auto")) {
         systemProperty("org.lwjgl.librarypath", rootProject.file("natives").absolutePath)

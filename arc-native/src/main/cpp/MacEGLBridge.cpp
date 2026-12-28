@@ -1,16 +1,35 @@
+#include "ArcEglBridge.h"
+
 #include <Cocoa/Cocoa.h>
 #include <QuartzCore/CAMetalLayer.h>
-#include <jni.h>
 
-extern "C" JNIEXPORT jlong JNICALL Java_arc_window_egl_NativeEGLBridge_getNativeLayer
-  (JNIEnv* env, jclass clazz, jlong nsWindowPtr)
+ARC_EGL_API uintptr_t ARC_EGL_CALL arc_egl_get_native_layer_v1(uintptr_t window)
 {
-    NSWindow* nswin = reinterpret_cast<NSWindow*>(static_cast<uintptr_t>(nsWindowPtr));
-    NSView* view = [nswin contentView];
+    if (window == 0 || ![NSThread isMainThread]) {
+        return 0;
+    }
 
-    [view setWantsLayer:YES];
-    CAMetalLayer* metalLayer = [CAMetalLayer layer];
-    [view setLayer:metalLayer];
+    @autoreleasepool {
+        @try {
+            NSWindow* nativeWindow = reinterpret_cast<NSWindow*>(window);
+            NSView* view = [nativeWindow contentView];
+            if (view == nil) {
+                return 0;
+            }
 
-    return static_cast<jlong>(reinterpret_cast<uintptr_t>(metalLayer));
+            CAMetalLayer* metalLayer = [CAMetalLayer layer];
+            if (metalLayer == nil) {
+                return 0;
+            }
+
+            [view setWantsLayer:YES];
+            [view setLayer:metalLayer];
+
+            // The view retains the layer; the window owner controls its lifetime.
+            return reinterpret_cast<uintptr_t>(metalLayer);
+        } @catch (NSException* exception) {
+            (void)exception;
+            return 0;
+        }
+    }
 }

@@ -1,18 +1,6 @@
-// We defines only needed JNI types because on Windows we don't have access to jni.h
-#if defined(_WIN32)
-#define JNIEXPORT __declspec(dllexport)
-#define JNICALL __stdcall
-#else
-#define JNIEXPORT __attribute__ ((visibility ("default")))
-#define JNICALL
-#endif
+#include "ArcEglBridge.h"
 
-typedef long long jlong;
-typedef void* jclass;
-typedef void* JNIEnv;
-
-extern "C" JNIEXPORT jlong JNICALL Java_arc_window_egl_NativeEGLBridge_getNativeLayer
-  (JNIEnv* env, jclass clazz, jlong nsWindowPtr)
+ARC_EGL_API uintptr_t ARC_EGL_CALL arc_egl_get_native_layer_v1(uintptr_t window)
 {
-    return nsWindowPtr;
+    return window;
 }

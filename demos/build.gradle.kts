@@ -130,7 +130,10 @@ subprojects {
                 systemProperty("org.lwjgl.librarypath", rootProject.file("natives").absolutePath)
                 systemProperty("java.library.path", rootProject.file("natives").absolutePath)
             }
-            if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
+            if (System.getProperty("os.name").startsWith("Mac")) {
+                jvmArgs("-XstartOnFirstThread")
+                if (host == "egl") jvmArgs("--enable-native-access=ALL-UNNAMED")
+            }
         }
 
         val verify = tasks.register<JavaExec>("verifyScene") {

@@ -1,10 +1,6 @@
 /**
- * Google ANGLE is not work with GLFW, in this reason we need to create
- * a small native bridge to create an EGL context from
- * a GLFW window. It created because LWJGL not provide such functionality out of the box.
- * This build script configures a C++ library project that compiles native code
- * to create an EGL bridge for different
- * operating systems.
+ * ANGLE on macOS needs a CAMetalLayer on the GLFW-owned NSWindow.
+ * The bridge exposes a versioned C ABI instead of JNI.
  */
 
 @file:Suppress("UnstableApiUsage")
@@ -15,7 +11,7 @@ plugins {
 }
 
 library {
-    baseName = "NativeEGLBridge"
+    baseName = "ArcEGLBridge"
 
     targetMachines = listOf(
         machines.linux.x86_64,
@@ -25,61 +21,76 @@ library {
         machines.macOS.architecture("arm64")
     )
 
-    source.from(fileTree("src/main/cpp") {
-        include(when {
-            isSystem("Mac") -> "MacEGLBridge.cpp"
-            else -> "StubEGLBridge.cpp" // Fallback for all other systems.
-        })
+    source.setFrom(fileTree("src/main/cpp") {
+        include(if (isSystem("Mac")) "MacEGLBridge.cpp" else "StubEGLBridge.cpp")
     })
-
     privateHeaders.from(file("src/main/headers"))
 }
 
 tasks.withType<CppCompile>().configureEach {
     compilerArgs.addAll(toolChain.map { toolChain ->
-        val javaHome = System.getProperty("java.home")
-
-        when (toolChain) {
-            is Gcc, is Clang -> when {
-                isSystem("Mac") -> listOf(
-                    "-x", "objective-c++",
-                    "-I$javaHome/include",
-                    "-I$javaHome/include/darwin"
-                )
-
-                isSystem("Windows") -> listOf(
-                    "-I$javaHome/include",
-                    "-I$javaHome/include/win32"
-                )
-
-                else -> emptyList()
-            }
-
-            else -> emptyList()
+        if (isSystem("Mac") && (toolChain is Gcc || toolChain is Clang)) {
+            listOf("-x", "objective-c++", "-fvisibility=hidden")
+        } else {
+            emptyList()
         }
     })
 }
 
 tasks.withType<LinkSharedLibrary>().configureEach {
     linkerArgs.addAll(toolChain.map { toolChain ->
-        when {
-            toolChain is Clang && isSystem("Mac") ->
-                listOf("-framework", "Cocoa", "-framework", "QuartzCore")
-
-            toolChain is Clang && isSystem("Windows") ->
-                listOf("-fuse-ld=lld", "-nostdlib", "-Wl,-noentry")
-
-            else -> emptyList()
+        if (toolChain is Clang && isSystem("Mac")) {
+            listOf("-framework", "Cocoa", "-framework", "QuartzCore")
+        } else {
+            emptyList()
         }
     })
 }
 
+// A single universal library is the desktop publication payload, independent of the build host's CPU.
+val macCompiler = providers.gradleProperty("arc.egl.macCompiler").orElse("clang++")
+val macCompilerVersion = providers.exec {
+    commandLine(macCompiler.get(), "--version")
+}.standardOutput.asText
+val macSdk = providers.exec {
+    commandLine("xcrun", "--sdk", "macosx", "--show-sdk-path")
+}.standardOutput.asText.map(String::trim)
+val macSource = layout.projectDirectory.file("src/main/cpp/MacEGLBridge.cpp")
+val bridgeHeader = layout.projectDirectory.file("src/main/headers/ArcEglBridge.h")
+val macOutput = layout.buildDirectory.file("egl-bridge/macos-universal/libArcEGLBridge.dylib")
+
+tasks.register<Exec>("compileMacEglBridge") {
+    group = "build"
+    description = "Compile the universal arm64 and x86_64 EGL bridge for macOS"
+    inputs.files(macSource, bridgeHeader).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("compiler", macCompiler)
+    if (isSystem("Mac")) {
+        inputs.property("compilerVersion", macCompilerVersion)
+        inputs.property("sdk", macSdk)
+    }
+    outputs.file(macOutput)
+
+    val binary = macOutput.get().asFile
+    doFirst {
+        check(isSystem("Mac")) { "A macOS SDK and Clang are required to build the universal EGL bridge" }
+        binary.parentFile.mkdirs()
+    }
+    if (isSystem("Mac")) {
+        commandLine(
+            macCompiler.get(), "-std=c++17", "-x", "objective-c++", "-dynamiclib", "-O2",
+            "-arch", "arm64", "-arch", "x86_64", "-mmacosx-version-min=11.0", "-isysroot", macSdk.get(),
+            "-fvisibility=hidden", "-Wall", "-Wextra", "-Werror",
+            "-I${bridgeHeader.asFile.parentFile.absolutePath}",
+            macSource.asFile.absolutePath, "-framework", "Cocoa", "-framework", "QuartzCore",
+            "-Wl,-install_name,@rpath/libArcEGLBridge.dylib", "-o", binary.absolutePath
+        )
+    }
+}
+
 /**
- * This function checks if the current operating system matches the provided system name.
- *
- * @param systemName The name of the operating system to check against (e.g., "Mac", "Linux", "Windows")
- *
- * @return True if the current operating system matches the provided name, false otherwise.
+ * Check the build host's operating system.
+ * @param systemName Name of the operating system.
+ * @return True when the current host name contains [systemName].
  */
 fun isSystem(systemName: String): Boolean =
     System.getProperty("os.name").contains(systemName, ignoreCase = true)
