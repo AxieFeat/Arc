@@ -9,7 +9,7 @@ import kotlin.reflect.KClass
 /**
  * Opens the negotiated window before initializing the graphics driver.
  */
-abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : AbstractApplication() {
+abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : AbstractApplication(), DriverCloseAdmission {
 
     private var lifetime: DriverLifetime? = null
     private var current: W? = null
@@ -62,8 +62,19 @@ abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : A
      */
     protected abstract fun initialize(lifetime: DriverLifetime)
 
+    /**
+     * Refuse an invalid shutdown before changing either the runtime or driver lifetime.
+     * Implementations must not release resources here.
+     */
+    @InternalApi
+    protected open fun validateShutdown() = Unit
+
+    @InternalApi
+    final override fun checkCloseAdmission() = validateShutdown()
+
     final override fun close() {
         val resources = lifetime ?: return
+        checkCloseAdmission()
         try {
             resources.close()
         } finally {

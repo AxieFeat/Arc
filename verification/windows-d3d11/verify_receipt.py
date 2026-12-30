@@ -23,6 +23,10 @@ REQUIRED_SUITES = {
         "rejectsVirtualInitAndRetries",
         "rejectsVirtualContext",
     },
+    (COMMON, "arc.d3d.D3dCloseOwnershipTest"): {
+        "rejectsForeignCloseAndRetries",
+        "preservesOwnerAfterFailedOpen",
+    },
     (D3D11, "arc.d3d11.BridgeTest"): {"rejectInvalidWindow"},
     (D3D11, "arc.d3d11.PanamaBridgeTest"): {
         "selectsExplicitProfile",

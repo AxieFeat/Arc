@@ -20,6 +20,10 @@ internal class D3dApplication(
     private var profile = ""
     private var current: D3dContext? = null
 
+    // The logical lifetime also owns the window and survives a failed device recreation.
+    @Volatile
+    private var owner: Thread? = null
+
     override val renderContext get() = checkNotNull(current) { "Direct3D is closed" }
 
     override val backend = object : AbstractApplicationBackend(driver, object : OshiDevice() {
@@ -33,13 +37,18 @@ internal class D3dApplication(
     override fun provide(): Application = this
 
     override fun validateInitialization() {
-        d3dRenderThread()
+        // DriverApplication has already refused an active lifetime. Replace the previous inert owner.
+        owner = d3dRenderThread()
     }
 
     override fun initialize(lifetime: DriverLifetime) {
         load()
         open()
         lifetime.defer { release() }
+    }
+
+    override fun validateShutdown() {
+        check(owner === Thread.currentThread()) { "Direct3D closure requires the owning platform render thread" }
     }
 
     private fun open() {

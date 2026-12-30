@@ -96,7 +96,7 @@ class WindowsReceiptTest(unittest.TestCase):
         self.assertEqual(7, len(gate.REQUIRED_SUITES[(gate.D3D11, bridge)]))
         with self.assertRaisesRegex(ValueError, "suite identity"):
             gate.verify_suite(ET.tostring(suite(bridge, sorted(expected))), klass, expected)
-        self.assertEqual(16, sum(map(len, gate.REQUIRED_SUITES.values())))
+        self.assertEqual(18, sum(map(len, gate.REQUIRED_SUITES.values())))
         for name in ("validatesDispatchBeforeAccess", "actualDispatchNoGpu"):
             self.assertIn(name, expected)
             for replacement in (set(), {"unrelatedTest"}):
@@ -208,6 +208,21 @@ class WindowsReceiptTest(unittest.TestCase):
             document = suite(klass, sorted(expected - {name}))
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 gate.verify_suite(ET.tostring(document), klass, expected)
+
+    def test_close_ownership_cases_are_mandatory(self):
+        klass = "arc.d3d.D3dCloseOwnershipTest"
+        expected = gate.REQUIRED_SUITES[(gate.COMMON, klass)]
+        for name in sorted(expected):
+            document = suite(klass, sorted(expected - {name}))
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                gate.verify_suite(ET.tostring(document), klass, expected)
+
+    def test_diagnostics_uploads_ownership_xml(self):
+        workflow = (gate.ROOT / ".github/workflows/verify-windows-d3d.yml").read_text(encoding="utf-8")
+        for (module, klass) in gate.REQUIRED_SUITES:
+            path = module + "/build/test-results/desktopTest/TEST-" + klass + ".xml"
+            with self.subTest(path=path):
+                self.assertIn(path, workflow)
 
     def test_actual_inventory_requires_every_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -102,6 +102,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
                 'concurrentLoadIsDeduplicated','retriesAfterRecursiveLoad')
             'arc.d3d.D3dRenderOwnershipTest' = @('rejectsVirtualInitAndRetries',
                 'rejectsVirtualContext')
+            'arc.d3d.D3dCloseOwnershipTest' = @('rejectsForeignCloseAndRetries','preservesOwnerAfterFailedOpen')
         }
         'arc-d3d12' = [ordered]@{
             'arc.d3d12.RayFeatureBindingTest' = @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput','rejectsInvalidExports')
@@ -133,7 +134,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
             }
         }
     }
-    if ($qualified.Count -ne 16) { throw 'Incomplete D3D12 and common required test evidence.' }
+    if ($qualified.Count -ne 18) { throw 'Incomplete D3D12 and common required test evidence.' }
 
     $dll = Join-Path $root 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
     if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or (Get-Item -LiteralPath $dll).Length -le 0) { throw 'Missing actual D3D12 DLL.' }

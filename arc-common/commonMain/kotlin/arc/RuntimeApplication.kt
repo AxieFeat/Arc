@@ -105,6 +105,8 @@ internal class RuntimeApplication(
 
     override fun close() {
         if (opened == null) return
+        (delegate as? DriverCloseAdmission)?.checkCloseAdmission()
+
         opened = null
         enabledFeatures = emptySet()
         try {
