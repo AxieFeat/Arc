@@ -133,7 +133,7 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
             }
         }
     }
-    if ($qualified.Count -ne 14) { throw 'Incomplete D3D12 and common required test evidence.' }
+    if ($qualified.Count -ne 16) { throw 'Incomplete D3D12 and common required test evidence.' }
 
     $dll = Join-Path $root 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
     if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or (Get-Item -LiteralPath $dll).Length -le 0) { throw 'Missing actual D3D12 DLL.' }
