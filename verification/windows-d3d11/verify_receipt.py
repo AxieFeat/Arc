@@ -19,6 +19,10 @@ REQUIRED_SUITES = {
         "concurrentLoadIsDeduplicated",
         "retriesAfterRecursiveLoad",
     },
+    (COMMON, "arc.d3d.D3dRenderOwnershipTest"): {
+        "rejectsVirtualInitAndRetries",
+        "rejectsVirtualContext",
+    },
     (D3D11, "arc.d3d11.BridgeTest"): {"rejectInvalidWindow"},
     (D3D11, "arc.d3d11.PanamaBridgeTest"): {
         "selectsExplicitProfile",

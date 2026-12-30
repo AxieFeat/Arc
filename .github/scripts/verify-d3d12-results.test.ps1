@@ -9,6 +9,7 @@ if (!(Test-Path -LiteralPath $base -PathType Container)) { throw 'Synthetic scra
 $fixture = Join-Path $base ("arc-d3d12-receipt-synthetic-" + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 $common = 'backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-arc.d3d.D3dLibraryCacheTest.xml'
+$ownership = 'backend/render/arc-d3d-common/build/test-results/desktopTest/TEST-arc.d3d.D3dRenderOwnershipTest.xml'
 $ffm = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.RayFeatureBindingTest.xml'
 $driver = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyDriverTest.xml'
 $ready = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyBindingTest.xml'
@@ -36,6 +37,8 @@ function Suite([string]$Class, [string[]]$Names, [string]$Output = '') {
 function Write-PositiveFixture {
     Write-FixtureText $common (Suite 'arc.d3d.D3dLibraryCacheTest' @('oneSuccessfulLoadPerBackend','retriesFailedLoad',
         'concurrentLoadIsDeduplicated','retriesAfterRecursiveLoad'))
+    Write-FixtureText $ownership (Suite 'arc.d3d.D3dRenderOwnershipTest' @('rejectsVirtualInitAndRetries',
+        'rejectsVirtualContext'))
     Write-FixtureText $ffm (Suite 'arc.d3d12.RayFeatureBindingTest' @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput',
         'rejectsInvalidExports'))
     Write-FixtureText $driver (Suite 'arc.d3d12.ReadyDriverTest' @('initializesDefaultDriver','initializesOptInDriver'))
@@ -86,12 +89,18 @@ function Reject([string]$Label, [string]$Reason, [scriptblock]$Mutation) {
 
 Write-PositiveFixture
 $accepted = Read-D3d12Qualification $fixture $source
-if ($accepted.requiredTests.Count -ne 14 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
+if ($accepted.requiredTests.Count -ne 16 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
     throw 'The complete synthetic fixture was not accepted correctly.'
 }
 if ($accepted.dll.requiredReadyExport -cne 'arc_d3d12_ready_v1' -or $accepted.dll.remainingJni -cnotcontains 'ready' -or
     $accepted.readyFixture.sha256 -cne (Sha (Join-Path $fixture $readyFixture))) {
     throw 'Missing readiness receipt evidence.'
+}
+Reject 'missing application platform-owner test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ownership 'rejectsVirtualInitAndRetries()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing context platform-owner test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $ownership 'rejectsVirtualContext()[desktop]' 'unrelated()[desktop]'
 }
 Reject 'missing default driver test' 'Missing, duplicated, skipped or failed actual test' {
     Mutate $driver 'initializesDefaultDriver()[desktop]' 'unrelated()[desktop]'

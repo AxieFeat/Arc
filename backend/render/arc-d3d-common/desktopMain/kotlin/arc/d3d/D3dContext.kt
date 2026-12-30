@@ -22,7 +22,7 @@ internal class D3dContext(
     private val reopen: () -> Unit
 ) : D3dRasterContext() {
 
-    private val thread = Thread.currentThread()
+    private val thread = d3dRenderThread()
     private var active = true
     private var frame = false
     private var drawable = false

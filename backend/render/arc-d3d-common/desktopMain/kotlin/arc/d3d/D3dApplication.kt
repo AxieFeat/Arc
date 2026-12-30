@@ -32,6 +32,10 @@ internal class D3dApplication(
 
     override fun provide(): Application = this
 
+    override fun validateInitialization() {
+        d3dRenderThread()
+    }
+
     override fun initialize(lifetime: DriverLifetime) {
         load()
         open()

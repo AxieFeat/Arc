@@ -100,6 +100,8 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
         'arc-d3d-common' = [ordered]@{
             'arc.d3d.D3dLibraryCacheTest' = @('oneSuccessfulLoadPerBackend','retriesFailedLoad',
                 'concurrentLoadIsDeduplicated','retriesAfterRecursiveLoad')
+            'arc.d3d.D3dRenderOwnershipTest' = @('rejectsVirtualInitAndRetries',
+                'rejectsVirtualContext')
         }
         'arc-d3d12' = [ordered]@{
             'arc.d3d12.RayFeatureBindingTest' = @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput','rejectsInvalidExports')

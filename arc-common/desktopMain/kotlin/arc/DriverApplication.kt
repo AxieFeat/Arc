@@ -1,5 +1,6 @@
 package arc
 
+import arc.annotations.InternalApi
 import arc.window.EmptyWindowHandler
 import arc.window.Window
 import arc.window.WindowException
@@ -18,6 +19,7 @@ abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : A
 
     final override fun init() {
         check(lifetime == null) { "Application is already initialized" }
+        validateInitialization()
         super.init()
 
         val resources = DriverLifetime()
@@ -30,6 +32,13 @@ abstract class DriverApplication<W : Window>(private val adapter: KClass<W>) : A
             throw failure
         }
     }
+
+    /**
+     * Refuse unsupported initialization conditions before opening the window or allocating any driver resources.
+     * Implementations must not acquire resources here.
+     */
+    @InternalApi
+    protected open fun validateInitialization() = Unit
 
     @Suppress("UNCHECKED_CAST") // The selected window and graphics drivers determine the adapter types.
     private fun open(resources: DriverLifetime) {

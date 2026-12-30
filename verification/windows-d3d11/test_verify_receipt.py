@@ -96,7 +96,7 @@ class WindowsReceiptTest(unittest.TestCase):
         self.assertEqual(7, len(gate.REQUIRED_SUITES[(gate.D3D11, bridge)]))
         with self.assertRaisesRegex(ValueError, "suite identity"):
             gate.verify_suite(ET.tostring(suite(bridge, sorted(expected))), klass, expected)
-        self.assertEqual(14, sum(map(len, gate.REQUIRED_SUITES.values())))
+        self.assertEqual(16, sum(map(len, gate.REQUIRED_SUITES.values())))
         for name in ("validatesDispatchBeforeAccess", "actualDispatchNoGpu"):
             self.assertIn(name, expected)
             for replacement in (set(), {"unrelatedTest"}):
@@ -200,6 +200,14 @@ class WindowsReceiptTest(unittest.TestCase):
         workflow = (gate.ROOT / ".github/workflows/verify-windows-d3d.yml").read_text(encoding="utf-8")
         lines = [line.strip() for line in workflow.splitlines() if "-Parc.localDesktop=true" in line]
         self.assertEqual(lines, ['"-Parc.localDesktop=true" "-Parc.d3d.compiler=$compiler" "-Parc.nativeTests.compiler=$compiler"'])
+
+    def test_platform_render_ownership_cases_are_mandatory(self):
+        klass = "arc.d3d.D3dRenderOwnershipTest"
+        expected = gate.REQUIRED_SUITES[(gate.COMMON, klass)]
+        for name in sorted(expected):
+            document = suite(klass, sorted(expected - {name}))
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                gate.verify_suite(ET.tostring(document), klass, expected)
 
     def test_actual_inventory_requires_every_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:
