@@ -106,14 +106,17 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
         }
         'arc-d3d12' = [ordered]@{
             'arc.d3d12.RayFeatureBindingTest' = @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput','rejectsInvalidExports')
-            'arc.d3d12.ReadyDriverTest' = @('initializesDefaultDriver','initializesOptInDriver')
+            'arc.d3d12.ReadyDriverTest' = @('initializesDefaultDriver','initializesOptInDriver','initializesUploadDriver','initializesBothDrivers')
             'arc.d3d12.ReadyBindingTest' = @('selectsReadyRoute','checksReadyStatusAndOutput','rejectsInvalidReadyExports','actualReadyNoOwner')
+            'arc.d3d12.UploadBindingTest' = @('borrowsExactDirectCapacity','rejectsBeforeNativeAccess','propagatesUploadStatus',
+                'rejectsInvalidUploadExports','actualUploadNoOwner')
             'arc.d3d12.BridgeLifecycleTest' = @('rejectsClosedAndForeignOwner')
         }
     }
 
     $qualified = [Collections.Generic.List[object]]::new()
     $loadedHash = $null
+    $uploadHash = $null
     foreach ($module in $expected.Keys) {
         $directory = Join-Path $root "backend/render/$module/build/test-results/desktopTest"
         if (!(Test-Path -LiteralPath $directory -PathType Container)) { throw "Missing actual test results: $module" }
@@ -131,15 +134,21 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
                     if ($markers.Count -ne 1) { throw 'The Windows loaded-library test did not report completed native owner controls.' }
                     $loadedHash = $markers[0].Groups[1].Value
                 }
+                if ($class -ceq 'arc.d3d12.UploadBindingTest' -and $method -ceq 'actualUploadNoOwner') {
+                    $markers = [regex]::Matches($row.output, '(?m)^D3D12_PANAMA_UPLOAD_LOADED_RESOURCE_SHA256=([a-f0-9]{64})\r?$')
+                    if ($markers.Count -ne 1) { throw 'The Windows loaded upload test did not report completed native upload controls.' }
+                    $uploadHash = $markers[0].Groups[1].Value
+                }
             }
         }
     }
-    if ($qualified.Count -ne 18) { throw 'Incomplete D3D12 and common required test evidence.' }
+    if ($qualified.Count -ne 25) { throw 'Incomplete D3D12 and common required test evidence.' }
 
     $dll = Join-Path $root 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
     if (!(Test-Path -LiteralPath $dll -PathType Leaf) -or (Get-Item -LiteralPath $dll).Length -le 0) { throw 'Missing actual D3D12 DLL.' }
     $hash = Sha $dll
     if ($loadedHash -cne $hash) { throw 'The successfully tested packaged D3D12 resource differs from the actual generated DLL.' }
+    if ($uploadHash -cne $hash) { throw 'The successfully tested D3D12 upload resource differs from the actual generated DLL.' }
 
     $nativeFixture = Join-Path $root 'backend/render/arc-d3d12/build/native-tests/rayFeatureBridgeTest.exe'
     if (!(Test-Path -LiteralPath $nativeFixture -PathType Leaf) -or (Get-Item -LiteralPath $nativeFixture).Length -le 0) {
@@ -149,6 +158,11 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
     $readyFixture = Join-Path $root 'backend/render/arc-d3d12/build/native-tests/readyBridgeTest.exe'
     if (!(Test-Path -LiteralPath $readyFixture -PathType Leaf) -or (Get-Item -LiteralPath $readyFixture).Length -le 0) {
         throw 'Missing actual compiled readiness native fixture.'
+    }
+
+    $uploadFixture = Join-Path $root 'backend/render/arc-d3d12/build/native-tests/uploadBridgeTest.exe'
+    if (!(Test-Path -LiteralPath $uploadFixture -PathType Leaf) -or (Get-Item -LiteralPath $uploadFixture).Length -le 0) {
+        throw 'Missing actual compiled upload native fixture.'
     }
 
     $formatPath = Join-Path $evidence 'dll-format.txt'
@@ -161,12 +175,13 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
         throw 'The exact versioned FFM ray export or obsolete JNI exclusion is incorrect.'
     }
     if ($exports -cnotcontains 'arc_d3d12_ready_v1') { throw 'Missing versioned D3D12 readiness export.' }
+    if ($exports -cnotcontains 'arc_d3d12_write_v1') { throw 'Missing versioned D3D12 upload export.' }
     $remainingJni = @('createDevice','close','begin','present','capture','clear','program','buffer','write','copy','ready','read',
         'readInto','texture','draw','kernel','dispatch','storageImage','acceleration','rayProgram','trace','release')
     foreach ($method in $remainingJni) {
         if ($exports -cnotcontains "Java_arc_d3d12_Native_$method") { throw "Missing unchanged D3D12 JNI export: $method" }
     }
-    if ($exports.Count -ne ($remainingJni.Count + 2)) { throw 'Unexpected additional D3D12 PE export.' }
+    if ($exports.Count -ne ($remainingJni.Count + 3)) { throw 'Unexpected additional D3D12 PE export.' }
 
     $files = [ordered]@{}
     foreach ($name in @('jdk21.txt','jdk25.txt','compiler.txt','dll-format.txt','dll-exports.txt')) {
@@ -184,8 +199,10 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
             bytes = (Get-Item -LiteralPath $dll).Length
             sha256 = $hash
             loadedResourceSha256 = $loadedHash
+            uploadLoadedResourceSha256 = $uploadHash
             requiredFfmExport = 'arc_d3d12_ray_features_v1'
             requiredReadyExport = 'arc_d3d12_ready_v1'
+            requiredUploadExport = 'arc_d3d12_write_v1'
             oldRayJniAbsent = $true
             remainingJni = $remainingJni
         }
@@ -198,6 +215,11 @@ function Read-D3d12Qualification([string]$Root, [string]$Source) {
             path = [IO.Path]::GetRelativePath($root,$readyFixture).Replace('\','/')
             bytes = (Get-Item -LiteralPath $readyFixture).Length
             sha256 = Sha $readyFixture
+        }
+        uploadFixture = [ordered]@{
+            path = [IO.Path]::GetRelativePath($root,$uploadFixture).Replace('\','/')
+            bytes = (Get-Item -LiteralPath $uploadFixture).Length
+            sha256 = Sha $uploadFixture
         }
         files = $files
     }

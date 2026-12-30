@@ -22,7 +22,17 @@ class ReadyDriverTest {
         verifyDriver(true)
     }
 
-    private fun verifyDriver(enabled: Boolean) {
+    @Test
+    fun initializesUploadDriver() {
+        verifyDriver(false, true)
+    }
+
+    @Test
+    fun initializesBothDrivers() {
+        verifyDriver(true, true)
+    }
+
+    private fun verifyDriver(ready: Boolean, upload: Boolean = false) {
         // Gradle workers can hide the test runtime behind a class loader. Pass only the probe's module roots.
         val roots = listOf(
             ReadyDriverProbe::class.java,
@@ -35,12 +45,13 @@ class ReadyDriverTest {
         val classpath = roots.joinToString(File.pathSeparator) { Path.of(it.protectionDomain.codeSource.location.toURI()).toString() }
         val executable = if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java"
         val command = mutableListOf(Path.of(System.getProperty("java.home"), "bin", executable).toString())
-        if (enabled) command.add("-Darc.d3d12.panama.ready=true")
-        command.addAll(listOf("-cp", classpath, ReadyDriverProbe::class.java.name, enabled.toString()))
+        if (ready) command.add("-Darc.d3d12.panama.ready=true")
+        if (upload) command.add("-Darc.d3d12.panama.upload=true")
+        command.addAll(listOf("-cp", classpath, ReadyDriverProbe::class.java.name, ready.toString(), upload.toString()))
         val process = ProcessBuilder(command).inheritIO().start()
         try {
             assertTrue(process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS), "D3D12 driver initialization timed out")
-            assertEquals(0, process.exitValue(), "Unexpected D3D12 readiness route")
+            assertEquals(0, process.exitValue(), "Unexpected D3D12 native route")
         } finally {
             if (process.isAlive) process.destroy()
         }

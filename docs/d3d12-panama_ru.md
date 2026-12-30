@@ -177,3 +177,25 @@ samples. Никогда не выдавать source-only или default no-GPU 
 Git SHA, статические/реальные JVM и C++ проверки, ABI/export fixture,
 native Windows GPU test там, где он нужен. Не переписывать весь
 backend одной не проверенной пачкой. Текущий срез пока **source-only**.
+
+## Отдельный этап — перенос upload/write
+
+Новый экспериментальный параметр JVM приложения
+`-Darc.d3d12.panama.upload=true` независим от `arc.d3d12.panama.ready`.
+По умолчанию остаётся существующий JNI `write`; все прочие вызовы
+сохраняют выбранный ранее маршрут. Экспорт `arc_d3d12_write_v1`
+содержит фиксированные int32 id/offset/size, borrowed source pointer и
+отдельный ограниченный diagnostic buffer. FFM заимствует полную capacity
+переданного bounded direct slice, включая read-only; не меняет position/limit.
+Нативный D3D12 копирует bytes в собственную mapped upload page синхронно;
+GPU обращается уже к этому ресурсу, который принадлежит command batch
+до fence completion. Указатель JVM не хранится. Ошибки не переходят в JNI
+повторно. Перед staging новая C ABI проверяет диапазон реального buffer,
+отказывает READBACK и пересечение diagnostic/source.
+
+[Точная архитектурная проверка и отдельный план реального GPU readback](../audit/2026-12-30-d3d12-panama-upload.md).
+Для этой новой source-only ветки требуется та же прежняя
+Windows x64 no-GPU проверка, расширенная до 25 обязательных JVM cases,
+25 точных PE exports (старый JNI write сохранён) и третьего portable upload
+C++ fixture. Обычная проверка не запускает GPU. Реальный GPU A/B, измерения
+производительности и изменение default/pins в этот этап не входят.

@@ -6,7 +6,11 @@ import arc.graphics.GraphicsDriver
 
 object Direct3D12 : GraphicsDriver by D3dDriver(
     "d3d12",
-    selectD3d12Bridge(java.lang.Boolean.getBoolean("arc.d3d12.panama.ready"))
+    selectD3d12Bridge(java.lang.Boolean.getBoolean("arc.d3d12.panama.ready"), java.lang.Boolean.getBoolean("arc.d3d12.panama.upload"))
 )
 
-internal fun selectD3d12Bridge(panamaReady: Boolean): DxrBridge = if (panamaReady) ReadyBridge else Native
+internal fun selectD3d12Bridge(panamaReady: Boolean, panamaUpload: Boolean = false): DxrBridge {
+    val bridge = if (panamaReady) ReadyBridge else Native
+
+    return if (panamaUpload) UploadBridge(bridge) else bridge
+}

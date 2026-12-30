@@ -15,6 +15,8 @@ $ffm = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.R
 $driver = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyDriverTest.xml'
 $ready = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.ReadyBindingTest.xml'
 $readyFixture = 'backend/render/arc-d3d12/build/native-tests/readyBridgeTest.exe'
+$upload = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.UploadBindingTest.xml'
+$uploadFixture = 'backend/render/arc-d3d12/build/native-tests/uploadBridgeTest.exe'
 $owner = 'backend/render/arc-d3d12/build/test-results/desktopTest/TEST-arc.d3d12.BridgeLifecycleTest.xml'
 $dll = 'backend/render/arc-d3d12/build/generated/native/windows-x64/arc-d3d12.dll'
 $nativeFixture = 'backend/render/arc-d3d12/build/native-tests/rayFeatureBridgeTest.exe'
@@ -43,7 +45,7 @@ function Write-PositiveFixture {
     Write-FixtureText $closeOwnership (Suite 'arc.d3d.D3dCloseOwnershipTest' @('rejectsForeignCloseAndRetries','preservesOwnerAfterFailedOpen'))
     Write-FixtureText $ffm (Suite 'arc.d3d12.RayFeatureBindingTest' @('preservesZeroAndCapabilityBits','rejectsFailureAndNoOutput',
         'rejectsInvalidExports'))
-    Write-FixtureText $driver (Suite 'arc.d3d12.ReadyDriverTest' @('initializesDefaultDriver','initializesOptInDriver'))
+    Write-FixtureText $driver (Suite 'arc.d3d12.ReadyDriverTest' @('initializesDefaultDriver','initializesOptInDriver','initializesUploadDriver','initializesBothDrivers'))
     Write-FixtureText $ready (Suite 'arc.d3d12.ReadyBindingTest' @('selectsReadyRoute','checksReadyStatusAndOutput','rejectsInvalidReadyExports','actualReadyNoOwner'))
     Write-FixtureText $readyFixture 'synthetic-only readiness fixture'
     # Synthetic bytes and synthetic objdump text exercise only the acceptance logic; no actual native proof is created.
@@ -51,11 +53,15 @@ function Write-PositiveFixture {
     Write-FixtureText $nativeFixture 'synthetic-only, not a native executable'
     $hash = Sha (Join-Path $fixture $dll)
     Write-FixtureText $owner (Suite 'arc.d3d12.BridgeLifecycleTest' @('rejectsClosedAndForeignOwner') ("D3D12_PANAMA_LOADED_RESOURCE_SHA256=" + $hash))
+    Write-FixtureText $upload (Suite 'arc.d3d12.UploadBindingTest' @('borrowsExactDirectCapacity','rejectsBeforeNativeAccess',
+        'propagatesUploadStatus','rejectsInvalidUploadExports','actualUploadNoOwner') ("D3D12_PANAMA_UPLOAD_LOADED_RESOURCE_SHA256=" + $hash))
+    Write-FixtureText $uploadFixture 'synthetic-only upload fixture'
+
     Write-FixtureText "$reports/dll-format.txt" 'fixture.dll: file format pei-x86-64'
     $names = @('createDevice','close','begin','present','capture','clear','program','buffer','write','copy','ready','read',
         'readInto','texture','draw','kernel','dispatch','storageImage','acceleration','rayProgram','trace','release') |
         ForEach-Object { "Java_arc_d3d12_Native_$_" }
-    $names = @($names) + @('arc_d3d12_ray_features_v1','arc_d3d12_ready_v1')
+    $names = @($names) + @('arc_d3d12_ray_features_v1','arc_d3d12_ready_v1','arc_d3d12_write_v1')
     $count = $names.Count.ToString('x8')
     $addressRows = @(0..($names.Count - 1) | ForEach-Object {
         "    [$_] +base[$($_ + 1)] $((0x1000 + $_ * 16).ToString('x8')) Export RVA"
@@ -91,12 +97,17 @@ function Reject([string]$Label, [string]$Reason, [scriptblock]$Mutation) {
 
 Write-PositiveFixture
 $accepted = Read-D3d12Qualification $fixture $source
-if ($accepted.requiredTests.Count -ne 18 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
+if ($accepted.requiredTests.Count -ne 25 -or $accepted.dll.sha256 -cne $accepted.dll.loadedResourceSha256 -or $accepted.hardwareWitness) {
     throw 'The complete synthetic fixture was not accepted correctly.'
 }
 if ($accepted.dll.requiredReadyExport -cne 'arc_d3d12_ready_v1' -or $accepted.dll.remainingJni -cnotcontains 'ready' -or
     $accepted.readyFixture.sha256 -cne (Sha (Join-Path $fixture $readyFixture))) {
     throw 'Missing readiness receipt evidence.'
+}
+if ($accepted.dll.requiredUploadExport -cne 'arc_d3d12_write_v1' -or $accepted.dll.remainingJni -cnotcontains 'write' -or
+    $accepted.dll.uploadLoadedResourceSha256 -cne $accepted.dll.sha256 -or
+    $accepted.uploadFixture.sha256 -cne (Sha (Join-Path $fixture $uploadFixture))) {
+    throw 'Missing upload receipt evidence.'
 }
 Reject 'missing application platform-owner test' 'Missing, duplicated, skipped or failed actual test' {
     Mutate $ownership 'rejectsVirtualInitAndRetries()[desktop]' 'unrelated()[desktop]'
@@ -115,6 +126,42 @@ Reject 'missing default driver test' 'Missing, duplicated, skipped or failed act
 }
 Reject 'missing opt-in driver test' 'Missing, duplicated, skipped or failed actual test' {
     Mutate $driver 'initializesOptInDriver()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing upload driver test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $driver 'initializesUploadDriver()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing combined driver test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $driver 'initializesBothDrivers()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing upload capacity test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $upload 'borrowsExactDirectCapacity()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing upload validation test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $upload 'rejectsBeforeNativeAccess()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing upload status test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $upload 'propagatesUploadStatus()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing upload export test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $upload 'rejectsInvalidUploadExports()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing actual loaded upload test' 'Missing, duplicated, skipped or failed actual test' {
+    Mutate $upload 'actualUploadNoOwner()[desktop]' 'unrelated()[desktop]'
+}
+Reject 'missing upload resource marker' 'did not report completed native upload controls' {
+    Mutate $upload 'D3D12_PANAMA_UPLOAD_LOADED_RESOURCE_SHA256=' 'SYNTHETIC_IGNORED='
+}
+Reject 'different upload resource marker' 'upload resource differs from the actual generated DLL' {
+    Mutate $upload (Sha (Join-Path $fixture $dll)) ('f' * 64)
+}
+Reject 'missing upload fixture' 'Missing actual compiled upload native fixture' {
+    Write-FixtureText $uploadFixture ''
+}
+Reject 'missing JNI upload' 'Missing unchanged D3D12 JNI export: write' {
+    Mutate "$reports/dll-exports.txt" 'Java_arc_d3d12_Native_write' 'Java_arc_d3d12_Native_writeOld'
+}
+Reject 'wrong upload ABI' 'Missing versioned D3D12 upload export' {
+    Mutate "$reports/dll-exports.txt" 'arc_d3d12_write_v1' 'arc_d3d12_write_v2'
 }
 Reject 'missing readiness test' 'Missing, duplicated, skipped or failed actual test' {
     Mutate $ready 'checksReadyStatusAndOutput()[desktop]' 'unrelated()[desktop]'
@@ -186,7 +233,7 @@ Reject 'forwarded not direct PE export' 'Malformed or excessive actual PE row' {
     Mutate "$reports/dll-exports.txt" '00001000 Export RVA' '00001000 Forwarder RVA -- unrelated.fixture'
 }
 Reject 'mismatched PE export count' 'Invalid actual PE export table counts' {
-    Mutate "$reports/dll-exports.txt" '[Name Pointer/Ordinal] Table 00000018' '[Name Pointer/Ordinal] Table 00000017'
+    Mutate "$reports/dll-exports.txt" '[Name Pointer/Ordinal] Table 00000019' '[Name Pointer/Ordinal] Table 00000018'
 }
 Reject 'duplicate actual export table' 'Missing or duplicate actual PE table' {
     Mutate "$reports/dll-exports.txt" 'The Function Table (interpreted .pdata section contents)' '[Ordinal/Name Pointer] Table -- Ordinal Base 1'
@@ -203,4 +250,4 @@ Reject 'wrong PE architecture' 'not Windows x64 PE' {
     Write-FixtureText "$reports/dll-format.txt" 'fixture.dll: file format pei-i386'
 }
 if (Test-Path -LiteralPath (Join-Path $fixture "$reports/qualification.json")) { throw 'Synthetic controls must not write a real qualification receipt.' }
-Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 30 synthetic rejection controls passed; no actual qualification receipt written.'
+Write-Host 'D3D12 receipt acceptance: 1 synthetic positive / 46 synthetic rejection controls passed; no actual qualification receipt written.'

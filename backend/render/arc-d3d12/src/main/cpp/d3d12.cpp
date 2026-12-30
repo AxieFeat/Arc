@@ -433,12 +433,26 @@ struct Device : Rays {
 #include "bridge.hpp"
 #include "dxr.hpp"
 #include "readyBridge.hpp"
+#include "uploadBridge.hpp"
 
 extern "C" __declspec(dllexport) std::int32_t arc_d3d12_ready_v1(
         std::int32_t id, std::int32_t* output, char* error, std::int32_t capacity) noexcept {
     return static_cast<std::int32_t>(readyBridge::query(id, output, error, capacity, [](std::uint32_t buffer) {
         return gpu().ready(buffer);
     }));
+}
+
+// Only the explicitly selected FFM upload route uses this export; the JNI write remains unchanged.
+extern "C" __declspec(dllexport) std::int32_t arc_d3d12_write_v1(
+        std::int32_t id, std::int32_t offset, const void* input, std::int32_t size, char* error, std::int32_t capacity) noexcept {
+    return static_cast<std::int32_t>(uploadBridge::submit(id, offset, input, size, error, capacity,
+        [](std::uint32_t buffer, std::uint32_t destination, const void* bytes, std::uint32_t length) {
+            auto& target = gpu();
+            // Refuse an invalid destination before reserving native upload space or recording commands.
+            const auto& allocation = target.buffers.at(buffer);
+            require(uploadBridge::validRange(allocation.size, allocation.readback, destination, length), "Invalid D3D12 upload range");
+            target.write(buffer, destination, bytes, length);
+        }));
 }
 
 JNI_CALL(jstring, createDevice, jlong hwnd, jboolean debug, jboolean validation) {
