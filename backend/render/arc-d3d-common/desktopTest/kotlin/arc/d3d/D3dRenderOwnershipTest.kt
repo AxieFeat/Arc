@@ -33,13 +33,20 @@ internal class D3dRenderOwnershipTest {
                     null
                 }
 
-                "getHwnd" -> HWND
-                "getBackend" -> object : WindowBackend {
-                    override val name = WINDOW_ID
-                    override val version = "1"
+                "getHwnd" -> {
+                    HWND
                 }
 
-                else -> error("Unexpected window call: $method")
+                "getBackend" -> {
+                    object : WindowBackend {
+                        override val name = WINDOW_ID
+                        override val version = "1"
+                    }
+                }
+
+                else -> {
+                    error("Unexpected window call: $method")
+                }
             }
         }
         val bridge = d3dTestProxy<DxrBridge> { method, _ ->
