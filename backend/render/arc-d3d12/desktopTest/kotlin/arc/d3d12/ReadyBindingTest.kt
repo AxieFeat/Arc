@@ -1,6 +1,7 @@
 package arc.d3d12
 
 import arc.d3d.D3dDriver
+import arc.d3d.DxrBridge
 import java.lang.foreign.Arena
 import java.lang.foreign.Linker
 import java.lang.foreign.MemorySegment
@@ -25,6 +26,12 @@ class ReadyBindingTest {
     fun selectsReadyRoute() {
         assertSame(Native, selectD3d12Bridge(false))
         assertSame(ReadyBridge, selectD3d12Bridge(true))
+
+        // Preserve the exact pre-upload JVM linkage as well as ordinary Kotlin callers.
+        val legacy = Class.forName("arc.d3d12.Direct3D12Kt").getDeclaredMethod("selectD3d12Bridge", java.lang.Boolean.TYPE)
+        assertSame(DxrBridge::class.java, legacy.returnType)
+        assertSame(Native, legacy.invoke(null, false))
+        assertSame(ReadyBridge, legacy.invoke(null, true))
         val failure = AtomicReference<Throwable?>()
         Thread.ofVirtual().start {
             failure.set(runCatching { ReadyBridge.ready(1) }.exceptionOrNull())

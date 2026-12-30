@@ -67,6 +67,7 @@ internal object UploadBindingFixture {
     }
 
     @JvmStatic
+    @Suppress("LongParameterList") // Exact six-argument C ABI and FFM upcall descriptor, not a Kotlin packet.
     fun probe(id: Int, offset: Int, data: MemorySegment, size: Int, error: MemorySegment, capacity: Int): Int {
         if (data.address() == 0L || size <= 0) return INVALID_STATUS
         if (error.address() == 0L || capacity != UploadBinding.ERROR_CAPACITY) return INVALID_STATUS
