@@ -24,14 +24,17 @@ class ReadyBindingTest {
 
     @Test
     fun selectsReadyRoute() {
-        assertSame(Native, selectD3d12Bridge(false))
-        assertSame(ReadyBridge, selectD3d12Bridge(true))
+        assertSame(Native, selectD3d12Bridge(panamaReady = false, panamaUpload = false))
+        assertSame(ReadyBridge, selectD3d12Bridge(panamaReady = true, panamaUpload = false))
+        assertIs<UploadBridge>(selectD3d12Bridge(panamaReady = false, panamaUpload = true))
+        assertIs<UploadBridge>(selectD3d12Bridge(panamaReady = true, panamaUpload = true))
 
-        // Preserve the exact pre-upload JVM linkage as well as ordinary Kotlin callers.
-        val legacy = Class.forName("arc.d3d12.Direct3D12Kt").getDeclaredMethod("selectD3d12Bridge", java.lang.Boolean.TYPE)
-        assertSame(DxrBridge::class.java, legacy.returnType)
-        assertSame(Native, legacy.invoke(null, false))
-        assertSame(ReadyBridge, legacy.invoke(null, true))
+        val selectors = Class.forName("arc.d3d12.Direct3D12Kt")
+        val explicit = selectors.getDeclaredMethod("selectD3d12Bridge", java.lang.Boolean.TYPE, java.lang.Boolean.TYPE)
+        assertSame(DxrBridge::class.java, explicit.returnType)
+        assertFailsWith<NoSuchMethodException> {
+            selectors.getDeclaredMethod("selectD3d12Bridge", java.lang.Boolean.TYPE)
+        }
         val failure = AtomicReference<Throwable?>()
         Thread.ofVirtual().start {
             failure.set(runCatching { ReadyBridge.ready(1) }.exceptionOrNull())
