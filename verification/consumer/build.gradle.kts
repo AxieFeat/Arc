@@ -30,8 +30,23 @@ application {
 }
 
 val classpathCheck = tasks.register("checkRuntime") {
-    val artifacts = configurations.runtimeClasspath.get().incoming.artifacts.resolvedArtifacts
+    val compileArtifacts = configurations.compileClasspath.get().incoming.artifacts.resolvedArtifacts
+    val runtime = configurations.runtimeClasspath.get().incoming
+    val artifacts = runtime.artifacts.resolvedArtifacts
+    val root = runtime.resolutionResult.rootComponent
     doLast {
+        val compileModules = compileArtifacts.get().mapNotNull { it.id.componentIdentifier as? ModuleComponentIdentifier }
+        check(compileModules.any { it.group == "io.github.oshai" && it.module == "kotlin-logging-jvm" })
+        check(compileModules.any { it.group == "org.slf4j" && it.module == "slf4j-api" })
+        check(compileModules.none { it.group == "ch.qos.logback" }) { "Logback leaked onto the consumer compile classpath" }
+
+        val application = root.get()
+        val logback = application.dependencies.filterIsInstance<ResolvedDependencyResult>().single {
+            val module = it.selected.moduleVersion
+            module?.group == "ch.qos.logback" && module.name == "logback-classic"
+        }
+        check(logback.selected.dependents.all { it.from == application }) { "A library also selects Logback at runtime" }
+
         val modules = artifacts.get().mapNotNull { it.id.componentIdentifier as? ModuleComponentIdentifier }
             .filter { it.group == "arc.engine" }.map { it.module.removeSuffix("-desktop") }.toSet()
         check("arc-vulkan" in modules && "arc-glfw" in modules)
