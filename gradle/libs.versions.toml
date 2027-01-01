@@ -21,6 +21,7 @@ jspecify = "1.0.0"
 commons-io = "2.22.0"
 detekt = "1.23.8"
 logging = "8.0.6"
+slf4j = "2.0.19"
 logback = "1.6.6"
 pixzel-arc = "e04619f"
 
@@ -44,6 +45,7 @@ oshi = { group = "com.github.oshi", name = "oshi-core", version.ref = "oshi" }
 jspecify = { group = "org.jspecify", name = "jspecify", version.ref = "jspecify" }
 commonsIo = { group = "commons-io", name = "commons-io", version.ref = "commons-io" }
 logging = { group = "io.github.oshai", name = "kotlin-logging-jvm", version.ref = "logging" }
+slf4j = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4j" }
 logback = { group = "ch.qos.logback", name = "logback-classic", version.ref = "logback" }
 
 pixzel-arc = { module = "pixzel.engine:pixzel-arc", version.ref = "pixzel-arc" }
@@ -69,7 +71,3 @@ plugin-kotlin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin",
 plugin-ksp = { group = "com.google.devtools.ksp", name = "symbol-processing-gradle-plugin", version.ref = "ksp" }
 plugin-detekt = { group = "io.gitlab.arturbosch.detekt", name = "detekt-gradle-plugin", version.ref = "detekt" }
 plugin-multiplatform = { group = "com.android.kotlin.multiplatform.library", name = "com.android.kotlin.multiplatform.library.gradle.plugin", version.ref = "agp" }
-
-[bundles]
-
-logging = ["logging", "logback"]

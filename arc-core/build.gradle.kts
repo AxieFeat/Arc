@@ -27,7 +27,8 @@ kotlin {
         }
 
         desktopMain.dependencies {
-            api(libs.bundles.logging)
+            api(libs.logging)
+            api(libs.slf4j)
         }
     }
 }
