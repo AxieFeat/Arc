@@ -59,6 +59,7 @@ kotlin {
         desktopMain.dependencies {
             implementation(projects.arcExtensions.arcProfiler.arcProfilerCore)
             runtimeOnly(projects.arcGlfw)
+            runtimeOnly(libs.logback)
             implementation(projects.arcOpengl)
             compileOnly(projects.arcOpengles)
             compileOnly(projects.arcSdl)

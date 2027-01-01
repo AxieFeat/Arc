@@ -113,6 +113,8 @@ subprojects {
     val entry = entries[name] ?: return@subprojects
     val scene = name
     pluginManager.withPlugin("java") {
+        dependencies.add("runtimeOnly", libs.logback)
+
         val sources = extensions.getByType<SourceSetContainer>()
         val run = tasks.register<JavaExec>("runDemo") {
             group = "application"
