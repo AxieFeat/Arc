@@ -46,14 +46,17 @@ internal object PanamaBridge : D3dBridge {
         }
     }
 
-    private inline fun readFlag(operation: (MemorySegment) -> Int): Boolean {
+    /** Borrow one confined output word for the call and accept only an explicit zero or one on success. */
+    internal inline fun readFlag(operation: (MemorySegment) -> Int): Boolean {
         Arena.ofConfined().use { arena ->
             val value = arena.allocate(JAVA_INT)
+            // Zero is a valid result. Set every byte so a missing or partial write cannot look like false.
+            value.set(JAVA_INT, 0, -1)
             requireSuccess(operation(value))
             return when (value.get(JAVA_INT, 0)) {
                 0 -> false
                 1 -> true
-                else -> error("Invalid Direct3D 11 Panama boolean")
+                else -> error("Invalid or unwritten Direct3D 11 Panama boolean")
             }
         }
     }
