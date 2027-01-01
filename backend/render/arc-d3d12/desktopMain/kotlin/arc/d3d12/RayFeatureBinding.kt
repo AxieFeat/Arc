@@ -16,6 +16,7 @@ internal class RayFeatureBinding(lookup: SymbolLookup) {
         Arena.ofConfined().use { arena ->
             val output = arena.allocate(ValueLayout.JAVA_INT)
             val error = arena.allocate(ERROR_CAPACITY.toLong())
+            // Every byte starts outside the valid v1 word so an incomplete write cannot advertise a feature.
             output.set(ValueLayout.JAVA_INT, 0L, UNWRITTEN)
             error.set(ValueLayout.JAVA_BYTE, 0L, 0)
 
@@ -24,6 +25,7 @@ internal class RayFeatureBinding(lookup: SymbolLookup) {
 
             val features = output.get(ValueLayout.JAVA_INT, 0L)
             check(features != UNWRITTEN) { "D3D12 Panama ray feature query did not write its result" }
+            check((features and V1_FEATURE_MASK) == features) { "Invalid D3D12 Panama ray feature mask" }
             return features
         }
     }
@@ -49,7 +51,8 @@ internal class RayFeatureBinding(lookup: SymbolLookup) {
         const val SYMBOL = "arc_d3d12_ray_features_v1"
         const val ERROR_CAPACITY = 256
 
-        private const val UNWRITTEN = Int.MIN_VALUE
+        private const val UNWRITTEN = -1
+        private const val V1_FEATURE_MASK = 3 // Query and pipeline, as defined by the v1 native export.
 
         val DESCRIPTOR = FunctionDescriptor.of(
             ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT
