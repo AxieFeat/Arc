@@ -21,6 +21,7 @@ class ArcSession private constructor(
     }
 
     private val frame = SessionFrame()
+    private val frameEnd = AutoCloseable { host.endFrame() }
     private var state = State.NEW
     private var subscription: AutoCloseable? = null
     private var render: ((RenderFrame) -> Unit)? = null
@@ -136,7 +137,7 @@ class ArcSession private constructor(
             }
 
             host.beginFrame()
-            try {
+            frameEnd.use {
                 // Opening a desktop frame can dispatch resize, pause or close events.
                 if (!drawable) {
                     hasPreviousFrame = false
@@ -155,8 +156,6 @@ class ArcSession private constructor(
                 frame.update(host, current, timeNanos, hasPreviousFrame)
                 hasPreviousFrame = true
                 checkNotNull(render).invoke(frame)
-            } finally {
-                host.endFrame()
             }
             completedFrames++
         } catch (failure: Throwable) {

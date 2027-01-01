@@ -20,6 +20,7 @@ abstract class ArcSessionFixture {
         var begins = 0
         var ends = 0
         var onBegin: (() -> Unit)? = null
+        var onEnd: (() -> Unit)? = null
 
         override suspend fun prepare() {
             yield()
@@ -39,6 +40,7 @@ abstract class ArcSessionFixture {
         override fun endFrame() {
             check(begins == ends + 1)
             ends++
+            onEnd?.invoke()
         }
     }
 

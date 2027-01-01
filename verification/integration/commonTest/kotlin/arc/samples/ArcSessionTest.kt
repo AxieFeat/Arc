@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @Suppress("MagicNumber") // Literal test vectors make the expected values explicit.
@@ -113,6 +114,24 @@ class ArcSessionTest : ArcSessionFixture() {
             assertEquals(2.0, cameraX)
             assertEquals(4, host.ends)
         }
+    }
+
+    @Test
+    fun suppressesPresentationFailure() = runTest {
+        val draw = IllegalStateException("Drawing failed")
+        val present = IllegalStateException("Presentation failed")
+        val host = Host().apply { onEnd = { throw present } }
+        val scheduler = Scheduler()
+        val session = ArcSession.create(host, scheduler)
+        session.onFrame { throw draw }
+        session.start()
+
+        val failure = assertFailsWith<IllegalStateException> { scheduler.callback.onFrame(0) }
+        assertSame(draw, failure)
+        assertSame(present, failure.suppressedExceptions.single())
+        assertEquals(1, host.ends)
+        assertEquals(0L, session.completedFrames)
+        assertEquals(1, scheduler.cancellations)
     }
 
     @Test
