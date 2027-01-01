@@ -1,13 +1,9 @@
 package arc.d3d12
 
-import java.lang.foreign.Arena
-import java.lang.foreign.Linker
+import arc.d3d12.RayFeatureBindingFixture.lookup
+import arc.d3d12.RayFeatureBindingFixture.success
 import java.lang.foreign.MemorySegment
-import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout
-import java.lang.invoke.MethodHandles
-import java.lang.invoke.MethodType
-import java.util.Optional
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -18,6 +14,8 @@ class RayFeatureBindingTest {
     @Test
     fun preservesZeroAndCapabilityBits() {
         withBinding(ZERO_STUB) { assertEquals(0, it.features()) }
+        withBinding("queryOnly") { assertEquals(1, it.features()) }
+        withBinding("pipelineOnly") { assertEquals(2, it.features()) }
         withBinding("supported") { assertEquals(SUPPORTED_FLAGS, it.features()) }
     }
 
@@ -38,6 +36,14 @@ class RayFeatureBindingTest {
     }
 
     @Test
+    fun checksStatusBeforeMask() {
+        withBinding("failedWithMask") {
+            val failure = assertFailsWith<IllegalStateException> { it.features() }
+            assertEquals(NO_OWNER, failure.message)
+        }
+    }
+
+    @Test
     fun rejectsInvalidExports() {
         val missing = assertFailsWith<IllegalStateException> { RayFeatureBinding(lookup(null)) }
         assertTrue(RayFeatureBinding.SYMBOL in missing.message.orEmpty())
@@ -47,19 +53,7 @@ class RayFeatureBindingTest {
     }
 
     private fun withBinding(name: String, verify: (RayFeatureBinding) -> Unit) {
-        Arena.ofConfined().use { arena ->
-            val method = MethodHandles.lookup().findStatic(
-                RayFeatureBindingTest::class.java,
-                name,
-                MethodType.methodType(Integer.TYPE, MemorySegment::class.java, MemorySegment::class.java, Integer.TYPE)
-            )
-            val address = Linker.nativeLinker().upcallStub(method, RayFeatureBinding.DESCRIPTOR, arena)
-            verify(RayFeatureBinding(lookup(address)))
-        }
-    }
-
-    private fun lookup(address: MemorySegment?): SymbolLookup = SymbolLookup { name ->
-        if (name == RayFeatureBinding.SYMBOL) Optional.ofNullable(address) else Optional.empty()
+        RayFeatureBindingFixture.withBinding(RayFeatureBindingTest::class.java, name, verify)
     }
 
     companion object {
@@ -75,7 +69,20 @@ class RayFeatureBindingTest {
         fun zero(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, 0)
 
         @JvmStatic
+        fun queryOnly(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, 1)
+
+        @JvmStatic
+        fun pipelineOnly(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, 2)
+
+        @JvmStatic
         fun supported(output: MemorySegment, error: MemorySegment, capacity: Int): Int = success(output, error, capacity, SUPPORTED_FLAGS)
+
+        @JvmStatic
+        fun failedWithMask(output: MemorySegment, error: MemorySegment, capacity: Int): Int {
+            if (output.address() == 0L || capacity <= 0) return INVALID_ARGUMENTS
+            output.reinterpret(ValueLayout.JAVA_INT.byteSize()).set(ValueLayout.JAVA_INT, 0L, SUPPORTED_FLAGS)
+            return noOwner(output, error, capacity)
+        }
 
         @JvmStatic
         fun noOwner(output: MemorySegment, error: MemorySegment, capacity: Int): Int {
@@ -94,12 +101,6 @@ class RayFeatureBindingTest {
         @JvmStatic
         fun unwritten(output: MemorySegment, error: MemorySegment, capacity: Int): Int {
             if (output.address() == 0L || capacity <= 0) return INVALID_ARGUMENTS
-            error.reinterpret(capacity.toLong()).set(ValueLayout.JAVA_BYTE, 0L, 0)
-            return SUCCESS
-        }
-
-        private fun success(output: MemorySegment, error: MemorySegment, capacity: Int, features: Int): Int {
-            output.reinterpret(ValueLayout.JAVA_INT.byteSize()).set(ValueLayout.JAVA_INT, 0L, features)
             error.reinterpret(capacity.toLong()).set(ValueLayout.JAVA_BYTE, 0L, 0)
             return SUCCESS
         }
